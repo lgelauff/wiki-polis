@@ -5,27 +5,23 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import joinedload
 
+from services.featured_visibility import visible_featured
 from db import Argument, FeaturedStatement, Participation, db
+from services.vote_choices import POLIS_CHOICES
 
 
-# Polis stores an agree as -1 and a disagree as 1 (a pass is 0). Any other value is
-# shown as nothing, never guessed.
-_POLIS_CHOICES = {-1: 'agree', 1: 'disagree', 0: 'pass'}
-
-
-def votable_statement_ids(conversation_id: int) -> set[int]:
+def votable_statement_ids(conversation_id: int, *, hidden_tids) -> set[int]:
     """The phase-6 Polis statement ids of the cards a participant can answer: the same
     cards ``build_informed_voting_state`` counts as its progress total. For counting what
     is left for many people at once (#689); a test keeps the two the same."""
-    featured = FeaturedStatement.query.filter_by(
-        conversation_id=conversation_id, confirmed_by_admin=True).all()
+    featured = visible_featured(conversation_id, hidden_tids).all()
     return {item.phase6_polis_statement_id for item in featured
             if item.statement_text and item.phase6_polis_statement_id is not None}
 
 
 def build_informed_voting_state(
     *, conversation_id: int, participation: Participation,
-    participant_payload: dict,
+    participant_payload: dict, hidden_tids=frozenset(),
     read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
 ) -> dict:
     """Build a stable, privacy-safe queue from local content and upstream progress.
@@ -36,8 +32,7 @@ def build_informed_voting_state(
     returned cards (``choice``) and nowhere else: it is not stored.
     """
     featured = (
-        FeaturedStatement.query
-        .filter_by(conversation_id=conversation_id, confirmed_by_admin=True)
+        visible_featured(conversation_id, hidden_tids)
         .options(joinedload(FeaturedStatement.arguments).joinedload(Argument.votes))
         .all()
     )
@@ -91,7 +86,7 @@ def build_informed_voting_state(
             'voted': voted,
             # The participant's own earlier answer, for an answered card only (#327).
             'choice': (
-                _POLIS_CHOICES.get(own_votes.get(item.phase6_polis_statement_id))
+                POLIS_CHOICES.get(own_votes.get(item.phase6_polis_statement_id))
                 if voted else None
             ),
             'arguments': {'for': arguments('pro'), 'against': arguments('con')},

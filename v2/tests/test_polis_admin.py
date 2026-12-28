@@ -257,8 +257,15 @@ def test_featured_candidates_expose_passes_and_total_votes():
     )
     row = (7, 'Candidate', False, 4, 2, 3, 9)
 
-    with patch.object(client, '_pg_query', return_value=[row]):
+    with patch.object(client, '_pg_query', return_value=[row]) as query:
         candidates = client.get_featured_candidates('abc123')
+
+    # LIMIT NULL is unbounded in PostgreSQL. Otherwise seeds and high-agreement
+    # rows would crowd out divided statements before the advice sees them.
+    sql, params, _ = query.call_args.args
+    assert params == ('abc123', None)
+    assert 'c.active = TRUE AND c.mod = 1 AND c.is_meta = FALSE' in sql
+    assert 'ORDER BY c.tid' in sql
 
     assert candidates == [{
         'tid': 7,
@@ -495,3 +502,19 @@ def test_voted_statements_for_participants_guards():
     assert client.get_voted_statements_for_participants('abc123', [None]) == {}
     with patch.object(client, '_pg_query', return_value=None):
         assert client.get_voted_statements_for_participants('abc123', ['x']) is None
+
+
+def test_hidden_statements_are_read_once_for_a_lane_and_scoped_by_round():
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw', db_url='postgresql://localhost/polis')
+    with patch.object(client, '_pg_query', return_value=[('abc123', 0), ('xyz456', 3)]) as read:
+        assert client.get_hidden_statement_ids(['xyz456', 'abc123', 'abc123']) == {
+            'abc123': {0}, 'xyz456': {3},
+        }
+        read.assert_called_once()
+        sql, params, _ = read.call_args.args
+        assert 'c.mod = -1' in sql and 'votes' not in sql
+        assert params == (['abc123', 'xyz456'],)
+        assert read.call_args.kwargs['timeout_ms'] > 0
+        read.return_value = None
+        assert client.get_hidden_statement_ids(['abc123']) is None
+        assert client.get_hidden_statement_ids(['bad id']) is None

@@ -23,6 +23,7 @@ const SCHEDULE_URL = new URL('/api/v1/admin/conversations/7/schedule', globalThi
  *  informed-voting round, and the advanced controls visible. Enough branches in one
  *  fixture to cover parameters, plurals, inline markup and aria labels. */
 const lifecycle: Lifecycle = {
+  labels: [], automaticLabels: {phases: [], sizes: null},
   conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
   operator: {roleLabel: 'Global admin'},
   phase: {linear: true, currentIndex: 1, activeKeys: ['submission'], steps: [
@@ -58,12 +59,12 @@ const closedLifecycle: Lifecycle = {
 /** The page takes the conversation id as a prop, so this renders the console itself
  *  rather than booting the whole app through a route -- which destabilises the
  *  neighbouring admin tests. Only the session, the catalogue and the admin payloads load. */
-function renderConsole() {
+function renderConsole(locale = 'en') {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
         <Suspense fallback={null}>
-          <MessageProvider locale="en"><AdminLifecyclePage conversationId={7} csrfToken="test-csrf-token" /></MessageProvider>
+          <MessageProvider locale={locale}><AdminLifecyclePage conversationId={7} csrfToken="test-csrf-token" /></MessageProvider>
         </Suspense>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -118,18 +119,29 @@ test('renders the admin console from the catalogue English', async () => {
   expect(screen.getByRole('list', {name: 'Consultation phase progress'})).toBeVisible();
   expect(screen.getByText('You are in phase 2 of 3')).toBeVisible();
   expect(screen.getByRole('group', {name: 'Phase control mode'})).toBeVisible();
-  expect(screen.getByText('1 readiness check still need resolving before Arguments')).toBeVisible();
+  expect(screen.getByText('One check still needs attention before you can move on to Arguments.')).toBeVisible();
   expect(screen.getByRole('button', {name: 'Move on to Arguments →'})).toBeDisabled();
   expect(screen.getByText('12 participants joined', {exact: false})).toBeVisible();
   expect(screen.queryByRole('button', {name: 'Archive consultation'})).not.toBeInTheDocument();
-  expect(screen.getByText('Need time to coordinate inviting people back? You can pause first.')).toBeVisible();
+  expect(screen.getByText('If you need time to invite participants back, a site admin can pause the consultation first.')).toBeVisible();
   // Inline markup in a catalogue message stays markup rather than being escaped into text.
-  expect(within(screen.getByText(/These toggles act independently/)).getByText('Advanced.').tagName).toBe('STRONG');
+  expect(within(screen.getByText(/You can open several phases/)).getByText('Advanced controls bypass readiness checks.').tagName).toBe('STRONG');
   // The document title is an interface frame around an untranslated content value.
   expect(document.title).toBe('Manage Community strategy — Proto');
   // Participant- and organizer-authored content is never routed through the catalogue.
   expect(screen.getByText('Regional communities should share infrastructure funding.', {exact: false})).toBeVisible();
   expect(screen.getByText('Every statement has been moderated', {exact: false})).toBeVisible();
+});
+
+test('phase effects and readiness checks use the catalogue for known identifiers', async () => {
+  serve({...lifecycle, phase: {...lifecycle.phase, transition: {...lifecycle.phase.transition!,
+    preconditions: [{id: 'all_featured', label: 'SERVER CHECK', met: true, note: null}],
+  }}});
+  renderConsole('qqx');
+  expect(await screen.findByRole('checkbox', {name: /precond-all_featured/})).toBeVisible();
+  expect(screen.getAllByText('(adminconv-effect-submission)')).toHaveLength(2);
+  expect(screen.getByText('(adminconv-effect-argument_mapping)')).toBeVisible();
+  expect(screen.queryByText('SERVER CHECK')).toBeNull();
 });
 
 test('edits no setting itself: Settings is reached from the sidebar', async () => {
@@ -167,6 +179,40 @@ const moderatorLifecycle: Lifecycle = {
   schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false},
   capabilities: {advancePhase: false, pause: false, publish: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
 };
+
+test('organizers see return rates, with bands while live and exact counts after publication', async () => {
+  const row: components['schemas']['AdminPhaseReturn'] = {
+    phase: 'argument_mapping', percentage: {lower: 40, upper: 50}, scheduled: true,
+    returned: null, explore: null, medianMinutes: 1550,
+  };
+  serve({...lifecycle, statistics: {...lifecycle.statistics, returns: [row]}});
+  const open = renderConsole();
+  const name = testMessages['adminconv-returns-heading']!;
+  const live = within(await screen.findByRole('region', {name}));
+  expect(live.getByText('40% to 50%')).toBeVisible();
+  expect(live.getByText('Scheduled opening')).toBeVisible();
+  expect(live.getByText(/1 d 1 h 50 min/)).toBeVisible();
+  expect(live.queryByText(/of 40 Explore respondents/)).toBeNull();
+  open.unmount();
+
+  serve({...closedLifecycle, statistics: {...closedLifecycle.statistics, returns: [
+    {...row, phase: 'informed_voting', percentage: 45, returned: 18, explore: 40, scheduled: null, medianMinutes: null},
+  ]}});
+  renderConsole();
+  const closed = within(await screen.findByRole('region', {name}));
+  expect(closed.getByText('45%')).toBeVisible();
+  expect(closed.getByText('18 of 40 Explore respondents')).toBeVisible();
+  expect(closed.queryByText(/Median time|Manual opening|Scheduled opening/)).toBeNull();
+});
+
+test('the moderator view has no return statistics', async () => {
+  serve({...moderatorLifecycle, statistics: {...moderatorLifecycle.statistics, returns: [
+    {phase: 'argument_mapping', percentage: 25, returned: 10, explore: 40, scheduled: false, medianMinutes: 2},
+  ]}});
+  renderConsole();
+  await screen.findByRole('heading', {name: 'Community strategy'});
+  expect(screen.queryByRole('region', {name: testMessages['adminconv-returns-heading']!})).toBeNull();
+});
 
 test.each([
   ['an organizer or site admin', () => lifecycle],
@@ -345,6 +391,7 @@ test('a moderator sees the phase control and statistics read-only, with nothing 
   expect(screen.getByText('You are in phase 2 of 3')).toBeVisible();
   expect(screen.getByText('Regional communities should share infrastructure funding.', {exact: false})).toBeVisible();
   expect(screen.getByText('Only an organizer or site admin can change phases.')).toBeVisible();
+  expect(screen.queryByRole('heading', {name: 'Participation over time'})).not.toBeInTheDocument();
 
   for (const name of [/Move on/, /^Pause$/, /^Resume$/, /^Save phases$/, /^Initialise Phase 6$/, /^Set$/, /^Edit$/, /^Freeze$/, /^Advanced$/]) {
     expect(screen.queryByRole('button', {name})).toBeNull();
@@ -568,6 +615,8 @@ test('the Publish report row publishes early on the shorter route, and previews 
     fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
     await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results'}]));
     expect(confirmation).toHaveBeenCalledTimes(1);
+    expect(confirmation).toHaveBeenCalledWith(expect.stringMatching(
+      /skip Arguments and Informed opinion.*cannot be restored.*permanently closes.*waiting period/));
     expect(container.querySelector('.cleanup-publish-form')).toBeNull();
   } finally {
     confirmation.mockRestore();
@@ -692,4 +741,13 @@ test('scheduling the end of Arguments has no early statement closure option', as
   renderConsole();
   await screen.findByLabelText(testMessages['adminconv-scheduled-aria']!);
   expect(screen.queryByRole('checkbox', {name: testMessages['adminconv-schedule-close-statements']!})).toBeNull();
+});
+
+test.each([true, false])('the Move on preview is limited to site admins (site admin = %s)', async (siteAdmin) => {
+  serve({...lifecycle, capabilities: {...lifecycle.capabilities, useAdvancedPhases: siteAdmin}});
+  renderConsole();
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const link = screen.queryByRole('link', {name: testMessages['adminconv-preview-move']!});
+  if (siteAdmin) expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?view=participant&mode=final');
+  else expect(link).toBeNull();
 });

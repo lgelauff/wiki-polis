@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from db import AdminRole, Argument, AuditEvent, FeaturedStatement, db
+from db import AdminRole, Argument, ArgumentVote, AuditEvent, FeaturedStatement, db
 from tests.conftest import login
 
 
@@ -41,6 +41,7 @@ def test_featured_workspace_reports_transparent_candidate_metrics(
     conversation.phase6_polis_conversation_id = 'live-featured-round'
     db.session.commit()
     server = MagicMock()
+    server.get_hidden_statement_ids.return_value = {conversation.polis_id: {11}}
     server.get_featured_candidates.return_value = [_candidate()]
     with patch('app._polis_server_client', return_value=server):
         response = admin_client.get(
@@ -63,6 +64,7 @@ def test_featured_workspace_reports_transparent_candidate_metrics(
         'agree': None, 'pass': None, 'disagree': None, 'total': 6,
         'agreementPercent': None, 'agreementMarked': False,
     }
+    assert data['selected'][0]['hidden'] is True
     assert data['selected'][0]['arguments'][0]['proposerPseudonym'] == 'quiet-otter'
     assert 'participant_id' not in response.text
     assert 'divisiv' not in response.text.lower()
@@ -205,6 +207,52 @@ def test_argument_visibility_is_idempotent_and_audited(
     ).count() == 1
 
 
+def test_duplicate_decision_is_scoped_reversible_and_never_transfers_ratings(
+    admin_client, conversation, participant,
+):
+    from app import _attach_report_arguments
+
+    selected, other = (FeaturedStatement(conversation_id=conversation.id, polis_statement_id=tid,
+                                         statement_text='Topic', confirmed_by_admin=True)
+                       for tid in (11, 12))
+    kept = Argument(featured_statement=selected, body='A proposal', side='pro', proposer_pseudonym='owl')
+    copy = Argument(featured_statement=selected, body='A proposal!', side='pro', proposer_pseudonym='bear')
+    opposite = Argument(featured_statement=selected, body='A proposal', side='con')
+    elsewhere = Argument(featured_statement=other, body='A proposal', side='pro')
+    hidden = Argument(featured_statement=selected, body='A proposal', side='pro', hidden=True)
+    rating = ArgumentVote(argument=copy, participant_id=participant.id)
+    db.session.add_all([kept, copy, opposite, elsewhere, hidden, rating])
+    db.session.commit()
+    base = f'/api/v1/admin/conversations/{conversation.id}/featured-arguments/'
+
+    def combine(duplicate, survivor):
+        return admin_client.put(base + str(duplicate.id), json={'hidden': True, 'duplicateOf': survivor})
+
+    for invalid in (False, None, '1', 0, copy.id):
+        assert combine(copy, invalid).status_code == 400
+    for invalid in (opposite.id, elsewhere.id, hidden.id, 99999):
+        assert combine(copy, invalid).status_code == 404
+    assert not copy.hidden
+    assert admin_client.put(base + str(copy.id), json={
+        'hidden': False, 'duplicateOf': kept.id,
+    }).status_code == 400
+
+    assert combine(copy, kept.id).get_json()['data']['changed']
+    assert not combine(copy, kept.id).get_json()['data']['changed']
+    assert combine(kept, copy.id).status_code == 404
+    event = AuditEvent.query.filter_by(operation='argument.moderate').one()
+    assert event.detail['duplicate_of'] == kept.id
+    assert copy.hidden and not kept.hidden
+    assert copy.proposer_pseudonym == 'bear' and copy.body == 'A proposal!'
+    assert copy.votes == [rating] and not kept.votes
+    output = {'statements': [{'fs_id': selected.id}]}
+    _attach_report_arguments(output)
+    assert output['statements'][0]['arguments']['pro'] == ['A proposal']
+    assert admin_client.put(base + str(copy.id), json={'hidden': False}).status_code == 200
+    _attach_report_arguments(output)
+    assert output['statements'][0]['arguments']['pro'] == ['A proposal!', 'A proposal']
+
+
 def test_argument_deletion_is_conversation_scoped(admin_client, conversation):
     selected = FeaturedStatement(
         conversation_id=conversation.id,
@@ -303,3 +351,57 @@ def test_featured_split_is_shown_from_the_floor(admin_client, conversation):
         'agree': 7, 'pass': 0, 'disagree': 3, 'total': 10,
         'agreementPercent': 70, 'agreementMarked': True,
     }
+
+
+def _featured_advice(admin_client, conversation, responses):
+    server = MagicMock()
+    server.get_featured_candidates.return_value = [
+        {**_candidate(tid), 'n_agree': agree, 'n_pass': passed, 'n_disagree': disagree,
+         'n_votes': agree + passed + disagree}
+        for tid, agree, passed, disagree in responses
+    ]
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get(
+            f'/api/v1/admin/conversations/{conversation.id}/featured-statements',
+        ).get_json()['data']
+    assert data['selected'] == []
+    return data['guidance']['advice']
+
+
+def test_advice_ranks_both_sides_in_explore_order_and_counts_no_opinion(admin_client, conversation):
+    # Rows arrive out of order. 2 and 3 tie on 70% agree (14/20 and 7/10),
+    # and both edges of the 60–80% range count on either side.
+    responses = [
+        (7, 5, 10, 5), (6, 5, 0, 5), (5, 9, 0, 1), (4, 8, 0, 2),
+        (3, 7, 0, 3), (2, 14, 2, 4), (1, 2, 0, 8), (0, 6, 0, 4),
+        (8, 7, 1, 2),  # ten responses, but a withheld split: absent from every view
+    ]
+    advice = _featured_advice(admin_client, conversation, responses)
+    assert advice == {
+        'minimumResponses': 10, 'clearMajorityPercent': 70, 'marginPoints': 10,
+        'clearMajority': [2, 3, 0, 1, 4],
+        'strongMajority': [5, 4, 2, 3, 0, 6, 7, 1],
+        'divided': [6, 7, 0, 3, 2, 1, 4, 5],
+    }
+    assert _featured_advice(admin_client, conversation, reversed(responses)) == advice
+
+
+def test_advice_keeps_ten_response_minimum_even_with_a_lower_floor(
+    admin_client, conversation, app, monkeypatch,
+):
+    monkeypatch.setitem(app.config, 'REPORTING_MIN_TOTAL', 1)
+    advice = _featured_advice(admin_client, conversation, [(1, 6, 0, 3), (2, 7, 1, 2)])
+    assert advice['clearMajority'] == advice['strongMajority'] == advice['divided'] == [2]
+
+
+def test_advice_tracks_the_report_line_without_rounding(admin_client, conversation, monkeypatch):
+    from fractions import Fraction
+
+    from services import reporting_rules
+
+    monkeypatch.setattr(reporting_rules, 'CLEAR_MAJORITY_BANDED_SHARE', Fraction(3, 4))
+    advice = _featured_advice(admin_client, conversation, [
+        (0, 649, 0, 351), (1, 13, 0, 7), (2, 3, 0, 9), (3, 851, 0, 149),
+    ])
+    assert advice['clearMajorityPercent'] == 75
+    assert advice['clearMajority'] == [2, 1]

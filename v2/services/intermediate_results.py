@@ -24,6 +24,7 @@ def build_intermediate_results(
         ),
         'consensus': (results or {}).get('consensus', []),
         'groups': (results or {}).get('groups', []),
+        'breakingPoints': (results or {}).get('breakingPoints', []),
         'links': {
             'self': self_link,
             'conversation': conversation_link,

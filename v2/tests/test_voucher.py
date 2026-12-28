@@ -1294,3 +1294,108 @@ def test_cli_changes_and_clears_the_last_day(app, voucher_conv):
     none = runner.invoke(args=['vouchers', 'set-link-resume', voucher_conv.slug, '2026-12-01',
                                '--label', 'no such batch'])
     assert none.exit_code != 0
+
+
+def test_a_voucher_account_cannot_silently_switch_to_practice(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    xid = _session_xid(client)
+    demo = Conversation(slug='practice', title='Practice', polis_id='demo001',
+                        access_policy='demo', active=True)
+    db.session.add(demo)
+    db.session.commit()
+
+    for url in ('/api/v1/conversations?space=demo', '/api/v1/conversations/practice/workspace'):
+        response = client.get(url)
+        assert (response.status_code, _refusal(response)) == (403, 'logout_required')
+    assert _session_xid(client) == xid
+    assert Participant.query.filter_by(is_demo=True).count() == 0
+
+
+def test_a_voucher_account_can_read_public_pages_and_its_own_workspace(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    other = Conversation(slug='other', title='Public', intro_text='Welcome',
+                         polis_id='public001', access_policy='public', active=True)
+    db.session.add(other)
+    db.session.commit()
+    assert client.get('/api/v1/conversations').status_code == 200
+    assert client.get(f'/api/v1/conversations/{voucher_conv.slug}/workspace').status_code == 200
+    about = client.get('/api/v1/conversations/other/about')
+    assert about.status_code == 200
+    assert about.get_json()['data']['descriptionHtml'] == '<p>Welcome</p>'
+
+    before = '/api/v1/conversations/other/'
+    for page in ('workspace', 'participation-entry', 'results', 'moderation-log'):
+        response = client.get(before + page)
+        assert (response.status_code, _refusal(response)) == (403, 'logout_required')
+        assert 'Public' not in response.text
+    for method in ('GET', 'POST'):
+        response = client.open(f'/api/v1/conversations/{voucher_conv.slug}/identity-reveal', method=method)
+        assert (response.status_code, _refusal(response)) == (403, 'logout_required')
+
+    other.active = False
+    other.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+    assert client.get(before + 'results').status_code == 200
+    assert client.get(before + 'moderation-log').status_code == 200
+
+
+def test_oauth_never_replaces_a_voucher_account_without_a_logout(app, client, voucher_conv):
+    app.config['OAUTH_CLIENT_ID'] = 'client'
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    xid = _session_xid(client)
+    login = client.get('/login', query_string={'next': '/c/other?v=SECRET&uselang=en'})
+    assert login.location == '/switch-account?next=%2Fc%2Fother%3Fuselang%3Den'
+    callback = client.get('/oauth-callback?state=not-for-this-account&code=SECRET')
+    assert callback.location == '/switch-account?next=%2Fconsultations'
+    assert _session_xid(client) == xid
+    with client.session_transaction() as state:
+        assert 'oauth_state' not in state
+    assert client.post('/logout', data={'next': '/c/other?uselang=en'}).location == '/c/other?uselang=en'
+    assert client.get('/api/v1/session').get_json()['data']['logoutNotice'] == 'voucher'
+    assert client.get('/login').location.startswith('https://meta.wikimedia.org/')
+
+
+def test_private_destination_is_never_named_before_logout(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    xid = _session_xid(client)
+    other = Conversation(slug='private', title='Private board', intro_text='Private text',
+                         polis_id='private001', access_policy='invite_only',
+                         gated=True, gating_type='invite_only', active=True)
+    db.session.add(other)
+    db.session.commit()
+
+    for path in ('admin/home', 'conversations/private/about', 'conversations/private/workspace',
+                 'conversations/private/participation-entry', 'conversations/private/results'):
+        response = client.get('/api/v1/' + path)
+        assert (response.status_code, _refusal(response)) == (403, 'logout_required')
+        assert 'Private board' not in response.text and 'Private text' not in response.text
+        assert _session_xid(client) == xid
+
+    # After close, the title is public but the description is still restricted.
+    other.active = False
+    other.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+    about = client.get('/api/v1/conversations/private/about').get_json()['data']
+    assert about['title'] == other.title
+    assert about['descriptionHtml'] is None
+    assert _session_xid(client) == xid
+
+
+def test_confirmed_logout_drops_code_and_returns_to_normal_login(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    other = Conversation(slug='other', title='Public', polis_id='public001',
+                         access_policy='public', active=True)
+    db.session.add(other)
+    db.session.commit()
+    target = '/api/v1/conversations/other/workspace'
+    assert _refusal(client.get(target)) == 'logout_required'
+    logout = client.post('/logout', data={'next': '/c/other?v=SECRET&uselang=en&v=MORE'})
+    assert logout.location == '/c/other?uselang=en'
+    assert _session_xid(client) is None
+    assert client.get('/api/v1/session').get_json()['data']['logoutNotice'] == 'voucher'
+    assert _refusal(client.get(target)) == 'unauthorized'

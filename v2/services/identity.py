@@ -8,8 +8,28 @@ silently orphan that participant's Polis history (GitHub #290).
 from db import (
     ACCOUNT_KIND_VOUCHER,
     ACCOUNT_KIND_WIKIMEDIA,
-    Participant,
+    Conversation, Participant, Participation, db,
 )
+
+PRACTICE = 'demo'  # Conversation.access_policy of a practice consultation
+
+
+def has_wikimedia_identity(participant: Participant) -> bool:
+    """A synthetic practice name and an access-code account have no wiki identity."""
+    return (participant.account_kind == ACCOUNT_KIND_WIKIMEDIA
+            and bool(participant.mw_username) and not participant.is_demo)
+
+
+def own_consultations(participant: Participant) -> list[tuple[Participation, Conversation]]:
+    """One account's joined consultations, including archived ones and excluding practice."""
+    return (
+        db.session.query(Participation, Conversation)
+        .join(Conversation, Conversation.id == Participation.conversation_id)
+        .filter(Participation.participant_id == participant.id,
+                Conversation.access_policy != PRACTICE)
+        .order_by(Conversation.title, Conversation.id)
+        .all()
+    )
 
 
 def reconcile_participant_login(

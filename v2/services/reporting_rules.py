@@ -68,6 +68,28 @@ MIN_CELL = 5
 PERCENT_BAND_WIDTH = 10
 
 
+def supports_snapshot_cohort(snapshot) -> bool:
+    """Neither round may exclude participants, even when only one is displayed (#660)."""
+    if not isinstance(snapshot, dict):
+        return True
+    return all(not isinstance(source, dict) or source.get('excluded_pids', []) == []
+               for source in (snapshot, snapshot.get('explore_filter')))
+
+
+def supports_stored_cohort(full, public) -> bool:
+    """Both copies' moderation records must describe the same supported cohort.
+
+    Older public reports withheld the count. Only the same version's full copy
+    can establish zero exclusions for those reports.
+    """
+    if not isinstance(full, dict) or not isinstance(public, dict):
+        return False
+    removed = full.get('excludedParticipants')
+    disclosed = public.get('excludedParticipants')
+    return (type(removed) is int and removed == 0
+            and (disclosed is None or type(disclosed) is int and disclosed == removed))
+
+
 def min_total() -> int:
     """REPORTING_MIN_TOTAL, default 10; never below 1."""
     value = current_app.config.get('REPORTING_MIN_TOTAL', MIN_TOTAL) if has_app_context() else MIN_TOTAL

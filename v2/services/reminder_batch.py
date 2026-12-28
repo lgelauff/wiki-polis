@@ -55,13 +55,14 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from typing import Callable
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
 from db import (
-    Conversation, Participation, Reminder, ReminderDelivery, REMINDER_CHANNELS,
+    Conversation, Participation, Reminder, ReminderDelivery, ReminderMailSlot, REMINDER_CHANNELS,
     REMINDER_DELAYED_NOT_EMAILABLE, REMINDER_DELIVERY_STATUSES, REMINDER_FAILURE_REASONS,
     REMINDER_NOTE_STATUSES, db,
 )
@@ -87,6 +88,8 @@ MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # shows what a live run would do; it also uses up that day's room (#576).
 _DELIVERED = ('sent', 'dry_run')
 _DELAYED = REMINDER_DELAYED_NOT_EMAILABLE
+# Only the batch can hold a message for later or combine it with another.
+_SENDER_STATUSES = set(REMINDER_DELIVERY_STATUSES) - {'pending', 'combined', _DELAYED}
 _NOT_EMAILABLE = 'not_emailable'
 
 # "Who of these participations has more unanswered statements than the site-wide
@@ -203,6 +206,9 @@ def run_batch(
     who = _narrowed(audience)
 
     with single_flight() as lock:
+        ReminderMailSlot.query.filter(ReminderMailSlot.expires_at <= now).delete(
+            synchronize_session=False)
+        db.session.commit()
         result.stale_claims = _settle_stale_claims(now)
         due = _due_reminders(day, approved, reminder_id, result,
                              staff_run=audience is not None)
@@ -223,7 +229,7 @@ def run_batch(
                   approved=approved, triggered=reminder_id is not None,
                   over_threshold=over_threshold, staff_run=audience is not None)
         result.due = [r.id for r in due]
-        result.totals = _totals(due)
+        result.totals = _totals(result.due)
         result.unlinked = unlink_ended(now) + unlink_unanswered(now)
     return result
 
@@ -282,18 +288,16 @@ def _triage(reminder, approved, result) -> bool:
     return True
 
 
-def _totals(due) -> Counter:
-    """(channel, status) -> every row of these reminders so far."""
-    totals: Counter = Counter()
-    for reminder in due:
-        for status, channel, count in (
-            db.session.query(ReminderDelivery.status, ReminderDelivery.channel,
-                             sa.func.count())
-            .filter_by(reminder_id=reminder.id)
-            .group_by(ReminderDelivery.status, ReminderDelivery.channel)
-        ):
-            totals[(channel, status)] += count
-    return totals
+def _totals(reminder_ids) -> Counter:
+    """Count every row of these reminders so far, including unlinked deliveries."""
+    if not reminder_ids:
+        return Counter()
+    counts = (
+        db.session.query(ReminderDelivery.channel, ReminderDelivery.status, sa.func.count())
+        .filter(ReminderDelivery.reminder_id.in_(reminder_ids))
+        .group_by(ReminderDelivery.channel, ReminderDelivery.status)
+    )
+    return Counter({(channel, status): count for channel, status, count in counts})
 
 
 def record_reminder(reminder: Reminder, phases: set[str], now: datetime, *,
@@ -462,16 +466,21 @@ def _claim(rows, now: datetime) -> list[ReminderDelivery]:
     return held
 
 
-def _valid(outcome: Outcome) -> Outcome:
-    """A sender's outcome must fit the delivery table; anything else is unknown."""
-    ok = (outcome.status in REMINDER_DELIVERY_STATUSES
-          and outcome.status not in ('pending', 'combined', _DELAYED)
-          and (outcome.status == 'failed') == (outcome.reason in REMINDER_FAILURE_REASONS)
-          and (outcome.error_code is None or outcome.status == 'failed'))
-    if ok:
-        return outcome
-    log.error('reminders: sender returned an outcome the log cannot hold: %s/%s',
-              outcome.status, outcome.reason)
+def _attempt(send: Callable[[], Outcome], *, note=False) -> Outcome:
+    """A message or a note may have gone out even if the sender raised or returned
+    an invalid outcome. Never retry it or log possibly private sender details."""
+    try:
+        outcome = send()
+        statuses = REMINDER_NOTE_STATUSES if note else _SENDER_STATUSES
+        if outcome.status == 'failed':
+            valid = outcome.reason in REMINDER_FAILURE_REASONS
+        else:
+            valid = outcome.reason is None and outcome.error_code is None
+        if outcome.status in statuses and valid:
+            return outcome
+        log.error('reminders: invalid sender outcome; recorded as outcome_unknown')
+    except Exception:
+        log.error('reminders: the sender raised; recorded as outcome_unknown')
     return Outcome('failed', reason='outcome_unknown')
 
 
@@ -498,33 +507,53 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
                              triggered=triggered, dry_run=isinstance(sender, DryRunSender))
     if not groups:
         return
+    started = monotonic()
+
+    def slot_expiry():
+        # Include time spent waiting for other recipients and slow wiki calls.
+        # Keep the run’s injected UTC clock as the reference for deterministic runs.
+        return now + timedelta(hours=24, seconds=monotonic() - started)
+
     # Read once per run: the lock keeps a second run from counting at the same time.
-    room = max(email_cap - _delivered_mail_today(day_start), 0)
-    # Mail first, least recently mailed first.
-    for group in sorted(groups, key=lambda g: (g.channel != 'email', _last_mailed_key(g))):
+    room = mail_room_today(now, email_cap)
+    for group in _delivery_order(groups):
         if is_paused():
             log.warning('reminders paused mid-run; the rest stays for later')
             break
         if not lock.held():
             log.error('reminders: the run lost its lock; stopping before the next message')
             raise LockLost()
+        channel = group.channel
+        # Commit a live email reservation together with the existing claim. If a
+        # process dies before recording the outcome, the slot stays occupied.
+        slot = None
+        if channel == 'email' and room > 0 and isinstance(sender, LiveSender):
+            slot = ReminderMailSlot(expires_at=slot_expiry())
+            db.session.add(slot)
         rows = _claim(group.rows, now)
         if not rows:
+            if slot is not None:
+                db.session.delete(slot)
+                db.session.commit()
             continue
-        channel = group.channel
         live, gone = _still_due(rows, channel, who, active_phases, over_threshold)
         for row, outcome in gone:
             _finish([row], outcome, now, result)
         if not live:
+            if slot is not None:
+                db.session.delete(slot)
             db.session.commit()
             continue
         wiki = live[0].reminder.conversation.reminder_wiki
         held_back = _held_back(group, wiki, live, room, day_start, result,
                                staff_run=staff_run)
         if held_back is not None:
+            outcome = held_back
             _finish(live, held_back, now, result)
         else:
-            outcome = _send(sender, channel, wiki, live)
+            outcome = _attempt(lambda: sender.send(
+                channel=channel, wiki=wiki, participation=live[0].participation,
+                reminders=[row.reminder for row in live]))
             if (channel == 'email' and outcome.status == 'failed'
                     and outcome.reason == _NOT_EMAILABLE):
                 # Only this reason: a wiki that refuses the mail (``refused``) is the
@@ -538,6 +567,11 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
             if channel == 'email' and _may_have_gone_out(outcome):
                 room -= 1
             _settle(live, outcome, now, result)
+        if slot is not None:
+            if _may_have_gone_out(outcome):
+                slot.expires_at = slot_expiry()
+            else:
+                db.session.delete(slot)
         db.session.commit()
 
 
@@ -637,17 +671,6 @@ def _held_back(group: _Group, wiki, live, room, day_start, result, *,
     return None
 
 
-def _send(sender, channel, wiki, live) -> Outcome:
-    """One message for all the live rows; a sender that raises is an unknown outcome."""
-    try:
-        return _valid(sender.send(channel=channel, wiki=wiki,
-                                  participation=live[0].participation,
-                                  reminders=[row.reminder for row in live]))
-    except Exception:
-        log.exception('reminders: the sender raised; recorded as outcome_unknown')
-        return Outcome('failed', reason='outcome_unknown')
-
-
 def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_start,
                    result) -> Outcome:
     """What becomes of a wiki-mail the account cannot receive (#579).
@@ -672,7 +695,8 @@ def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_sta
         state = reminder_mail_state.claim_note(person.id, wiki, now)
         if state is None:
             return delayed     # another run took the person's note at this moment
-        note = _post_note(sender, wiki, participation)
+        note = _attempt(lambda: sender.not_emailable_note(wiki=wiki, participation=participation),
+                        note=True)
         reminder_mail_state.settle_note(state, note.status, note.reason)
         if note.reason == 'blocked':
             result.blocked_wikis.add(('talk', note.sent_via or wiki))
@@ -688,20 +712,6 @@ def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_sta
     return failed
 
 
-def _post_note(sender, wiki, participation) -> Outcome:
-    """Post the note; a sender that raises, or answers oddly, is an unknown outcome."""
-    try:
-        outcome = _valid(sender.not_emailable_note(wiki=wiki, participation=participation))
-    except Exception:
-        log.exception('reminders: the sender raised on a note; recorded as outcome_unknown')
-        return Outcome('failed', reason='outcome_unknown')
-    if outcome.status not in REMINDER_NOTE_STATUSES:
-        log.error('reminders: sender returned a note outcome the log cannot hold: %s',
-                  outcome.status)
-        return Outcome('failed', reason='outcome_unknown')
-    return outcome
-
-
 def _settle(live, outcome: Outcome, now, result) -> None:
     """The first row carries the message's outcome; the rows combined into it say so."""
     _finish(live[:1], outcome, now, result)
@@ -714,58 +724,76 @@ def _may_have_gone_out(outcome: Outcome) -> bool:
     return outcome.status in _DELIVERED or outcome.reason == 'outcome_unknown'
 
 
-def _maybe_delivered():
-    """Rows whose message went out or may have: delivered, a claim still being
-    sent, or an outcome nobody knows. The cap and the one-a-day rule count all of
-    them, so a crash or an overlapping run cannot send a second message."""
-    return sa.or_(
+def _when():
+    """When the run took the row: every handed-out row has a claim time."""
+    return sa.func.coalesce(ReminderDelivery.claimed_at, ReminderDelivery.attempted_at)
+
+
+def _counts_today(day_start: datetime):
+    """The cap, one-a-day check and retention all count the same UTC day of claims.
+    Count a message that might have gone out, including an unsettled claim."""
+    delivered = sa.or_(
         ReminderDelivery.status.in_(_DELIVERED),
         sa.and_(ReminderDelivery.status == 'failed',
                 ReminderDelivery.reason == 'outcome_unknown'),
         sa.and_(ReminderDelivery.status == 'pending',
                 ReminderDelivery.claimed_at.isnot(None)),
     )
+    return sa.and_(delivered, _when() >= day_start, _when() < day_start + timedelta(days=1))
 
 
-def _when():
-    """When the run took the row: every handed-out row has a claim time."""
-    return sa.func.coalesce(ReminderDelivery.claimed_at, ReminderDelivery.attempted_at)
-
-
-def _on_day(day_start: datetime):
-    """Rows the run took on the UTC day that starts at ``day_start``."""
-    return sa.and_(_when() >= day_start, _when() < day_start + timedelta(days=1))
-
-
-def _delivered_mail_today(day_start: datetime) -> int:
-    """Mails today, counted per person: a combined mail is one mail."""
-    return (
-        db.session.query(sa.func.count(sa.distinct(Participation.participant_id)))
-        .select_from(ReminderDelivery)
-        .join(Participation, ReminderDelivery.participation_id == Participation.id)
-        .filter(ReminderDelivery.channel == 'email', _maybe_delivered(), _on_day(day_start))
-        .scalar()
+def home_wiki_locked(conversation_id: int, now: datetime) -> bool:
+    """Queued and delayed messages still resolve their wiki from the consultation.
+    Preserve it for any unsettled talk claim still counting against today's cap too.
+    """
+    pending_or_uncertain = sa.or_(
+        ReminderDelivery.status.in_(('pending', _DELAYED)),
+        sa.and_(ReminderDelivery.channel == 'talk', ReminderDelivery.sent_via.is_(None),
+                _counts_today(_day_start(now))),
     )
+    return db.session.query(Reminder.query.filter(
+        Reminder.conversation_id == conversation_id,
+        sa.or_(Reminder.recorded_at.is_(None), Reminder.deliveries.any(pending_or_uncertain)),
+    ).exists()).scalar()
 
 
 def mail_room_today(now: datetime, email_cap: int) -> int:
-    """How many more wiki-mails fit under the daily cap on ``now``'s UTC day."""
-    return max(email_cap - _delivered_mail_today(datetime.combine(now.date(), time.min)), 0)
+    """Enforce the UTC-day rule and a second 24-hour limit on live mail.
 
-
-def _last_mailed_key(group: _Group):
-    """Least recently mailed first; never mailed before anyone mailed."""
-    if group.channel != 'email':
-        return (False, datetime.min, group.person)
-    last = (
-        db.session.query(sa.func.max(ReminderDelivery.attempted_at))
+    The same live mail appears in both populations, so take the stricter limit.
+    Unlike delivery rows these reservations are unaffected by next-day unlinking.
+    """
+    used = (
+        db.session.query(sa.func.count(sa.distinct(Participation.participant_id)))
+        .select_from(ReminderDelivery)
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
-        .filter(Participation.participant_id == group.person,
-                ReminderDelivery.channel == 'email',
-                ReminderDelivery.status == 'sent')
+        .filter(ReminderDelivery.channel == 'email', _counts_today(_day_start(now)))
         .scalar()
     )
-    return (last is not None, last or datetime.min, group.person)
+    reserved = ReminderMailSlot.query.filter(ReminderMailSlot.expires_at > now).count()
+    return max(email_cap - max(used, reserved), 0)
+
+
+def _delivery_order(groups: list[_Group]) -> list[_Group]:
+    """Mail first, never mailed then least recently mailed. Read the history once.
+    Dry runs use cap room but only actual sends affect priority."""
+    people = [g.person for g in groups if g.channel == 'email']
+    last_sent = {}
+    if people:
+        history = (
+            db.session.query(Participation.participant_id, sa.func.max(ReminderDelivery.attempted_at))
+            .join(ReminderDelivery, ReminderDelivery.participation_id == Participation.id)
+            .filter(Participation.participant_id.in_(people),
+                    ReminderDelivery.channel == 'email', ReminderDelivery.status == 'sent')
+            .group_by(Participation.participant_id)
+        )
+        last_sent = dict(history.all())
+
+    def priority(group):
+        last = last_sent.get(group.person) if group.channel == 'email' else None
+        return group.channel != 'email', last is not None, last or datetime.min, group.person
+
+    return sorted(groups, key=priority)
 
 
 def _already_messaged_today(person, channel, wiki, day_start, *, exclude,
@@ -783,19 +811,23 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude,
         ReminderDelivery.query
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
         .join(Reminder, Reminder.id == ReminderDelivery.reminder_id)
-        .join(Conversation, Conversation.id == Reminder.conversation_id)
         .filter(Participation.participant_id == person,
                 ReminderDelivery.channel == channel,
-                _maybe_delivered(), _on_day(day_start),
+                _counts_today(day_start),
                 ReminderDelivery.id.notin_([row.id for row in exclude]))
     )
     if not count_unanswered:
         query = query.filter(Reminder.reminder_type != UNANSWERED)
     if channel == 'talk':
-        query = query.filter(Conversation.reminder_wiki == wiki)
         # The #579 note is a talk-page message too.
         if reminder_mail_state.note_counts_on(person, wiki, day_start):
             return True
+        # A consultation can change its home wiki after the post (#725). Keep
+        # counting the actual destination. Older rows and unsettled claims may
+        # lack it. If even the fallback is unknown, avoid a second post anywhere.
+        destination = sa.func.coalesce(ReminderDelivery.sent_via, Conversation.reminder_wiki)
+        query = query.join(Conversation, Conversation.id == Reminder.conversation_id).filter(
+            sa.or_(destination == wiki, destination.in_(reminder_wikis.known_wikis()).is_not(True)))
     return db.session.query(query.exists()).scalar()
 
 
@@ -807,6 +839,15 @@ def _finish(rows, outcome: Outcome, now: datetime, result: BatchResult) -> None:
         row.sent_via = outcome.sent_via
         row.attempted_at = now
         result.this_run[(row.channel, outcome.status)] += 1
+
+
+def _unlink(ids, *conditions) -> int:
+    """Remove the person and identifying details, preserving status and reason for totals."""
+    return (
+        ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids), *conditions)
+        .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,
+                 'error_code': None, 'sent_via': None}, synchronize_session=False)
+    )
 
 
 def unlink_unanswered(now: datetime) -> int:
@@ -833,7 +874,7 @@ def unlink_unanswered(now: datetime) -> int:
     its condition, so a run that claims such a row at the same moment either wins (the
     row is then claimed and left alone) or finds it already settled.
     """
-    day_start = datetime.combine(now.date(), time.min)
+    day_start = _day_start(now)
     of_this_type = (
         db.session.query(ReminderDelivery.id)
         .join(Reminder, Reminder.id == ReminderDelivery.reminder_id)
@@ -853,12 +894,7 @@ def unlink_unanswered(now: datetime) -> int:
     ids = [row_id for (row_id,) in of_this_type.filter(settled)]
     if not ids:
         return 0
-    unlinked = (
-        ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids), settled)
-        .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,
-                 'error_code': None, 'sent_via': None},
-                synchronize_session=False)
-    )
+    unlinked = _unlink(ids, settled)
     db.session.commit()
     return unlinked
 
@@ -868,12 +904,13 @@ def unlink_ended(now: datetime) -> int:
 
     A consultation's rows are unlinked once it has ended (archived or closed)
     and two weeks have passed since its last message was sent, whichever is
-    later. Rows still waiting are settled first (``skipped_expired``, or
-    ``outcome_unknown`` if claimed), and so is held mail (``skipped_expired``). Then the person, the timestamps, the
-    wiki's error code and the sending wiki are cleared. The rows stay, with
-    channel, status and reason, so the totals do.
+    later. Claims that may have gone out today still count toward the daily limits
+    until midnight UTC. Rows still waiting are settled first (``skipped_expired``, or
+    ``outcome_unknown`` if claimed), and so is held mail (``skipped_expired``).
+    Unlinking preserves channel, status and reason for totals.
     """
     unlinked = 0
+    counts_today = _counts_today(_day_start(now))
     linked = sa.exists().where(
         Reminder.conversation_id == Conversation.id,
         ReminderDelivery.reminder_id == Reminder.id,
@@ -892,7 +929,10 @@ def unlink_ended(now: datetime) -> int:
                 .with_entities(sa.func.max(ReminderDelivery.attempted_at)).scalar())
         if last is not None and last > now - RETENTION_AFTER_LAST_MESSAGE:
             continue
-        ids = [row.id for row in rows.with_entities(ReminderDelivery.id)]
+        # A final results message can have an unknown outcome with no prior
+        # successful send. Keep that claim through today for both daily limits.
+        eligible = rows.filter(counts_today.is_not(True))
+        ids = [row.id for row in eligible.with_entities(ReminderDelivery.id)]
         if not ids:
             continue
         waiting = ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids),
@@ -904,11 +944,6 @@ def unlink_ended(now: datetime) -> int:
         (ReminderDelivery.query
          .filter(ReminderDelivery.id.in_(ids), ReminderDelivery.status == _DELAYED)
          .update({'status': 'skipped_expired'}, synchronize_session=False))
-        unlinked += (
-            ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids))
-            .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,
-                     'error_code': None, 'sent_via': None},
-                    synchronize_session=False)
-        )
+        unlinked += _unlink(ids)
     db.session.commit()
     return unlinked

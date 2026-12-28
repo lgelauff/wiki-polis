@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from services.consultation_setup import wiki_options
 from services.access import conversation_gating_type, is_gated_conversation
 from services.text_rules import clean_text
 
@@ -24,7 +25,7 @@ def conversation_status(conversation) -> str:
 def build_admin_catalog(
     *, conversations, global_admins, phase_routes: dict,
     managed_creation: bool, self_link: str, conversation_link, configured_admins=(),
-    actor_id: int | None = None,
+    actor_id: int | None = None, labels: list, labels_by_id: dict, details: dict,
 ) -> dict:
     """The site admin dashboard's data.
 
@@ -47,7 +48,10 @@ def build_admin_catalog(
     configured = list(dict.fromkeys(name for name in configured_admins if name))
 
     return {
+        'labels': labels,
         'conversations': [{
+            **labels_by_id[row.id],
+            'dashboard': details[row.id],
             'id': row.id,
             'slug': row.slug,
             'title': row.title,
@@ -69,6 +73,7 @@ def build_admin_catalog(
             'username': row.mw_username,
             'self': actor_id is not None and row.id == actor_id,
         } for row in global_admins if row.mw_username not in configured],
+        'wikiOptions': wiki_options(),
         'phaseRoutes': [{
             'key': key,
             'label': route['label'],
@@ -88,30 +93,16 @@ def build_admin_catalog(
 _HOME_ROLE_LABELS = {'organizer': 'Organizer', 'moderator': 'Moderator'}
 
 
-def home_conversations_to_count(roles) -> list:
-    """The consultations whose pending statements are worth asking Polis about: the live
-    ones (active or paused). A closed or archived one has nothing left to moderate, so it
-    is not queried and shows no count."""
-    seen = {}
-    for role in roles:
-        conversation = role.conversation
-        if conversation_status(conversation) in ('active', 'paused'):
-            seen[conversation.id] = conversation
-    return list(seen.values())
-
-
 def build_admin_home(
-    *, roles, open_flags: dict, pending_statements: dict, site_admin: bool, self_link: str,
-    conversation_link, site_admin_link: str,
+    *, roles, tasks: dict, site_admin: bool, self_link: str,
+    conversation_link, site_admin_link: str, labels_by_id: dict,
 ) -> dict:
     """The Admin home (#538): the consultations the caller holds a role in, and nothing else.
 
     ``roles`` are the caller's own ``AdminRole`` rows; a site admin's are listed like
     anyone's (site-wide access is not a role in a consultation, so it adds no rows).
-    ``open_flags`` maps a conversation id to its open flag count, ``pending_statements``
-    to its count of statements awaiting moderation, absent when unknown (Polis not
-    reachable, or a closed or archived consultation that was not asked). No participant data:
-    titles, the caller's own role, a status word and a count.
+    ``tasks`` holds the same counts and workflow signals as the site dashboard,
+    scoped to those consultations and to the caller's permissions.
     """
     by_conversation: dict[int, tuple] = {}
     for role in roles:
@@ -127,12 +118,12 @@ def build_admin_home(
     )
     return {
         'conversations': [{
+            **labels_by_id[conversation.id],
             'id': conversation.id,
             'title': conversation.title,
             'role': _HOME_ROLE_LABELS[role],
             'status': conversation_status(conversation),
-            'openFlags': int(open_flags.get(conversation.id, 0)),
-            'pendingStatements': pending_statements.get(conversation.id),
+            **tasks[conversation.id],
             'links': {'overview': conversation_link(conversation.id)},
         } for conversation, role in rows],
         'links': {

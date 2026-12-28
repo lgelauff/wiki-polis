@@ -15,6 +15,7 @@ import {
 import {admissionName} from './admin-invitations-page';
 import {AdminSettingsFrame} from './admin-settings-page';
 import {useAnnouncer} from './admin-announcer';
+import {csv, downloadCsv} from '../../csv';
 import {AdminTime} from './admin-time';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {useMessage} from '../../i18n/messages';
@@ -394,26 +395,6 @@ function grouped(code: string): string {
   return code.match(/.{1,4}/g)?.join(' ') ?? code;
 }
 
-/** One line per code: the code and the link that enters it. A value with a comma or a
- *  quote is quoted, though a made code and its link have neither. The file imports as it
- *  is on this page (#473). */
-function codesCsv(codes: string[], link: (code: string) => string): string {
-  const cell = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
-  return ['code,url', ...codes.map((code) => `${cell(code)},${cell(link(code))}`)].join('\r\n') + '\r\n';
-}
-
-/** Hand the browser a file built here, from memory: nothing is fetched. */
-function download(filename: string, text: string) {
-  const address = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
-  const anchor = document.createElement('a');
-  anchor.href = address;
-  anchor.download = filename;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(address);
-}
-
 /** The new codes of one batch, shown this once: the list, a download and a print.
  *
  *  The list is text. The links are written out and are not anchors: following one would
@@ -442,7 +423,9 @@ function NewCodesSheet({made, title, slug, entryPath, printing, onPrint, onDownl
       <div className="admin-form__actions admin-codes__screen-only">
         <button type="button" className="admin-button"
           onClick={() => {
-            download(`access-codes-${slug}.csv`, codesCsv(made.codes, link));
+            downloadCsv(`access-codes-${slug}.csv`, csv([
+              ['code', 'url'], ...made.codes.map((code) => [code, link(code)]),
+            ]));
             onDownloaded();
           }}>
           {msg('admin-codes-new-download')}

@@ -188,7 +188,7 @@ def test_join_conversation_refuses_without_the_tick(app, participant, conversati
 
 def test_join_conversation_requires_the_consent_argument(app, participant, conversation):
     with pytest.raises(TypeError):
-        join_conversation(  # noqa: missing consent on purpose
+        join_conversation(  # Intentionally omit the required consent argument.
             conversation=conversation, participant=participant, pseudonym='quiet-otter',
             notify_email=False, notify_talk_page=False, emailable=False,
             check_eligibility=lambda c, p: (True, 'not_required', {}),

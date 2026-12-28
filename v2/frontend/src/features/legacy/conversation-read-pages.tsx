@@ -1,3 +1,5 @@
+import {downloadFile} from './report-snapshot';
+import {PhaseSymbol} from './phase-symbol';
 import {useParticipantCountFormat} from '../../i18n/numbers';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
@@ -7,7 +9,9 @@ import {
   conversationAboutQuery,
   conversationOutputQuery,
   moderationLogQuery,
+  sessionQuery,
 } from '../../api/queries';
+import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
 import {ResultsAccessBoundary} from '../results/results-access-boundary';
 import {InternalLink} from '../../internal-link';
@@ -39,12 +43,17 @@ function truncated(value: string, length: number) {
 
 /** A short list in the reader's language, e.g. "Explore, Arguments". The `unit` type joins
  *  without a trailing "and", which suits a list of concurrent phases. */
-export function listOf(locale: string, items: string[]): string {
+function listFormatter(locale: string) {
+  const options = {type: 'unit', style: 'short'} as const;
   try {
-    return new Intl.ListFormat(intlLocale(locale), {type: 'unit', style: 'short'}).format(items);
+    return new Intl.ListFormat(intlLocale(locale), options);
   } catch {
-    return items.join(', ');
+    return new Intl.ListFormat('en-GB', options);
   }
+}
+
+export function listOf(locale: string, items: string[]): string {
+  return listFormatter(locale).format(items);
 }
 
 /** Chooses the plural form of a statistic's unit when its value is unknown. 100 takes the
@@ -83,7 +92,12 @@ export function ConversationAboutLegacyPage() {
         <div className="landing-section" style={{marginTop: '1.5rem'}}>
           <h2 className="section-heading">{msg('about-status-heading')}</h2>
           <p><strong>{msg('about-status-label')}</strong> {data.status === 'archived' ? msg('about-status-closed') : data.status === 'paused' ? msg('about-status-paused') : msg('about-status-open')}</p>
-          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {listOf(locale, data.phases.map((phase) => phaseLabel(msg, phase.key, phase.label)))}</p>
+          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {listFormatter(locale)
+            .formatToParts(data.phases.map(phase => phase.key)).map((part, index) => {
+              if (part.type === 'literal') return part.value;
+              const phase = data.phases.find(item => item.key === part.value)!;
+              return <span key={index}><PhaseSymbol phase={phase.key} decorative />{phaseLabel(msg, phase.key, phase.label)}</span>;
+            })}</p>
           {transition && (
             <p dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition',
               escapeHtml(phaseLabel(msg, transition.target, transition.targetLabel)),
@@ -151,15 +165,20 @@ function AboutStatistic({value, label}: {value: components['schemas']['ReportedP
   return <span><strong>{value === null ? <><span aria-hidden="true">—</span><span className="sr-only">{msg('about-stat-unknown')}</span></> : format(value)}</strong><br /><span className="muted">{label}</span></span>;
 }
 
-/** A row about statements rather than about a participant. */
-function statementRow(event: {statementId: number | null; statementCount: number | null}) {
-  return event.statementId !== null || event.statementCount !== null;
+type LogEvent = components['schemas']['ModerationLogEvent'];
+
+function logNumber(event: LogEvent) {
+  if (event.statementId !== null) return displayStatementNumber(event.statementId);
+  return event.argumentId ?? null;
 }
 
-/** A decision row without text: its statement is not shown to this reader. A correction is
- * of a featured statement, which was approved; without text its cell stays blank. */
-function textHidden(event: {action: string; statementId: number | null}) {
-  return event.statementId !== null && event.action !== 'StatementCorrected';
+function LogText({event}: {event: LogEvent}) {
+  const msg = useMessage();
+  const text = event.statementText ?? event.argumentText;
+  if (text) return <bdi className="modlog-statement-text">{text}</bdi>;
+  if (event.statementCount !== null) return msg('modlog-statement-count', event.statementCount);
+  if (logNumber(event) === null || event.action === 'StatementCorrected') return null;
+  return <span className="muted">{msg('modlog-statement-text-hidden')}</span>;
 }
 
 /** The log is refused like the results (403 before joining): say so instead of a blank page. */
@@ -189,19 +208,17 @@ function ModerationLog({slug}: {slug: string}) {
 
         {data.events.length > 0 ? (
           <table className="admin-table">
-            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-statement-number')}</th><th>{msg('modlog-th-statement')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
+            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-statement-number')}</th><th>{data.events.some((event) => event.argumentId != null) ? msg('modlog-th-content') : msg('modlog-th-statement')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
             <tbody>
               {data.events.map((event, index) => (
                 <tr key={`${event.occurredAt}-${event.pseudonym}-${event.statementId}-${index}`}>
                   {!data.anonymized && <td className="muted">{event.occurredAt && <time dateTime={event.occurredAt}>{dates.dateTime(event.occurredAt)}</time>}</td>}
                   <td>{moderationAction(msg, event.action)}</td>
-                  {/* A statement row has no participant: its author is never shown (#549). Nor has a
-                      regenerated report (#759). */}
-                  <td>{statementRow(event) || event.action === 'ReportRegenerated' ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
-                  <td>{event.statementId === null ? null : displayStatementNumber(event.statementId)}</td>
-                  <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
-                    : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount)
-                    : textHidden(event) ? <span className="muted">{msg('modlog-statement-text-hidden')}</span> : null}</td>
+                  {/* Only ban rows identify a participant. Never name an author here. */}
+                  <td>{event.action !== 'Banned' && event.action !== 'Unbanned' ? null : data.anonymized
+                    ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
+                  <td>{logNumber(event)}</td>
+                  <td><LogText event={event} /></td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>
@@ -217,14 +234,23 @@ function ModerationLog({slug}: {slug: string}) {
 }
 
 export function ConversationOutputPage() {
-  const msg = useMessage();
   const params = useParams();
   const slug = requiredParam('slug', params.slug);
   const key = outputKey(params.outputKey);
-  const {data} = useSuspenseQuery(conversationOutputQuery(slug, key));
+  return <ResultsAccessBoundary slug={slug} key={slug + '/' + key} conflict="join">
+    <ConversationOutput slug={slug} outputKey={key} />
+  </ResultsAccessBoundary>;
+}
+
+function ConversationOutput({slug, outputKey}: {slug: string; outputKey: OutputKey}) {
+  const msg = useMessage();
+  const {data} = useSuspenseQuery(conversationOutputQuery(slug, outputKey));
+  const {data: session} = useSuspenseQuery(sessionQuery());
   const output = data.output;
 
-  return (
+  // The detail endpoint returns 409 when the reader has not joined. Once
+  // admitted, a 409 fetching results means the round has closed meanwhile.
+  return <ResultsAccessBoundary slug={slug} conflict="intermediate">
     <LegacyShell
       title={msg('output-doc-title', outputLabel(msg, output.key, output.label), data.title)}
       headerCrumb={(
@@ -261,27 +287,48 @@ export function ConversationOutputPage() {
         </div>
 
         <div className="report-section">
-          <OutputBody slug={data.slug} output={output} />
+          <OutputBody slug={data.slug} output={output} csrfToken={session.csrfToken} />
         </div>
       </div>
     </LegacyShell>
-  );
+  </ResultsAccessBoundary>;
 }
 
-function OutputBody({slug, output}: {
+function OutputBody({slug, output, csrfToken}: {
+  csrfToken: string;
   slug: string;
   output: components['schemas']['ConversationOutputDetail'];
 }) {
   const msg = useMessage();
-  if (output.key === 'initial-clustering') return <>
-    <h2 className="report-section-heading">{msg('output-initial-clustering-heading')}</h2>
-    <p className="muted">{msg('output-initial-clustering-body')}</p>
-    <p className="report-placeholder"><em>{msg('output-initial-clustering-note')}</em></p>
-  </>;
+  if (output.key === 'initial-clustering') {
+    const heading = msg('output-initial-clustering-heading');
+    return output.ready ? <LegacyIntermediateResultsPanel slug={slug} heading={heading} csrfToken={csrfToken} /> : <>
+      <h2 className="report-section-heading">{heading}</h2>
+      <p className="report-placeholder"><em>{outputPending(msg, output.key, output.pending)}</em></p>
+    </>;
+  }
   if (output.key === 'argument-map') return <>
     <h2 className="report-section-heading">{msg('output-argument-map-heading')}</h2>
-    <p className="muted">{msg('output-argument-map-body')}</p>
-    <p><InternalLink href={`/c/${slug}#tab-arguments`}>{msg('output-argument-map-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>
+    {output.argumentReport ? (
+      <p><InternalLink href={output.argumentReport}>{msg('output-report-label')}</InternalLink></p>
+    ) : output.argumentMap ? <>
+      {output.argumentMap.length > 0 ? <>
+        <p>{msg('report-arguments-intro')}</p>
+        <button type="button" className="btn-small" onClick={() =>
+          downloadFile(JSON.stringify(output.argumentMap, null, 2), `${slug}-arguments.json`, 'application/json')
+        }>{msg('report-arguments-download')}</button>
+        {output.argumentMap.map((item, index) => <section key={index}>
+          <h3>{item.statement}</h3>
+          {(['for', 'against'] as const).map((side) => item[side].length > 0 && <div key={side}>
+            <h4>{msg(side === 'for' ? 'conv-arg-col-for' : 'conv-arg-col-against')}</h4>
+            <ol>{item[side].map((argument, i) => <li key={i}>{argument}</li>)}</ol>
+          </div>)}
+        </section>)}
+      </> : <p>{msg('output-argument-map-empty')}</p>}
+    </> : <>
+      <p className="muted">{msg('output-argument-map-body')}</p>
+      <p><InternalLink href={`/c/${slug}#tab-arguments`}>{msg('output-argument-map-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>
+    </>}
   </>;
   if (output.key === 'preliminary-results') return <>
     <h2 className="report-section-heading">{msg('output-preliminary-heading')}</h2>

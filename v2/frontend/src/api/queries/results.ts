@@ -15,11 +15,12 @@ export const informedVotingQuery = (slug: string) => queryOptions({
 
 export const intermediateResultsQuery = (slug: string) => queryOptions({
   queryKey: ['intermediate-results', slug],
-  queryFn: async () => (
+  queryFn: async ({signal}) => (
     await requireApiData(api.GET('/conversations/{slug}/intermediate-results', {
-      params: {path: {slug}},
+      params: {path: {slug}}, signal, cache: 'no-store',
     }))
   ).data,
+  gcTime: 0,
   staleTime: 0,
 });
 
@@ -41,14 +42,27 @@ export async function putInformedVote(
   ).data;
 }
 
-export const resultsReportQuery = (slug: string) => queryOptions({
-  queryKey: ['results-report', slug],
-  queryFn: async () => (
-    await requireApiData(api.GET('/conversations/{slug}/results', {
-      params: {path: {slug}},
-    }))
-  ).data,
-  staleTime: 30_000,
+/** Dated and current reports share the same access checks on every visit.
+ *  Even a frozen report's audience, version status and PDF link may change. */
+export const resultsReportQuery = (
+  slug: string, anonymous = false, versionId: number | null = null,
+) => queryOptions({
+  queryKey: versionId !== null ? ['results-report-version', slug, versionId, anonymous]
+    : anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
+  queryFn: async ({signal}) => {
+    const query = anonymous ? {anon: 1 as const} : {};
+    const request = versionId === null
+      ? api.GET('/conversations/{slug}/results', {
+          params: {path: {slug}, query}, signal, cache: 'no-store',
+        })
+      : api.GET('/conversations/{slug}/results/versions/{versionId}', {
+          params: {path: {slug, versionId}, query}, signal, cache: 'no-store',
+        });
+    return (await requireApiData(request)).data;
+  },
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnWindowFocus: true,
 });
 
 /** Site admins only (#759): rebuild the stored published report from today's data. */
@@ -60,14 +74,3 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
     }))
   ).data;
 }
-
-/** Site admins only (#759): one stored version of the published report. */
-export const resultsReportVersionQuery = (slug: string, versionId: number) => queryOptions({
-  queryKey: ['results-report-version', slug, versionId],
-  queryFn: async () => (
-    await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
-      params: {path: {slug, versionId}},
-    }))
-  ).data,
-  staleTime: 60_000,
-});

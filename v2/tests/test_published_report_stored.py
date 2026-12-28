@@ -30,8 +30,8 @@ def _polis(counts=COUNTS):
     stack = ExitStack()
     for name, value in {
         'get_statements': ([], [{'tid': 1, 'txt': 'One'}, {'tid': 2, 'txt': 'Two'}], []),
-        'get_phase6_vote_counts': counts,
-        'get_phase6_participant_count': 12,
+        'get_round_vote_counts': counts,
+        'get_round_participant_count': 12,
         'get_round_opinion_math': None,
         'set_vis_type': True,
     }.items():
@@ -169,15 +169,18 @@ def test_each_reader_gets_their_own_view_of_the_copy(app, admin_client, conversa
     assert 'organizes' not in organizer_view
 
 
-def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
-    app, admin_client, conversation, participant,
-):
+def _publish_then_regenerate(admin_client, conversation):
     _publish(admin_client, conversation)
     first = _report(admin_client)
-    assert first['earlierVersions'] == []
     with _polis(LATER):
         g.pop('participant', None)
         assert admin_client.post(REGENERATE).status_code == 200
+    return first
+
+
+def test_regeneration_preserves_the_original_version_and_date(admin_client, conversation):
+    first = _publish_then_regenerate(admin_client, conversation)
+    assert first['earlierVersions'] == []
     versions = PublishedReport.query.order_by(PublishedReport.id).all()
     assert len(versions) == 2
     current = _report(admin_client)
@@ -196,19 +199,85 @@ def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
     g.pop('participant', None)
     assert admin_client.get(f'{RESULTS}/versions/999').status_code == 404
 
-    # Nobody else sees the archive or reads a version.
-    from db import AdminRole
-    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
-                             role='organizer'))
+
+def test_readers_can_open_dated_versions_without_personal_overlays(
+    app, admin_client, conversation, participant,
+):
+    from db import ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, Participant
+
+    _publish_then_regenerate(admin_client, conversation)
+    [earlier] = _report(admin_client)['earlierVersions']
+    other = Conversation(slug='other', polis_id='other123', title='Other',
+                         active=False, closed_at=conversation.closed_at)
+    db.session.add(other)
+    db.session.flush()
+    voucher = Participant(account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=other.id, xid='v' * 64)
+    db.session.add_all([voucher, Participation(participant_id=participant.id,
+                                               conversation_id=conversation.id,
+                                               pseudonym='blue heron')])
     db.session.commit()
-    organizer = app.test_client()
-    login(organizer, 'testuser')
-    assert 'earlierVersions' not in _report(organizer)
-    assert 'earlierVersions' not in _report(app.test_client())
+    joined = app.test_client()
+    login(joined, 'testuser')
+    code = app.test_client()
+    with code.session_transaction() as session:
+        session['xid'] = voucher.xid
+    url = f"{RESULTS}/versions/{earlier['id']}"
+
+    def read_version(client):
+        assert _report(client)['earlierVersions'] == [earlier]
+        g.pop('participant', None)
+        response = client.get(url)
+        assert response.status_code == 200
+        return response.get_json()['data']
+
+    archived = read_version(admin_client)
+    public = read_version(app.test_client())
+    assert public['version'] == archived['version']
+    assert public['moderation']['excludedStatements'] is None
+    assert _tallies(public)[0]['counts'] is None
+    assert _tallies(archived)[0]['counts'] is not None
+    assert public['viewer'] == {'participating': False, 'pseudonym': None, 'revealState': None}
+    assert 'regenerate' not in public['links']
+    assert read_version(code) == read_version(joined) == public
+    role = AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                     role='moderator')
+    db.session.add(role)
+    db.session.commit()
+    assert read_version(joined) == public
+    role.role = 'organizer'
+    db.session.commit()
+    assert read_version(joined) == archived
     g.pop('participant', None)
-    assert organizer.get(f'{RESULTS}/versions/{versions[0].id}').status_code == 403
+    anonymous = joined.get(f'{RESULTS}?anon=1').get_json()['data']
+    assert anonymous['earlierVersions'][0]['link'] == earlier['link'] + '&anon=1'
+    version = joined.get(f'{url}?anon=1').get_json()['data']
+    assert version['links']['self'] == url + '?anon=1'
+    assert version['links']['conversation'].endswith('/report?anon=1')
+    assert version == {**public, 'links': version['links']}
+    assert archived['viewer'] == public['viewer']
+    assert 'regenerate' not in archived['links']
     g.pop('participant', None)
-    assert app.test_client().get(f'{RESULTS}/versions/{versions[0].id}').status_code == 401
+    assert joined.get(url.replace('test-conv', 'other')).status_code == 404
+
+
+def test_versions_require_publication_and_supported_cohorts(app, admin_client, conversation):
+    _publish_then_regenerate(admin_client, conversation)
+    first = PublishedReport.query.order_by(PublishedReport.id).first()
+    url = f'{RESULTS}/versions/{first.id}'
+    public = app.test_client()
+    g.pop('participant', None)
+    conversation.report_filter_snapshot = {'explore_filter': {'excluded_pids': [2]}}
+    db.session.commit()
+    assert public.get(url).status_code == 503
+    conversation.report_filter_snapshot = {'excluded_pids': []}
+    first.full_payload = {**first.full_payload, 'moderation': {'excludedParticipants': 1}}
+    db.session.commit()
+    assert public.get(url).status_code == 503
+    conversation.closed_at = None
+    db.session.commit()
+    assert public.get(url).status_code == 404
+    g.pop('participant', None)
+    assert admin_client.get(url).status_code == 404
 
 
 def test_a_live_report_tells_its_organizers_only(app, admin_client, conversation, participant):
@@ -264,3 +333,174 @@ def test_the_stored_copy_lists_the_statements_saved_at_publication(
         assert [row['statementId'] for row in served['statements']] == [1, 2, 3]
     finally:
         app_module._invalidate_phase6_results_cache()
+
+
+def test_correction_after_publication_keeps_the_stored_version_until_regeneration(
+    admin_client, conversation,
+):
+    _publish(admin_client, conversation)
+    before = _report(admin_client)
+    original = PublishedReport.query.one()
+    with _polis():
+        response = admin_client.put(
+            f'/api/v1/admin/conversations/{conversation.id}/statements/1/text',
+            json={'text': 'One.'},
+        )
+    assert response.status_code == 200
+    assert _report(admin_client)['statements'] == before['statements']
+    with _polis():
+        assert admin_client.post(REGENERATE).status_code == 200
+    latest = _report(admin_client)
+    row = next(item for item in latest['statements'] if item['statementId'] == 1)
+    assert (row['originalStatement'], row['statement']) == ('One', 'One.')
+    assert _tallies(latest) == _tallies(before)
+    assert original.full_payload['statements'][0]['statement'] == 'One'
+
+
+def test_bans_keep_the_entire_report_and_public_removal_count(app, admin_client, conversation, participant):
+    from db import ConversationBan
+
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='quiet-otter'))
+    db.session.add(ConversationBan(conversation_id=conversation.id, participant_id=participant.id))
+    db.session.commit()
+    _publish(admin_client, conversation)
+    assert conversation.report_filter_snapshot['excluded_pids'] == []
+    full = _report(admin_client)
+    assert full['moderation']['excludedParticipants'] == 0
+    assert full['participation']['initialRound'] == 12
+    assert _tallies(full)[0]['counts']['voters'] == 12
+    public = _report(app.test_client())
+    assert public['moderation'] == {'excludedParticipants': 0, 'excludedStatements': None}
+    assert _tallies(public)[0]['counts'] is None
+
+
+def test_older_public_copy_uses_its_own_versions_count_without_mutating_the_archive(
+    app, admin_client, conversation,
+):
+    _publish(admin_client, conversation)
+    stored = PublishedReport.query.one()
+    stored.public_payload = {**stored.public_payload,
+                             'moderation': {'excludedParticipants': None, 'excludedStatements': None}}
+    db.session.commit()
+    assert _report(app.test_client())['moderation']['excludedParticipants'] == 0
+    assert stored.public_payload['moderation']['excludedParticipants'] is None
+
+    # A full copy produced from a different cohort cannot support either view.
+    stored.full_payload = {**stored.full_payload,
+                           'moderation': {'excludedParticipants': 1, 'excludedStatements': 0}}
+    db.session.commit()
+    for reader, url in [(app.test_client(), RESULTS), (admin_client, RESULTS),
+                        (admin_client, f'{RESULTS}/versions/{stored.id}')]:
+        g.pop('participant', None)
+        response = reader.get(url)
+        assert response.status_code == 503
+        assert 'data' not in response.get_json()
+
+
+def test_regeneration_cannot_silently_discard_unsupported_exclusions(admin_client, conversation):
+    _publish(admin_client, conversation)
+    conversation.report_filter_snapshot = {'excluded_pids': [3]}
+    db.session.commit()
+    assert admin_client.get(RESULTS).status_code == 503
+    assert admin_client.post(REGENERATE).status_code == 503
+    assert conversation.report_filter_snapshot == {'excluded_pids': [3]}
+    assert PublishedReport.query.count() == 1
+
+
+def test_anonymous_report_is_the_public_view_even_for_staff_and_joined_readers(
+    app, admin_client, conversation, participant,
+):
+    url = f'{RESULTS}?anon=1'
+    assert admin_client.get(url).status_code == 409
+    _publish(admin_client, conversation)
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='blue heron'))
+    db.session.commit()
+    joined = app.test_client()
+    login(joined, 'testuser')
+    for frozen in (True, False):
+        if not frozen:
+            PublishedReport.query.delete()
+            db.session.commit()
+        expected = _report(app.test_client())
+        expected['links']['self'] = url
+        assert expected['viewer']['pseudonym'] is None
+        assert expected['viewer']['participating'] is False
+        for reader in (joined, admin_client):
+            g.pop('participant', None)
+            with _polis():
+                response = reader.get(url)
+            assert response.status_code == 200
+            assert response.get_json()['data'] == expected
+            assert 'no-store' in response.headers['Cache-Control']
+        assert 'regenerate' in _report(admin_client)['links']
+        assert _report(joined)['viewer']['pseudonym'] == 'blue heron'
+
+
+def test_personal_numbers_are_limited_to_the_joined_readers_current_html(
+    app, admin_client, conversation, participant,
+):
+    from db import Argument, FeaturedStatement
+    _publish(admin_client, conversation)
+    selection = FeaturedStatement.query.filter_by(polis_statement_id=1).one()
+    joined = Participation(conversation=conversation, participant=participant,
+                           pseudonym='blue heron', new_stmt_ids=[1])
+    other = Argument(featured_statement=selection, body='Other argument', side='pro')
+    mine = Argument(featured_statement=selection, body='My argument', side='pro',
+                    proposer_pseudonym=joined.pseudonym)
+    against = Argument(featured_statement=selection, body='Same wording', side='con',
+                       proposer_pseudonym=joined.pseudonym)
+    duplicate = Argument(featured_statement=selection, body='Same wording', side='con')
+    db.session.add_all([joined, other, mine, against, duplicate])
+    db.session.commit()
+    with _polis():
+        assert admin_client.post(REGENERATE).status_code == 200
+    reader = app.test_client()
+    login(reader, 'testuser')
+
+    def check_personal():
+        report = _report(reader)
+        first, second = report['statements']
+        assert first['viewerSubmitted'] is True
+        assert 'viewerSubmitted' not in second
+        assert first['arguments']['for'] == ['Other argument', 'My argument']
+        # The unambiguous entry only. Same text on the same side is insufficient.
+        assert first['viewerArguments'] == {'for': 1}
+        assert 'viewerArguments' not in second
+        assert 'blue heron' not in str(report['statements'])
+
+    def unmarked(report):
+        assert 'viewerArguments' not in str(report)
+        assert 'viewerSubmitted' not in str(report)
+
+    check_personal()
+    current = PublishedReport.query.order_by(PublishedReport.id.desc()).first()
+    unmarked(current.full_payload)
+    unmarked(current.public_payload)
+    unmarked(_report(admin_client))
+    unmarked(_report(app.test_client()))
+    for suffix in ('?anon=1', f'/versions/{current.id}'):
+        g.pop('participant', None)
+        response = reader.get(RESULTS + suffix)
+        assert response.status_code == 200
+        unmarked(response.get_json()['data'])
+
+    # The published ranking is immutable. A changed or hidden source gets no mark.
+    mine.hidden = True
+    db.session.commit()
+    assert 'viewerArguments' not in _report(reader)['statements'][0]
+    mine.hidden = False
+    mine.body = 'Changed elsewhere'
+    db.session.commit()
+    assert 'viewerArguments' not in _report(reader)['statements'][0]
+    mine.body = 'My argument'
+    PublishedReport.query.delete()
+    db.session.commit()
+    shared = {'list': [{'wordings': [{'number': 1, 'seed': False}, {'number': 2, 'seed': False}]}]}
+    with patch('app._report_statement_families', return_value=shared):
+        check_personal()
+        first, second = _report(reader)['statementFamilies']['list'][0]['wordings']
+        assert first['viewerSubmitted'] is True and 'viewerSubmitted' not in second
+        unmarked(shared)
+        unmarked(_report(admin_client))

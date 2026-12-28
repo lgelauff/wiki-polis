@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import mysql
 from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
@@ -62,6 +63,28 @@ class Participant(db.Model):
     )
 
 
+class FeaturePreference(db.Model):
+    """An account's explicit on/off choice for one optional interface feature (#677)."""
+    __tablename__ = 'feature_preferences'
+
+    participant_id = db.Column(
+        db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'), primary_key=True,
+    )
+    feature = db.Column(db.String(64), primary_key=True)
+    enabled = db.Column(db.Boolean, nullable=False)
+
+
+class DashboardPreference(db.Model):
+    """One site admin's choice to follow or hide a consultation (#664)."""
+    __tablename__ = 'dashboard_preferences'
+
+    participant_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                               primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    listing = db.Column(db.String(12), nullable=False)
+
+
 class Conversation(db.Model):
     __tablename__ = 'conversations'
     __table_args__ = (
@@ -110,6 +133,9 @@ class Conversation(db.Model):
     show_usernames = db.Column(db.Boolean, nullable=False, default=False,
                                server_default=sa.false())
     access_request_text = db.Column(db.Text, nullable=True)
+    # Aggregate entry counters since deployment (#664). No codes or people.
+    code_entries_accepted = db.Column(db.BigInteger, nullable=False, server_default='0')
+    code_entries_invalid = db.Column(db.BigInteger, nullable=False, server_default='0')
     # Local default for future participant statements. Nullable only for legacy rows:
     # their current upstream strict_moderation value is adopted on first reconciliation.
     statement_moderation_policy = db.Column(
@@ -189,6 +215,63 @@ class Conversation(db.Model):
                                           cascade='all, delete-orphan')
 
 
+class ConsultationRequest(db.Model):
+    __tablename__ = 'consultation_requests'
+
+    id = db.Column(db.Integer, primary_key=True)
+    participant_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                               nullable=False, index=True)
+    active_for = db.Column(db.Integer, unique=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='SET NULL'))
+    title = db.Column(db.String(255), nullable=False)
+    purpose = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), nullable=False)
+    reason = db.Column(db.String(500))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    participant = db.relationship('Participant')
+    conversation = db.relationship('Conversation')
+
+
+class ConsultationLabel(db.Model):
+    """Working notes for the console only. Do not include in public DTOs or exports."""
+    __tablename__ = 'consultation_labels'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), nullable=False)
+    # Casefold in Python for the same Unicode semantics on SQLite and MariaDB.
+    # Up to three code points per input character. Keep accents distinct.
+    name_key = db.Column(db.String(150).with_variant(
+        mysql.VARCHAR(150, charset='utf8mb4', collation='utf8mb4_bin'), 'mysql', 'mariadb'),
+        nullable=False, unique=True)
+    kind = db.Column(db.String(16), nullable=False)
+    colour = db.Column(db.String(16), nullable=False)
+    description = db.Column(db.String(255), nullable=False, default='')
+    created_by = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='SET NULL'))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class ConversationLabel(db.Model):
+    __tablename__ = 'conversation_labels'
+
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    label_id = db.Column(db.Integer, db.ForeignKey('consultation_labels.id', ondelete='CASCADE'),
+                         primary_key=True)
+
+
+class ConsultationCounts(db.Model):
+    """Last refresh attempt. All totals are null while in progress or unavailable."""
+    __tablename__ = 'consultation_counts'
+
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    generation = db.Column(db.Integer, nullable=False, server_default='0')
+    participants = db.Column(db.Integer)
+    statements = db.Column(db.Integer)
+    responses = db.Column(db.Integer)
+    taken_at = db.Column(db.DateTime)  # Null until scheduled refresh begins.
+
+
 class Participation(db.Model):
     __tablename__  = 'participations'
     __table_args__ = (db.UniqueConstraint('participant_id', 'conversation_id'),
@@ -221,6 +304,13 @@ class Participation(db.Model):
     # this participant. Set once on first visit to the informed-voting tab; stable across
     # reloads. Same pattern as ArgumentSideState.argument_order.
     phase6_card_order = db.Column(db.JSON, nullable=True)
+    # DEPRECATED (#406): the old join-time eligibility copy (#146). The application no
+    # longer reads or writes these; the verdict lives in EligibilityVerdict. Kept so the
+    # values on existing rows survive; dropped in a later migration once the
+    # eligibility_verdicts table is proven in production.
+    eligibility_status     = db.Column(db.String(16), nullable=True)
+    eligibility_checked_at = db.Column(db.DateTime, nullable=True)
+    eligibility_detail     = db.Column(db.JSON, nullable=True)
     # Join consent record (#517): when the participant ticked the join page's consent box
     # (which also grants the CC0 licence), and to which wording: '<message key>@<first 8
     # hex of the sha256 of the English text>'. NULL on rows from before #517. A demo
@@ -534,9 +624,10 @@ class ArgumentSideState(db.Model):
 
 
 class AuditEvent(db.Model):
-    """Append-only accountability record (#135): who did what when, for admin/moderation
-    write actions. NEVER updated. Holds ids / enums / counts only — never statement text,
-    vote content, usernames, xid, or any PII (the writer's contract; see record_audit).
+    """Append-only accountability record (#135) for admin/moderation write actions
+    and Explore order and pack events (#506, #505). NEVER updated. Holds ids / enums /
+    counts only — never statement text, vote content, usernames, xid, or any PII
+    (the writer's contract, see record_audit).
 
     FKs use ON DELETE SET NULL (not CASCADE): the trail must outlive a deleted participant
     or conversation — governance durability.
@@ -661,14 +752,26 @@ class CopiedStatement(db.Model):
     )
 
 
+class RecognitionLink(db.Model):
+    """Revocable consent for one selection, tied to the exact preview (#486)."""
+    __tablename__ = 'recognition_links'
+    participation_id = db.Column(db.Integer, db.ForeignKey('participations.id', ondelete='CASCADE'),
+                                 primary_key=True)
+    selection_id = db.Column(db.Integer, db.ForeignKey('featured_statements.id', ondelete='CASCADE'),
+                             primary_key=True)
+    token = db.Column(db.String(48), nullable=False, unique=True)
+    preview = db.Column(db.String(64), nullable=False)
+    participation = db.relationship('Participation')
+
+
 class PublishedReport(db.Model):
     """One version of the published final report (#759).
 
     One row is written when the report is published, and one more each time a site admin
     regenerates it. The newest row is the published report: the report page is served from
     it, not computed again, so moderation after publication no longer changes what readers
-    see or quote. Earlier rows are kept as an archive (owner, #759): never served publicly,
-    listed and readable by site admins only.
+    see or quote. Every reader can open earlier versions (#766), with the organizers'
+    copy reserved for organizers and site admins.
 
     Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
     who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,
@@ -689,6 +792,18 @@ class PublishedReport(db.Model):
                                 default=lambda: datetime.now(timezone.utc))
     # Set on a version a site admin's regeneration built; None on the one built at publication.
     regenerated_at  = db.Column(db.DateTime, nullable=True)
+    # Queue order only. Retrying a PDF must never redate the snapshot.
+    pdf_last_attempt_at = db.Column(db.DateTime, nullable=True)
+
+
+class PublishedReportPDF(db.Model):
+    """Immutable public download (#766). Separate so report reads never fetch the file."""
+    __tablename__ = 'published_report_pdfs'
+
+    report_id = db.Column(db.Integer, db.ForeignKey('published_reports.id', ondelete='CASCADE'),
+                          primary_key=True, autoincrement=False)
+    content = db.Column(db.LargeBinary().with_variant(
+        mysql.MEDIUMBLOB(), 'mysql', 'mariadb'), nullable=False)
 
 
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────
@@ -812,6 +927,22 @@ class Reminder(db.Model):
     conversation = db.relationship('Conversation')
     deliveries   = db.relationship('ReminderDelivery', back_populates='reminder',
                                    cascade='all, delete-orphan', passive_deletes=True)
+
+
+class ReminderWikiApproval(db.Model):
+    """The site admin confirms one particular reviewed bot approval (#725)."""
+    __tablename__ = 'reminder_wiki_approvals'
+
+    wiki = db.Column(db.String(64), primary_key=True)
+    reference = db.Column(db.String(512), nullable=False)
+
+
+class ReminderMailSlot(db.Model):
+    """Anonymous live-mail reservations. No link to a person or delivery (#589)."""
+    __tablename__ = 'reminder_mail_slots'
+
+    id = db.Column(db.Integer, primary_key=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
 
 
 class ReminderDelivery(db.Model):

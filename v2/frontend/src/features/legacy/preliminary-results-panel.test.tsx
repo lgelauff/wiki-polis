@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -52,9 +52,9 @@ function serveResults(statements: Statement[], personalLens = false) {
   }})));
 }
 
-function renderPanel(locale = 'en') {
+function renderPanel(locale = 'en', client = createQueryClient()) {
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <Suspense fallback={null}>
           <MessageProvider locale={locale}><LegacyPreliminaryResultsPanel slug="community-strategy" /></MessageProvider>
@@ -63,6 +63,18 @@ function renderPanel(locale = 'en') {
     </QueryClientProvider>,
   );
 }
+
+test('a refused workspace refresh removes the previous reader’s results', async () => {
+  const client = createQueryClient();
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}], true);
+  renderPanel('en', client);
+  await screen.findAllByText('Statement 1');
+  server.use(http.get('/api/v1/conversations/community-strategy/results', () =>
+    HttpResponse.json({error: {code: 'forbidden', message: 'No access'}}, {status: 403})));
+  await act(() => client.invalidateQueries({queryKey: ['results-report']}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(testMessages['results-join-required']!);
+  expect(screen.queryAllByText('Statement 1')).toHaveLength(0);
+});
 
 test('no own-vote line on the results, even for a participant with a recorded choice', async () => {
   serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}]);
@@ -95,6 +107,11 @@ test('preliminary results rank the informed-vote clear majority and contention w
   const contentionSection = divisive.closest<HTMLElement>('.report-section')!;
   expect(within(contentionSection).getByText('Statement 3')).toBeVisible();
   expect(within(contentionSection).queryByText('Statement 2')).not.toBeInTheDocument();
+  const symbol = screen.getByRole('img', {name: 'Informed opinion'});
+  fireEvent.click(symbol);
+  expect(symbol).toHaveFocus();
+  expect(symbol).toHaveAttribute('data-name', 'Informed opinion');
+  expect(screen.queryByRole('img', {name: 'Explore'})).toBeNull();
   expect(screen.queryByRole('columnheader', {name: 'Initial vote'})).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', {name: 'Shift'})).not.toBeInTheDocument();
 });
@@ -162,4 +179,21 @@ test('under qqx, the preliminary list states its 70% rule, not the final report\
 
   expect(screen.getByText('(report-clear-majority-rule-banded: 70%)')).toBeVisible();
   expect(screen.queryByText('(report-clear-majority-rule)')).not.toBeInTheDocument();
+});
+
+test('the preliminary response minimum stays visible and printing opens the rule for percentage ranges', async () => {
+  renderAsQqx();
+  serveResults([statement(1, null)]);
+  renderPanel('qqx');
+  expect(await screen.findByText(/report-response-floor: 10/)).toBeVisible();
+  expect(screen.getByText('(report-most-divisive)')).toBeVisible();
+  const bands = screen.getByText('(conv-preliminary-methodology)');
+  expect(bands).not.toBeVisible();
+  const browser = globalThis as unknown as Window;
+  fireEvent(browser, new Event('beforeprint'));
+  expect(bands).toBeVisible();
+  fireEvent(browser, new Event('afterprint'));
+  expect(bands).not.toBeVisible();
+  fireEvent.click(screen.getByText('(report-methodology-heading)'));
+  expect(bands).toBeVisible();
 });

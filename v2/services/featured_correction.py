@@ -1,25 +1,17 @@
-"""Correcting a typo in a featured statement between the voting rounds (#600).
+"""Spelling and grammar corrections for approved statements (#600, #757).
 
-A correction belongs to the statement, not to its featured selection: it is stored in
-``statement_revisions`` by conversation and statement id (owner, 2026-12-20), so removing
-and re-selecting a featured statement keeps it, and any statement can be looked up as
-corrected (``corrections``). The featured selection's cached text follows the latest
-correction; the round-1 text in the voting service is never written. A correction is possible only while no voting round
-is open and before the informed-vote round exists: once that round is seeded, its
-statements are matched by text, so a later edit would break the match.
+The app's wording follows the latest revision. Neither voting round is edited.
+The informed vote keeps its own statement ids even if its seed text is now older.
 """
-
 import html
+import logging
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from typing import NamedTuple
 
 from db import FeaturedStatement, StatementRevision
+from services.featured_visibility import verified_approved
 from services.text_rules import clean_text
-
-# Flags of the rounds in which participants vote or argue on the featured statements.
-VOTING_FLAGS = ('phase_submission', 'phase_argument_mapping', 'phase_informed_voting')
-# Featured selection and Cleanup: the phases between the rounds.
-WINDOW_FLAGS = ('phase_personal_results', 'phase_cleanup')
 
 
 class CorrectionClosed(RuntimeError):
@@ -34,8 +26,7 @@ class CorrectionNoOriginal(RuntimeError):
 
 
 class CorrectionDuplicate(RuntimeError):
-    """The corrected text would equal another featured statement's: round 6 matches
-    statements by text, so two equal texts would share one statement there."""
+    """The wording would collide with another statement in this consultation."""
 
 
 def match_key(text: str | None) -> str:
@@ -70,58 +61,112 @@ def readable_original(text: str | None) -> str:
     return clean_text(html.unescape(text)) if html.unescape(text) != text else text
 
 
-def closed_reason(conversation) -> str | None:
-    """Why a correction is not possible now, or None while it is."""
-    if conversation.closed_at is not None:
-        return 'consultation_closed'
-    if conversation.phase6_polis_conversation_id:
-        return 'informed_round_started'
-    if any(getattr(conversation, flag, False) for flag in VOTING_FLAGS):
-        return 'voting_round_open'
-    if not any(getattr(conversation, flag, False) for flag in WINDOW_FLAGS):
-        return 'not_between_rounds'
-    return None
+def with_latest(texts: dict[int, str], corrected: dict[int, Correction]) -> dict[int, str]:
+    """Replace only texts the reader may already see. Never add a hidden statement."""
+    return {tid: corrected[tid].latest if tid in corrected else text
+            for tid, text in texts.items()}
 
 
-def correct_featured_text(
-    *, conversation, selection: FeaturedStatement, text: str, actor_participant_id,
-    session, audit: Callable[[], None], live_text: Callable[[], str | None],
+def approved_texts(rows) -> dict[int, str]:
+    """Only the stats service knows the moderation status. Never trust a fallback."""
+    if not isinstance(rows, tuple) or len(rows) != 3:
+        raise CorrectionNoOriginal()
+    return {int(row['tid']): readable_original(row.get('txt') or row.get('text'))
+            for row in verified_approved(rows)}
+
+
+def correct_statement(
+    *, conversation, statement_id: int, selection: FeaturedStatement | None, text: str,
+    actor_participant_id, session, audit: Callable[[], None], approved: dict[int, str],
 ) -> bool:
-    """Store a correction; False when the text is unchanged. `conversation` must have
-    been read under a row lock, so a phase change cannot slip in between check and write.
-    ``live_text`` reads the round-1 text from the voting service (None when it cannot);
-    it is read for the first correction only, as the original to keep."""
-    reason = closed_reason(conversation)
-    if reason:
-        raise CorrectionClosed(reason)
-    tid = selection.polis_statement_id
-    known = corrections(session, conversation.id).get(tid)
-    current = known.latest if known else clean_text(selection.statement_text)
-    # The cached text may carry what the form strips (trailing space, CRLF, NFD): a Save
-    # without an edit is no correction.
+    """Append one revision under the conversation lock. False means no change."""
+    if statement_id not in approved:
+        raise CorrectionClosed('not_approved')
+    original = approved[statement_id]
+    if not original:
+        raise CorrectionNoOriginal()
+    # A locking read sees the latest committed wording even when the session took
+    # a repeatable-read snapshot before acquiring the conversation lock.
+    revisions = session.query(StatementRevision).filter_by(
+        conversation_id=conversation.id,
+    ).order_by(StatementRevision.id).with_for_update().all()
+    current = next((row.new_text for row in reversed(revisions)
+                    if row.polis_statement_id == statement_id), original)
     if text == current:
         return False
-    others = session.query(FeaturedStatement.statement_text).filter(
-        FeaturedStatement.conversation_id == selection.conversation_id,
-        FeaturedStatement.id != selection.id,
+
+    # A subsequent selection must not give two statements the same informed seed.
+    others = session.query(FeaturedStatement).filter(
+        FeaturedStatement.conversation_id == conversation.id,
+        FeaturedStatement.polis_statement_id != statement_id,
     ).all()
-    if any(match_key(other) == match_key(text) for (other,) in others):
+    taken = {match_key(other) for tid, other in approved.items() if tid != statement_id}
+    taken.update(match_key(row.statement_text) for row in others)
+    # An earlier wording may still identify a live or previously hidden seed.
+    for tid, wordings in _wording_history(revisions).items():
+        if tid != statement_id:
+            taken.update(wordings)
+    if match_key(text) in taken:
         raise CorrectionDuplicate()
-    if known is None:
-        # The first correction keeps the round-1 text: the voting service's, as the cache
-        # may be empty or HTML-escaped; the cache only when the service cannot be read.
-        current = readable_original(live_text() or selection.statement_text)
-        if not current:
-            raise CorrectionNoOriginal()
-        if text == current:
-            return False
     session.add(StatementRevision(
-        conversation_id=conversation.id, polis_statement_id=tid,
+        conversation_id=conversation.id, polis_statement_id=statement_id,
         old_text=current, new_text=text, actor_participant_id=actor_participant_id,
     ))
-    selection.statement_text = text
-    # The audit is written after the correction commits: it commits on its own and rolls
-    # the session back when it fails, which must not take the correction with it.
+    if selection is not None:
+        selection.statement_text = text
+    # Audit writes have their own transaction and can roll it back.
     session.commit()
     audit()
     return True
+
+
+def _wording_history(revisions) -> dict[int, set[str]]:
+    history = defaultdict(set)
+    for row in revisions:
+        history[row.polis_statement_id].update((match_key(row.old_text), match_key(row.new_text)))
+    return history
+
+
+def informed_seed_keys(session, conversation_id: int, featured, rows) -> dict[str, FeaturedStatement]:
+    """Find each selection's existing seed across edits, including after re-selection.
+
+    A known round-6 id wins. When a selection was removed, its local id mapping is
+    gone but all its wordings survive. Match a unique old wording or stop if the
+    match is ambiguous. Never silently move responses between statements.
+    """
+    seed_keys = {row['tid']: match_key(row['txt']) for bucket in rows for row in bucket}
+    seed_counts = Counter(seed_keys.values())
+    history = _wording_history(
+        session.query(StatementRevision).filter_by(conversation_id=conversation_id),
+    )
+    reserved = defaultdict(set)
+    for tid, wordings in history.items():
+        for text in wordings:
+            reserved[text].add(tid)
+    matched = {}
+    for item in featured:
+        key = match_key(item.statement_text)
+        if not key:
+            continue
+        if item.phase6_polis_statement_id in seed_keys:
+            key = seed_keys[item.phase6_polis_statement_id]
+        elif item.polis_statement_id in history:
+            candidates = history[item.polis_statement_id] & seed_counts.keys()
+            if len(candidates) > 1:
+                raise CorrectionDuplicate()
+            if candidates:
+                key = candidates.pop()
+        # A text-keyed lookup would otherwise assign the last seed's id to the
+        # corrected row, even when a different seed carries the existing votes.
+        if key in reserved and (reserved[key] != {item.polis_statement_id} or seed_counts[key] > 1):
+            raise CorrectionDuplicate()
+        if key in matched:
+            if item.polis_statement_id in history or matched[key].polis_statement_id in history:
+                raise CorrectionDuplicate()
+            # Preserve the existing handling of duplicate, uncorrected seeds.
+            logging.getLogger(__name__).warning(
+                'Round 6 re-sync: duplicates in featured statements for conversation %s',
+                conversation_id,
+            )
+        matched[key] = item
+    return matched

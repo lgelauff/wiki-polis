@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run api:generate && tsc -b && vite build",
+    "build": "npm run api:generate && tsc -b && vite build && npm run build:report-pdf",
+    "build:report-pdf": "vite build --ssr report-pdf.mjs --outDir dist/report --emptyOutDir",
     "preview": "vite preview",
     "api:generate": "openapi-typescript ../openapi.json -o src/api/schema.ts",
     "typecheck": "npm run api:generate && tsc -b --pretty false",

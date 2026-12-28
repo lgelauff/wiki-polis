@@ -12,7 +12,7 @@ import {AdminModerationQueuePage} from './admin-moderation-queue-page';
 import {AdminFeaturedPage} from './admin-featured-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {testMessages} from '../../test/handlers';
+import {emptyFeaturedAdvice, testMessages} from '../../test/handlers';
 import {server} from '../../test/server';
 
 /** Moderation rows (pr-check #523 items): the statement number on the Queue, a result
@@ -279,21 +279,22 @@ test('Featured\'s row buttons are named for their row', async () => {
   server.use(http.get(url('/api/v1/admin/conversations/7/featured-statements'), () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     selected: [
-      {featuredId: 61, statementId: 12, text: 'First featured.', systemSuggested: true, provenance: null,
+      {featuredId: 61, statementId: 12, text: 'First featured.', hidden: false, systemSuggested: true, provenance: null,
         arguments: [argument(71, 'First argument.'), argument(72, 'Second argument.')]},
-      {featuredId: 62, statementId: 13, text: 'Second featured.', systemSuggested: true, provenance: null, arguments: []},
+      {featuredId: 62, statementId: 13, text: 'Second featured.', hidden: true, systemSuggested: true, provenance: null, arguments: []},
     ],
     candidates: [
       {statementId: 14, text: 'First candidate.', seed: false, votes: {agree: 1, pass: 0, disagree: 0, total: 1, agreementPercent: null, agreementMarked: false}, provenance: null},
       {statementId: 15, text: 'Second candidate.', seed: false, votes: {agree: 1, pass: 0, disagree: 0, total: 1, agreementPercent: null, agreementMarked: false}, provenance: null},
     ],
     dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false},
-    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
+    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice}, capabilities: {manage: true, correctText: false},
     links: {self: url('/api/v1/admin/conversations/7/featured-statements'), lifecycle: '/admin/conversations/7'},
   }})));
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');
 
   await screen.findByText('First featured.', {exact: false}, {timeout: 10_000});
+  expect(screen.getByText('Second featured.', {exact: false})).toHaveTextContent(m('featured-statement-hidden'));
   // The name is an attribute, not hidden text in the button, so a row read as text does not
   // repeat its argument (#758).
   const names = (word: string) => main().getAllByRole('button', {name: new RegExp(`^${word}`)})

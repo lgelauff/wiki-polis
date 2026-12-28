@@ -1,3 +1,5 @@
+import {saveFile} from '../../save-file';
+
 /** The published report as one self-contained HTML file (#759).
  *
  *  The report the page shows is the copy the server stored at publication, so the file is
@@ -28,7 +30,7 @@ export function reportHtml(root: HTMLElement, {title, note}: {title: string; not
   const doc = root.ownerDocument;
   const clone = root.cloneNode(true) as HTMLElement;
   clone.querySelectorAll(`[${SNAPSHOT_OMIT}]`).forEach((node) => node.remove());
-  clone.querySelectorAll('details').forEach((node) => node.setAttribute('open', ''));
+  expandDetails(clone);
   clone.querySelectorAll('a[href]').forEach((node) => {
     node.setAttribute('href', new URL(node.getAttribute('href')!, doc.location.href).href);
   });
@@ -54,24 +56,22 @@ ${clone.outerHTML}
 }
 
 export function downloadFile(content: string, filename: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], {type}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  saveFile(new Blob([content], {type}), filename);
 }
 
-/** The browser's print dialog, where "Save as PDF" makes the PDF; every "more" is opened
- *  first so the printout holds the whole report, and closed again afterwards. */
+// Restore only the disclosures this operation opened. A print button can also
+// fire the browser's print events, so the two calls may be nested.
+export function expandDetails(root: HTMLElement) {
+  const closed = Array.from(root.querySelectorAll<HTMLDetailsElement>('details:not([open])'));
+  closed.forEach((node) => { node.open = true; });
+  return () => closed.forEach((node) => { node.open = false; });
+}
+
 export function printReport(root: HTMLElement) {
-  const closed = Array.from(root.querySelectorAll('details:not([open])'));
-  closed.forEach((node) => node.setAttribute('open', ''));
+  const restore = expandDetails(root);
   try {
     globalThis.print();
   } finally {
-    closed.forEach((node) => node.removeAttribute('open'));
+    restore();
   }
 }

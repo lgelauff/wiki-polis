@@ -678,7 +678,9 @@ def test_nothing_new_tells_staff_about_a_persons_mail(app):
     # app.py and reminder_mail_check.py: the person's own settings page and its "check
     # again" button (#580). Both work on the signed-in caller only; that no staff route
     # shows the pause is in tests/test_reminder_mail_check.py.
-    assert readers == ['app.py', 'db.py', 'services/reminder_batch.py',
+    # The retention CLI counts matching rows in SQL. It never loads a note or pause.
+    # test_identity_inventory checks this with an affected account.
+    assert readers == ['app.py', 'db.py', 'services/identity_inventory.py', 'services/reminder_batch.py',
                        'services/reminder_mail_check.py', 'services/reminder_mail_state.py']
 
 

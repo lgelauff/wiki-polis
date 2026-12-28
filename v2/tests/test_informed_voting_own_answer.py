@@ -66,6 +66,9 @@ class FakePolisDb:
 
         def execute(sql, params=None):
             self.statements.append(sql)
+            if sql == polis_admin._HIDDEN_STATEMENTS_SQL:
+                rows.clear()
+                return
             if sql.startswith('SET LOCAL statement_timeout'):
                 return
             assert sql == polis_admin._OWN_VOTES_BY_SUBJECT_SQL, sql
@@ -220,7 +223,7 @@ def test_a_vote_on_a_card_not_reported_as_answered_shows_nothing(app, participan
     assert _cards_by_tid(state['cards'])[AGREED]['choice'] == 'agree'
 
 
-def test_nothing_answered_means_no_read_at_all(auth_client, participant, polis_db):
+def test_nothing_answered_means_no_read_of_own_answers(auth_client, participant, polis_db):
     conversation = _conversation()
     _join(participant, conversation)
     polis_db.give(ROUND, _subject(participant, conversation), ALL_VOTES)
@@ -228,7 +231,10 @@ def test_nothing_answered_means_no_read_at_all(auth_client, participant, polis_d
     response = _read(auth_client, votes=())
 
     assert _choices(response) == NO_CHOICES
-    assert polis_db.statements == []
+    # The moderation lookup names no participant and reads no votes.
+    assert [sql for sql in polis_db.statements if not sql.startswith('SET LOCAL')] == [
+        polis_admin._HIDDEN_STATEMENTS_SQL,
+    ]
 
 
 # ── Rule 1: only the requester's own answers ──────────────────────────────────
@@ -471,7 +477,7 @@ def test_a_practice_session_sees_its_own_answer_and_not_another_guests(
     assert _choices(_read(client)) == ALL_CHOICES
 
 
-def test_without_a_bound_subject_nothing_is_read_or_shown(
+def test_without_a_bound_subject_no_answer_is_read_or_shown(
     app, auth_client, participant, polis_db,
 ):
     app.config['PARTICIAPI_SUB_SECRET'] = ''
@@ -485,7 +491,10 @@ def test_without_a_bound_subject_nothing_is_read_or_shown(
 
     assert response.status_code == 200
     assert _choices(response) == NO_CHOICES
-    assert polis_db.statements == []
+    # The moderation lookup names no participant and reads no votes.
+    assert [sql for sql in polis_db.statements if not sql.startswith('SET LOCAL')] == [
+        polis_admin._HIDDEN_STATEMENTS_SQL,
+    ]
     cards = response.get_json()['data']['cards']
     assert sorted(card['voted'] for card in cards) == [False, True, True, True]
 

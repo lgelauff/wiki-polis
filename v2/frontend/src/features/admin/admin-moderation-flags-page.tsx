@@ -247,6 +247,7 @@ export function AdminModerationFlagsPage({conversationId, csrfToken}: {
         <h1>{msg('admin-shell-moderation')}</h1>
         <AdminTabStrip label={msg('admin-shell-moderation')}
           tabs={moderationTabs(conversationId, msg)} current="flags" />
+        <p className="admin-note">{msg('admin-moderation-flags-help')}</p>
 
         {/* Each position says how many open flags it holds, so flags on the other one are
             found without switching. */}

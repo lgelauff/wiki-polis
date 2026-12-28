@@ -347,3 +347,24 @@ def test_forged_forwarded_for_does_not_reset_a_limit_without_trusted_proxy(limit
 
     assert 429 not in statuses[:REVEAL_LIMIT]
     assert statuses[REVEAL_LIMIT] == 429
+
+
+def test_similarity_has_its_own_ceiling_without_spending_the_submission_budget(limited_app):
+    client = limited_app.test_client()
+    root = '/api/v1/conversations/example/'
+    similar = root + 'statement-checks/similar'
+    # Invalid bodies exercise the real limiter without any data or database reads.
+    for _ in range(30):
+        assert client.post(similar, json={}).status_code == 400
+    assert client.post(similar, json={}).status_code == 429
+    assert client.post(root + 'statement-checks/question', json={}).status_code == 400
+    assert client.post(root + 'statements', json={}).status_code == 400
+
+
+def test_twenty_four_full_draft_checks_share_one_budget(limited_app):
+    client = limited_app.test_client()
+    check = '/api/v1/conversations/example/statement-checks/'
+    for _ in range(24):
+        for name in ('contact', 'question', 'framing', 'topic', 'similar'):
+            assert client.post(check + name, json={}).status_code == 400
+    assert client.post(check + 'question', json={}).status_code == 429

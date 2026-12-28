@@ -18,6 +18,10 @@ export class ApiContractError extends Error {
   }
 }
 
+export function requiresLogout(error: unknown): boolean {
+  return error instanceof ApiContractError && error.code === 'logout_required';
+}
+
 export async function requireApiData<T>(
   request: Promise<{data?: T; error?: unknown}>,
 ): Promise<T> {

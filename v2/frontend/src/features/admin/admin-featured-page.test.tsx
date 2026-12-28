@@ -10,6 +10,7 @@ import {AdminFeaturedPage} from './admin-featured-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {renderAsQqx} from '../../test/i18n';
+import {emptyFeaturedAdvice} from '../../test/handlers';
 import {server} from '../../test/server';
 
 type Workspace = components['schemas']['AdminFeaturedWorkspace'];
@@ -33,7 +34,7 @@ const workspace = (candidates: Candidate[]): Workspace => ({
   candidates,
   dataAvailability: {candidates: true},
   phase: {argumentMappingActive: false, informedVotingLive: false},
-  guidance: {recommendedCount: 15, note: 'Choose across viewpoints.', agreementFloor: 10, agreementMarkShare: 0.7},
+  guidance: {recommendedCount: 15, note: 'Choose across viewpoints.', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice},
   capabilities: {manage: true, correctText: false},
   links: {self: FEATURED_URL, lifecycle: '/admin/conversations/7/lifecycle'},
 });
@@ -106,7 +107,8 @@ test('a share the server withheld says so, with the floor it sent', async () => 
 
 /** Correcting a typo in a selected statement (#600). */
 const selectedRow = {
-  featuredId: 5, statementId: 11, text: 'We shoud meet less.', systemSuggested: false,
+  canCorrect: true,
+  featuredId: 5, statementId: 11, text: 'We shoud meet less.', hidden: false, systemSuggested: false,
   provenance: null, arguments: [],
 };
 const TEXT_URL = new URL(
@@ -155,13 +157,13 @@ test('cancelling a correction returns focus to its button', async () => {
   await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
 });
 
-test('a correction refused because a round started says so at the field and keeps the text', async () => {
+test('a correction refused because approval changed says so at the field and keeps the text', async () => {
   serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
   server.use(http.put(TEXT_URL, () => {
-    // The round started meanwhile: from now on the workspace no longer offers correcting.
+    // Approval changed meanwhile: from now on the workspace no longer offers correcting.
     serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: false}});
     return HttpResponse.json(
-      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'voting_round_open'}}}, {status: 409},
+      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'not_approved'}}}, {status: 409},
     );
   }));
   renderAsQqx();
@@ -199,4 +201,68 @@ test('an argument row reads its body once, apart from the pseudonym after it', a
   for (const button of within(row).getAllByRole('button')) {
     expect(button).toHaveAccessibleName(expect.stringContaining(body.slice(0, 30)));
   }
+});
+
+test('switching goals ranks the Explore counts without choosing anything', async () => {
+  const data = workspace([
+    {...candidate({agree: 5, pass: 2, disagree: 5, total: 12, agreementPercent: 50, agreementMarked: false}),
+      statementId: 0, text: 'Divided'},
+    {...candidate({agree: 14, pass: 2, disagree: 4, total: 20, agreementPercent: 78, agreementMarked: true}),
+      statementId: 1, text: 'Near the line'},
+    {...candidate({agree: 10, pass: 0, disagree: 0, total: 10, agreementPercent: 100, agreementMarked: true}),
+      statementId: 2, text: 'Unanimous'},
+    {...candidate({agree: null, pass: null, disagree: null, total: 9, agreementPercent: null, agreementMarked: false}),
+      statementId: 3, text: 'Few responses'},
+  ]);
+  data.guidance.advice = {...emptyFeaturedAdvice, clearMajority: [1], strongMajority: [2, 1, 0], divided: [0, 1, 2]};
+  serve(data);
+  const selected: string[] = [];
+  server.use(http.put(FEATURED_URL + '/:id', ({params}) => {
+    selected.push(String(params.id));
+    return HttpResponse.json({data: {featuredId: 51, statementId: Number(params.id), changed: true}});
+  }));
+  renderPage();
+  const goal = await screen.findByRole('combobox', {name: 'Choose a goal'});
+  const choose = (value: string) => fireEvent.change(goal, {target: {value}});
+  const labels = () => screen.getAllByRole('button', {name: /^Confirm/}).map((el) => el.getAttribute('aria-label'));
+  expect(labels()).toEqual(['Confirm — #1', 'Confirm — #2', 'Confirm — #3', 'Confirm — #4']);
+  choose('clearMajority');
+  expect(goal).toHaveAccessibleDescription(/at least 70% agreed.*60% to 80%.*at least 10 responses/);
+  expect(labels()).toEqual(['Confirm — #2']);
+  expect(screen.queryByRole('columnheader', {name: 'Agreement'})).toBeNull();
+  expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+    'Rank', 'Number', 'Text', 'Seed', 'Agree', 'No opinion', 'Disagree', 'Responses', 'Actions',
+  ]);
+  expect(screen.getAllByRole('cell').map((td) => td.textContent)).toEqual([
+    '1', '2', 'Near the line', '✓', '14', '2', '4', '20', 'Confirm',
+  ]);
+  choose('strongMajority');
+  expect(goal).toHaveAccessibleDescription(/highest share of agree/);
+  expect(labels()).toEqual(['Confirm — #3', 'Confirm — #2', 'Confirm — #1']);
+  choose('divided');
+  expect(goal).toHaveAccessibleDescription(/agree and disagree responses are closest/);
+  expect(labels()).toEqual(['Confirm — #1', 'Confirm — #2', 'Confirm — #3']);
+  expect(selected).toEqual([]);
+
+  fireEvent.click(screen.getByRole('button', {name: 'Confirm — #2'}));
+  await waitFor(() => expect(selected).toEqual(['1']));
+  expect(goal).toHaveValue('divided');
+  choose('all');
+  expect(screen.getByText('Few responses')).toBeVisible();
+});
+
+test('an empty advice view explains the server thresholds and still allows manual selection', async () => {
+  renderAsQqx();
+  const data = workspace([candidate({agree: null, pass: null, disagree: null, total: 10, agreementPercent: null, agreementMarked: false})]);
+  data.guidance.advice = {...emptyFeaturedAdvice, clearMajorityPercent: 75};
+  data.guidance.agreementFloor = 15;
+  serve(data);
+  renderPage();
+  const goal = await screen.findByRole('combobox', {name: '(featured-advice-label)'});
+  fireEvent.change(goal, {target: {value: 'clearMajority'}});
+  expect(goal).toHaveAccessibleDescription(/featured-advice-clear-rule: 75%, 65%, 85%/);
+  expect(goal).toHaveAccessibleDescription(/featured-advice-minimum: 10, 15/);
+  expect(screen.getByText('(featured-advice-empty)')).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByRole('spinbutton', {name: '(featured-label-number)'})).toBeVisible();
 });

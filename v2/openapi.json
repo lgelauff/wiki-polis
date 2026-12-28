@@ -42,6 +42,67 @@
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/labels": {
+      "get": {"operationId": "getAdminLabels", "summary": "List all labels", "responses": {
+        "200": {"description": "Labels", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelsResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }},
+      "post": {"operationId": "postAdminLabel", "summary": "Create a label, optionally applying it", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelCreate"}}}}, "responses": {
+        "201": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Duplicate name or unconfirmed sharing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/labels/{labelId}": {
+      "parameters": [{"name": "labelId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 2147483647}}],
+      "put": {"operationId": "putAdminLabel", "summary": "Update a label", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelUpdate"}}}}, "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Duplicate name or unconfirmed sharing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }},
+      "delete": {"operationId": "deleteAdminLabel", "summary": "Remove a label from all consultations and delete it", "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/labels": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 2147483647}}],
+      "put": {"operationId": "putAdminConversationLabels", "summary": "Replace manual labels on a consultation", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelSet"}}}}, "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "409": {"description": "Labels changed since the consultation was loaded", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/listing": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "put": {"operationId": "putDashboardListing", "summary": "Follow, hide or restore a consultation on the caller's own dashboard", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["listing"], "additionalProperties": false, "properties": {"listing": {"$ref": "#/components/schemas/DashboardListing"}}}}}}, "responses": {
+        "200": {"description": "Updated dashboard", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminCatalogResponse"}}}},
+        "400": {"description": "Invalid listing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin account required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/tasks": {
+      "get": {"operationId": "getSiteTasks", "summary": "Current moderation and phase tasks for the site admin dashboard", "responses": {
+        "200": {"description": "Work by consultation ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SiteTasksResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site administrator required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/home": {
       "get": {"operationId": "getAdminHome", "summary": "Return the consultations the caller holds a role in, for the Admin home", "responses": {
         "200": {"description": "Admin home", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminHomeResponse"}}}},
@@ -49,6 +110,8 @@
         "403": {"description": "No role in any consultation and not a site admin", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/consultation-requests": {"post": {"operationId": "postConsultationRequest", "summary": "Request a consultation as a Wikimedia user", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizerRequestSubmission"}}}}, "responses": {"201": {"description": "Request status", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizerRequestResponse"}}}}, "400": {"description": "Invalid fields", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "401": {"description": "Signed out", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "403": {"description": "Insufficient permissions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "409": {"description": "Already pending, blocked or already reviewed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "429": {"description": "Rate limited", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}}}},
+    "/admin/consultation-requests/{requestId}": {"parameters": [{"name": "requestId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}], "put": {"operationId": "putConsultationRequest", "summary": "Review or unblock a request", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizerRequestReview"}}}}, "responses": {"200": {"description": "Request status", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizerRequestResponse"}}}}, "400": {"description": "Invalid fields", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "401": {"description": "Signed out", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "403": {"description": "Insufficient permissions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "409": {"description": "Already pending, blocked or already reviewed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "429": {"description": "Rate limited", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}, "404": {"description": "Unknown request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}}}},
     "/admin/conversations": {
       "post": {"operationId": "postAdminConversation", "summary": "Create a local conversation and its managed voting conversation", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminConversationCreateRequest"}}}}, "responses": {
         "201": {"description": "Conversation creation receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminConversationCreateResponse"}}}},
@@ -192,6 +255,266 @@
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/recognition": {
+      "get": {
+        "operationId": "readRecognition",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecognitionContent"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Recognition-Link",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/contributions/{slug}/recognition": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getRecognition",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/RecognitionItem"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wikimedia account required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateRecognition",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "saved"
+                      ],
+                      "properties": {
+                        "saved": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or missing confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wikimedia account required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Preview changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecognitionChoice"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contributions": {
+      "get": {
+        "operationId": "getOwnContributions",
+        "summary": "The caller’s private counts for consultations they joined, excluding practice",
+        "responses": {
+          "200": {"description": "Own counts only", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnContributionsResponse"}}}},
+          "400": {"description": "Unexpected query parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Requires a multi-consultation Wikimedia account", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations": {
       "get": {
         "operationId": "getConversationLane",
@@ -328,6 +651,31 @@
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Conversation or output not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "409": {"description": "Participation required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/feature-preferences": {
+      "get": {
+        "operationId": "getFeaturePreferences",
+        "summary": "Read defaults and explicit choices for this account's optional features",
+        "responses": {
+          "200": {"description": "The caller's preferences", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeaturePreferencesResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      },
+      "put": {
+        "operationId": "putFeaturePreferences",
+        "summary": "Set one optional feature for the current account",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeaturePreferenceRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "The caller's preferences after the change", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeaturePreferencesResponse"}}}},
+          "400": {"description": "Invalid feature or enabled value", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -550,6 +898,29 @@
         }
       }
     },
+    "/conversations/{slug}/explore/packs": {
+      "post": {
+        "operationId": "openExplorePack",
+        "summary": "Open a completed Explore pack and record the first opening",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["number", "compare"], "additionalProperties": false,
+          "properties": {
+            "number": {"type": "integer", "minimum": 1},
+            "compare": {"type": "boolean", "description": "False during Explore for private review. True only when Intermediate results are available."}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "The caller's visible answers in the order first given", "content": {"application/json": {"schema": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ExplorePackReview"}}}}}},
+          "400": {"description": "Invalid pack or view", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No such completed pack", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "A pack cannot be opened in this view now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Responses unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/explore": {
       "get": {
         "operationId": "getExploreState",
@@ -560,6 +931,12 @@
             "in": "path",
             "required": true,
             "schema": {"type": "string", "minLength": 1}
+          },
+          {
+            "name": "includeAnswers",
+            "in": "query",
+            "description": "Include the participant's own completed statements and responses for review.",
+            "schema": {"type": "boolean", "default": false}
           }
         ],
         "responses": {
@@ -604,6 +981,7 @@
           }
         ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {
             "description": "Current argument-mapping state",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentMappingResponse"}}}
@@ -633,6 +1011,7 @@
         "summary": "Return the participant's informed-voting cards and progress",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Current informed-voting state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVotingResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access is denied or participant is banned", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -646,8 +1025,12 @@
         "operationId": "getResultsReport",
         "summary": "Return privacy-safe preliminary or final aggregate results",
         "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report. A final report is served from the copy stored at publication (#759, frozen true), with only the reader's own answers, pseudonym, reveal state and links added per request; a report published before reports were stored is computed live (frozen false).",
-        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "anon", "in": "query", "description": "Serve the published public copy without personal responses, pseudonym or staff data even when signed in. Before publication this returns 409.", "schema": {"type": "integer", "enum": [1]}}
+        ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Aggregate results report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
           "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -659,7 +1042,7 @@
       "post": {
         "operationId": "createResultsReportRegeneration",
         "summary": "Rebuild the stored published report from today's data (site admins only)",
-        "description": "Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). The earlier version is kept as an archive, for site admins only. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.",
+        "description": "Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). All readers can open the dated earlier versions. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
           "200": {"description": "The regenerated report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
@@ -674,17 +1057,35 @@
     "/conversations/{slug}/results/versions/{versionId}": {
       "get": {
         "operationId": "getResultsReportVersion",
-        "summary": "Return one stored version of the published report (site admins only)",
-        "description": "The organizers' copy of one version as it was built (#759), read as a site admin who did not join. version.current tells the published version from an earlier, archived one; earlier versions are never served to anyone else.",
+        "summary": "Return one dated version of a published report",
+        "description": "Public after close (#766). Organizers of this consultation and site admins get the organizers' copy. Everyone else, including participants and moderators, gets the public snapshot. Neither includes personal answers, a pseudonym or identity-reveal state. version.current identifies the latest version.",
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+          {"name": "anon", "in": "query", "description": "Use the public version even for staff.", "schema": {"type": "integer", "enum": [1]}}
+        ],
+        "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
+          "200": {"description": "The stored version", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
+          "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unknown consultation, report not yet published, or no such version of this report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/conversations/{slug}/results/versions/{versionId}/pdf": {
+      "get": {
+        "operationId": "getResultsReportPdf",
+        "summary": "Download the stored public PDF of this dated report",
+        "description": "The same anonymous snapshot for every reader after publication. This read never renders a PDF. The link is absent until the file is available.",
         "parameters": [
           {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
           {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
         ],
         "responses": {
-          "200": {"description": "The stored version", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
-          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "403": {"description": "Site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "No such consultation, or no such version of its report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "200": {"description": "Dated report attachment", "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
+          "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unpublished, missing, disabled or not available for this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"}
         }
       }
     },
@@ -712,6 +1113,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVoteRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Informed vote stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVoteResponse"}}}},
           "400": {"description": "Invalid choice", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Featured statement is not available in this round", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -731,6 +1133,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateArgumentRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Existing identical argument returned", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSubmissionResponse"}}}},
           "201": {"description": "Argument created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSubmissionResponse"}}}},
           "400": {"description": "Invalid argument", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -752,6 +1155,7 @@
           {"name": "side", "in": "path", "required": true, "schema": {"type": "string", "enum": ["pro", "con"]}}
         ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Contribution side is skipped", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSkipResponse"}}}},
           "400": {"description": "Invalid side", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -772,6 +1176,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentPriorityRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Priority state stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentPriorityResponse"}}}},
           "400": {"description": "Invalid selection state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -910,11 +1315,11 @@
       }
     },
     "/conversations/{slug}/statement-checks/{criterion}": {
-      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
+      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "framing", "contact", "topic", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
       "post": {
         "operationId": "checkStatementDraft",
         "summary": "One check on a draft statement at the Check step (#559 part a)",
-        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.",
+        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. The framing and topic checks support English, Dutch and French. The contact check removes recognized names together with contact details where supported. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckRequest"}}}},
         "responses": {
           "200": {"description": "What the check noticed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckResponse"}}}},
@@ -922,7 +1327,8 @@
           "401": {"description": "Not signed in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "No access to this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Unknown criterion, or not for this consultation's language", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many draft checks", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -1027,6 +1433,7 @@
         },
         {
           "name": "participantId",
+          "description": "Use the key returned by this conversation’s participant roster for the current viewer.",
           "in": "path",
           "required": true,
           "schema": {"type": "integer", "minimum": 1}
@@ -1244,6 +1651,38 @@
         }
       }
     },
+    "/admin/conversations/{conversationId}/audit": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminAudit", "summary": "Consultation log for organizers and site admins",
+        "parameters": [
+          {"in": "query", "name": "category", "schema": {"$ref": "#/components/schemas/AuditCategory"}},
+          {"in": "query", "name": "actor", "schema": {"type": "integer", "minimum": 1}},
+          {"in": "query", "name": "page", "schema": {"type": "integer", "minimum": 1, "default": 1}}
+        ],
+        "responses": {
+          "200": {"description": "Up to 50 actions, newest first. Staff accounts in the selected category are available as filters.", "content": {"application/json": {"schema": {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/AdminAudit"}}}}}},
+          "400": {"description": "Invalid filter or page", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Consultation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/activity": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminActivity", "summary": "Cumulative daily totals and management events for the organizer Overview",
+        "responses": {
+          "200": {"description": "Activity by UTC date", "content": {"application/json": {"schema": {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/AdminActivity"}}}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Consultation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/roles": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {
@@ -1296,19 +1735,32 @@
     "/admin/conversations/{conversationId}/report-preview": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "route", "in": "query", "required": false, "description": "Preview as on the shorter route that publishing early would set (#738); any other route answers 409", "schema": {"type": "string"}}, {"name": "mode", "in": "query", "required": false, "description": "final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted", "schema": {"type": "string", "enum": ["final"]}}],
       "get": {"operationId": "getAdminConversationReportPreview", "summary": "Preview the results report in any phase, for site admins and the consultation's organizers", "description": "Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview' (with mode=final: 'final' and notPublished true), the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.", "responses": {
+        "503": {"$ref": "#/components/responses/ModerationUnavailable"},
         "200": {"description": "Report preview", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "400": {"description": "Unknown mode", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "409": {"description": "The report is already published (details.report is its path), the route is not available for publishing early, or (mode=final without route) the report cannot be published now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
-      }}
+      },
+        "parameters": [{"name": "view", "in": "query", "required": false, "description": "Site administrators only. Render the participant version in any phase without personal answers. Without mode this gives preliminary results. With mode=final this projects the final report if participation ended today. Cannot be combined with route.", "schema": {"type": "string", "enum": ["participant"]}}]
+      }
     },
     "/admin/eligibility-policies": {
       "get": {"operationId": "getAdminEligibilityPolicies", "summary": "Return canivote's eligibility policies an organizer may choose from", "responses": {
         "200": {"description": "Policy list; available is false and policies empty when canivote is not configured or cannot be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminEligibilityPoliciesResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Organizer of a conversation or global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/configuration": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {"operationId": "getAdminConfiguration", "summary": "Export a portable setup for a fresh consultation", "responses": {
+        "200": {"description": "Portable configuration", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RoundConfigurationResponse"}}}},
+        "401": {"description": "Sign-in required"},
+        "403": {"description": "Organizer permission required"},
+        "422": {"description": "Saved setup is outside the import limits"},
+        "503": {"description": "Unable to verify seed statements"}
       }}
     },
     "/admin/conversations/{conversationId}/settings": {
@@ -1361,6 +1813,7 @@
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }},
       "post": {"operationId": "postAdminSeedStatement", "summary": "Add one approved seed statement with optional correction provenance", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedStatementRequest"}}}}, "responses": {
+        "200": {"description": "Review requested and issues noticed. No statement was added.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedAdviceResponse"}}}},
         "201": {"description": "Seed statement receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedStatementResponse"}}}},
         "400": {"description": "Invalid or locked seed statement", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1407,14 +1860,14 @@
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "404": {"description": "Conversation or statement not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "409": {"description": "Last featured statement is protected during argument mapping", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Cannot move the last featured statement to pending during argument mapping", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "502": {"description": "Statement service unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/admin/conversations/{conversationId}/statement-imports": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "post": {"operationId": "postAdminStatementImport", "summary": "Import approved seed statements after validation and deduplication", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminStatementImportRequest"}}}}, "responses": {
-        "200": {"description": "Import outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminStatementImportResponse"}}}},
+        "200": {"description": "Import outcome, or advice with no writes if review was requested and issues were noticed.", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/AdminStatementImportResponse"}, {"$ref": "#/components/schemas/AdminSeedAdviceResponse"}]}}}},
         "400": {"description": "Invalid import", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1425,6 +1878,7 @@
     "/admin/conversations/{conversationId}/featured-statements": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {"operationId": "getAdminFeaturedStatements", "summary": "Return selected statements, transparent candidate metrics, and argument moderation state", "responses": {
+        "503": {"$ref": "#/components/responses/ModerationUnavailable"},
         "200": {"description": "Featured workspace", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedWorkspaceResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
@@ -1444,20 +1898,37 @@
         "503": {"description": "Statement verification unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/statements/{statementId}/text": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "statementId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0}}],
+      "put": {
+        "operationId": "putAdminStatementText",
+        "summary": "Correct spelling or grammar in an approved statement (#757)",
+        "description": "Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextRequest"}}}},
+        "responses": {
+          "200": {"description": "Correction receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextResponse"}}}},
+          "400": {"description": "Text missing, empty or over 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Not an organizer of this consultation or a site admin", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Consultation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Statement no longer approved (correction_closed), or text already used (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Approval or original text unavailable (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/featured-selections/{featuredId}/text": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "featuredId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "put": {
         "operationId": "putAdminFeaturedText",
-        "summary": "Correct a typo in a featured statement between the voting rounds (#600)",
-        "description": "Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. A text equal (ignoring case and surrounding space) to another featured statement's is refused with 409 duplicate_statement. 503 verification_unavailable when the first correction cannot read the statement's round-1 text. The round-1 text in the voting service is never written. Each correction is kept with who and when.",
+        "summary": "Correct spelling or grammar in an approved featured statement (#757)",
+        "description": "Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextRequest"}}}},
         "responses": {
           "200": {"description": "Correction receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextResponse"}}}},
           "400": {"description": "Text missing, empty or over 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Not an organizer of this consultation or a site admin", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Featured selection not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "Not between the voting rounds (correction_closed), or the text duplicates another featured statement (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "503": {"description": "The round-1 text could not be read for the first correction (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "409": {"description": "Statement no longer approved (correction_closed), or text already used (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Approval or original text unavailable (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -1561,7 +2032,7 @@
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "409": {"description": "Publication state or readiness conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "503": {"description": "Explore moderation data unavailable for an Explore-only report; publication can be retried", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        "503": {"description": "Moderation data unavailable for one of the reported rounds. Publication can be retried.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/openapi.json": {
@@ -1575,24 +2046,63 @@
     }
   },
   "components": {
+    "responses": {
+      "ModerationUnavailable": {"description": "Statement moderation data is temporarily unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+    },
     "schemas": {
+      "ConsultationLabel": {"type": "object", "required": ["id", "name", "kind", "colour", "description"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}}},
+      "AutomaticLabels": {"type": "object", "required": ["phases", "sizes"], "additionalProperties": false, "properties": {"phases": {"type": "array", "items": {"type": "string", "enum": ["submission", "argument_mapping", "informed_voting"]}}, "sizes": {"oneOf": [{"type": "object", "required": ["participants", "statements", "responses", "takenAt"], "additionalProperties": false, "properties": {"participants": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, null]}, "statements": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, null]}, "responses": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, 2500, 10000, null]}, "takenAt": {"type": "string", "format": "date-time"}}}, {"type": "null"}], "description": "Highest threshold per group, null below ten. No snapshot means counts unavailable."}}},
+      "AdminLabelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["labels"], "additionalProperties": false, "properties": {"labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}}}}},
+      "AdminLabelCreate": {"type": "object", "required": ["name", "kind", "colour"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}, "conversationId": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Apply the new label in the same transaction."}}},
+      "AdminLabelUpdate": {"type": "object", "required": ["name", "kind", "colour"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}, "shareConfirmed": {"type": "boolean", "description": "Required and true when making a site-admin label shared."}}},
+      "AdminLabelSet": {"type": "object", "required": ["labelIds", "expectedLabelIds"], "additionalProperties": false, "properties": {"labelIds": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "uniqueItems": true}, "expectedLabelIds": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "uniqueItems": true}}},
+      "AdminLabelChangeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["labelId", "catalog"], "additionalProperties": false, "properties": {"labelId": {"type": ["integer", "null"], "description": "Id on creation or update."}, "catalog": {"$ref": "#/components/schemas/AdminCatalog"}}}}},
+      "DashboardListing": {"type": "string", "enum": ["normal", "following", "hidden"]},
+      "DashboardDetails": {"type": "object", "required": ["listing", "phases", "organizers", "joined", "respondents", "responses", "lastActionDate", "codeUse"], "additionalProperties": false, "properties": {
+        "listing": {"oneOf": [{"$ref": "#/components/schemas/DashboardListing"}, {"type": "null"}], "description": "Private to this account. Null for a configured site admin without a local account."},
+        "phases": {"type": "array", "items": {"type": "string"}},
+        "organizers": {"type": "array", "items": {"type": "string"}},
+        "joined": {"type": "integer", "minimum": 0},
+        "respondents": {"type": ["integer", "null"], "minimum": 0},
+        "responses": {"type": ["integer", "null"], "minimum": 0},
+        "lastActionDate": {"type": ["string", "null"], "format": "date"},
+        "codeUse": {"type": ["object", "null"], "description": "Lifetime issued and used codes. Accepted and invalid entries are counted from deployment onwards.", "required": ["issued", "used", "accepted", "invalid"], "additionalProperties": false, "properties": {"issued": {"type": "integer", "minimum": 0}, "used": {"type": "integer", "minimum": 0}, "accepted": {"type": "integer", "minimum": 0}, "invalid": {"type": "integer", "minimum": 0}}}
+      }},
       "AdminCatalogResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminCatalog"}}},
-      "AdminCatalog": {"type": "object", "required": ["conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "gatingType", "status", "createdAt", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}}}},
+      "AdminCatalog": {"type": "object", "required": ["labels", "conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {"organizerRequests": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizerRequestRow"}}, "wikiOptions": {"type": "array", "items": {"type": "object", "required": ["id", "approved"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "approved": {"type": "boolean"}}}},
+        "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "gatingType", "status", "createdAt", "links", "labels", "automaticLabels", "dashboard"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}, "dashboard": {"$ref": "#/components/schemas/DashboardDetails"}}}},
         "configuredAdmins": {"type": "array", "items": {"type": "string"}, "description": "Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed."},
         "globalAdmins": {"type": "array", "items": {"type": "object", "required": ["participantId", "username", "self"], "additionalProperties": false, "properties": {"participantId": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "self": {"type": "boolean", "description": "True on the caller's own row (matched by participant id); the caller cannot remove their own site admin access."}}}},
         "phaseRoutes": {"type": "array", "items": {"type": "object", "required": ["key", "label", "description"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "label": {"type": "string"}, "description": {"type": "string"}}}},
         "creation": {"type": "object", "required": ["mode", "defaultModerationPolicy"], "additionalProperties": false, "properties": {"mode": {"type": "string", "enum": ["managed", "manual_polis_id"]}, "defaultModerationPolicy": {"type": "string", "const": "moderate"}}},
         "links": {"type": "object", "required": ["self"], "additionalProperties": false, "properties": {"self": {"type": "string"}}}
       }},
+      "SiteTasksResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/AdminTasks"}}}
+      },
+      "AdminNextAction": {"type": "string", "enum": ["featured", "readiness", "report"], "description": "A workflow step to review. Only featured selection is shown to moderator-only readers."},
+      "AdminTasks": {
+        "type": "object", "required": ["openFlags", "pendingStatements"], "additionalProperties": false,
+        "properties": {"openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "nextAction": {"$ref": "#/components/schemas/AdminNextAction"}, "scheduledAt": {"type": "string", "format": "date-time"}}
+      },
       "AdminHomeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminHome"}}},
       "AdminHome": {"type": "object", "required": ["conversations", "links"], "additionalProperties": false, "properties": {
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}}}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links", "labels", "automaticLabels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "nextAction": {"$ref": "#/components/schemas/AdminNextAction"}, "scheduledAt": {"type": "string", "format": "date-time"}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}}}},
         "links": {"type": "object", "required": ["self", "siteAdminDashboard"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "siteAdminDashboard": {"type": ["string", "null"]}}}
       }},
-      "AdminConversationCreateRequest": {"type": "object", "required": ["slug", "title", "introMarkdown", "outroMarkdown", "accessPolicy", "phaseRoute", "eligibilityEventId", "eligibilityLabel", "polisId"], "additionalProperties": false, "properties": {"slug": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 80}, "title": {"type": "string", "minLength": 1, "maxLength": 255}, "introMarkdown": {"type": "string", "description": "Markdown (#631)."}, "outroMarkdown": {"type": "string", "description": "Markdown (#631)."}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "phaseRoute": {"type": "string", "minLength": 1}, "eligibilityEventId": {"type": "string", "maxLength": 80}, "eligibilityLabel": {"type": "string", "maxLength": 255}, "polisId": {"type": ["string", "null"]}, "duplicate": {"$ref": "#/components/schemas/AdminConversationDuplicate"}}},
+      "RoundTemplate": {"type": "object", "required": ["version", "shortTitle", "recommendationTier", "seedStatements"], "additionalProperties": false, "properties": {"version": {"type": "integer", "enum": [1]}, "shortTitle": {"type": "string", "maxLength": 40}, "recommendationTier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "seedStatements": {"type": "array", "maxItems": 200, "items": {"type": "object", "required": ["text", "meta"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "meta": {"type": "boolean"}}}}}},
+      "RoundConfiguration": {"type": "object", "required": ["slug", "title", "homeLanguage", "homeWiki", "introMarkdown", "outroMarkdown", "phaseRoute", "argumentTarget", "round"], "additionalProperties": false, "properties": {"slug": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 80}, "title": {"type": "string", "minLength": 1, "maxLength": 255}, "homeLanguage": {"type": "string", "maxLength": 10, "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"}, "homeWiki": {"type": "string", "minLength": 1}, "introMarkdown": {"type": "string", "description": "Markdown (#631)."}, "outroMarkdown": {"type": "string", "description": "Markdown (#631)."}, "phaseRoute": {"type": "string", "minLength": 1}, "argumentTarget": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000}, "round": {"$ref": "#/components/schemas/RoundTemplate"}}},
+      "RoundConfigurationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/RoundConfiguration"}}},
+      "OrganizerRequestSubmission": {"type": "object", "required": ["title", "purpose"], "additionalProperties": false, "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 255}, "purpose": {"type": "string", "minLength": 1, "maxLength": 2000}}},
+      "OrganizerRequestReview": {"type": "object", "required": ["action", "reason"], "additionalProperties": false, "properties": {"action": {"type": "string", "enum": ["block", "decline", "unblock"]}, "reason": {"type": "string", "maxLength": 500}}},
+      "OrganizerRequestStatus": {"type": "object", "required": ["status", "title", "reason"], "additionalProperties": false, "properties": {"status": {"type": "string", "enum": ["pending", "approved", "declined", "blocked"]}, "title": {"type": "string", "minLength": 1, "maxLength": 255}, "reason": {"type": ["string", "null"]}}},
+      "OrganizerRequestResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/OrganizerRequestStatus"}}},
+      "OrganizerRequestRow": {"type": "object", "required": ["status", "title", "reason", "purpose", "id", "username"], "additionalProperties": false, "properties": {"status": {"type": "string", "enum": ["pending", "approved", "declined", "blocked"]}, "title": {"type": "string", "minLength": 1, "maxLength": 255}, "reason": {"type": ["string", "null"]}, "purpose": {"type": "string", "minLength": 1, "maxLength": 2000}, "id": {"type": "integer"}, "username": {"type": "string"}}},
+      "AdminConversationCreateRequest": {"type": "object", "required": ["slug", "title", "homeWiki", "homeLanguage", "introMarkdown", "outroMarkdown", "accessPolicy", "phaseRoute", "eligibilityEventId", "eligibilityLabel", "polisId"], "additionalProperties": false, "properties": {"approval": {"type": "object", "required": ["requestId", "grantOrganizer"], "additionalProperties": false, "properties": {"requestId": {"type": "integer", "minimum": 1}, "grantOrganizer": {"type": "boolean"}}}, "round": {"$ref": "#/components/schemas/RoundTemplate"}, "homeLanguage": {"type": "string", "maxLength": 10, "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"}, "homeWiki": {"type": "string", "minLength": 1}, "argumentTarget": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000}, "slug": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 80}, "title": {"type": "string", "minLength": 1, "maxLength": 255}, "introMarkdown": {"type": "string", "description": "Markdown (#631)."}, "outroMarkdown": {"type": "string", "description": "Markdown (#631)."}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "phaseRoute": {"type": "string", "minLength": 1}, "eligibilityEventId": {"type": "string", "maxLength": 80}, "eligibilityLabel": {"type": "string", "maxLength": 255}, "polisId": {"type": ["string", "null"]}, "duplicate": {"$ref": "#/components/schemas/AdminConversationDuplicate"}}},
       "AdminConversationDuplicate": {"type": "object", "required": ["sourceId", "seedStatements", "roles"], "additionalProperties": false, "description": "Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, votes, arguments, invitations, codes, featured-statement marks, results or phase state; statements only as seedStatements says. The person duplicating becomes organizer of the copy.", "properties": {"sourceId": {"type": "integer", "minimum": 1}, "seedStatements": {"type": "string", "enum": ["none", "seeds", "approved", "featured"], "description": "Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the approved featured statements in their current wording (the text, not the featured mark). Hidden statements are never copied, a meta statement only when approved, and it stays meta. Read from the voting service's database only; without it nothing is created (503). Each copy's origin (source consultation and statement id) is stored, not shown."}, "roles": {"type": "boolean", "description": "Give the source's organizers and moderators the same roles on the copy"}}},
-      "AdminConversationCreateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["conversation", "links"], "additionalProperties": false, "properties": {"conversation": {"type": "object", "required": ["id", "slug", "title"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}}}, "links": {"type": "object", "required": ["manage", "catalog"], "additionalProperties": false, "properties": {"manage": {"type": "string"}, "catalog": {"type": "string"}}}, "duplicate": {"type": "object", "required": ["sourceId", "seedStatements"], "additionalProperties": false, "description": "Present when the request asked for a duplicate", "properties": {"sourceId": {"type": "integer", "minimum": 1}, "seedStatements": {"type": ["object", "null"], "required": ["copied", "failed"], "additionalProperties": false, "description": "null when no statements were asked for (seedStatements none). failed counts statements not created and those created but not approved", "properties": {"copied": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0}}}}}}}}},
+      "AdminConversationCreateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["conversation", "links"], "additionalProperties": false, "properties": {"importedSeeds": {"type": "object", "required": ["copied", "failed"], "additionalProperties": false, "properties": {"copied": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0}}}, "conversation": {"type": "object", "required": ["id", "slug", "title"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}}}, "links": {"type": "object", "required": ["manage", "catalog"], "additionalProperties": false, "properties": {"manage": {"type": "string"}, "catalog": {"type": "string"}}}, "duplicate": {"type": "object", "required": ["sourceId", "seedStatements"], "additionalProperties": false, "description": "Present when the request asked for a duplicate", "properties": {"sourceId": {"type": "integer", "minimum": 1}, "seedStatements": {"type": ["object", "null"], "required": ["copied", "failed"], "additionalProperties": false, "description": "null when no statements were asked for (seedStatements none). failed counts statements not created and those created but not approved", "properties": {"copied": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0}}}}}}}}},
       "GlobalAdminGrantRequest": {"type": "object", "required": ["username"], "additionalProperties": false, "properties": {"username": {"type": "string", "minLength": 1, "maxLength": 255}}},
       "GlobalAdminSetRequest": {"type": "object", "required": ["granted"], "additionalProperties": false, "properties": {"granted": {"type": "boolean"}}},
       "GlobalAdminGrantResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["participantId", "username", "granted", "changed", "catalog"], "additionalProperties": false, "properties": {"participantId": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "granted": {"type": "boolean"}, "changed": {"type": "boolean"}, "catalog": {"$ref": "#/components/schemas/AdminCatalog"}}}}},
@@ -1601,6 +2111,38 @@
       "ReminderTypeSettings": {"type": "object", "required": ["phase_opened", "phase_closing", "results", "unanswered"], "additionalProperties": false, "description": "Per message type: whether the person asked for it", "properties": {"phase_opened": {"type": "boolean"}, "phase_closing": {"type": "boolean"}, "results": {"type": "boolean"}, "unanswered": {"type": "boolean", "description": "The unanswered-items reminder; never switched on by the join ticks"}}},
       "ReminderSettings": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Per channel (wiki-mail, talk page), per message type", "properties": {"email": {"$ref": "#/components/schemas/ReminderTypeSettings"}, "talk": {"$ref": "#/components/schemas/ReminderTypeSettings"}}},
       "ReminderSettingsConsultation": {"type": "object", "required": ["slug", "title", "settings"], "additionalProperties": false, "properties": {"slug": {"type": "string", "minLength": 1}, "title": {"type": "string"}, "settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
+      "FeaturePreferenceRequest": {
+        "type": "object", "required": ["feature", "enabled"], "additionalProperties": false,
+        "properties": {
+          "feature": {"type": "string", "enum": ["writingTips", "groupRewordings", "statementChecks", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"]},
+          "enabled": {"type": "boolean"}
+        }
+      },
+      "FeaturePreference": {
+        "type": "object", "required": ["default", "choice"], "additionalProperties": false,
+        "properties": {
+          "default": {"type": "boolean"},
+          "choice": {"type": ["boolean", "null"], "description": "Null means the account follows the feature default."}
+        }
+      },
+      "FeaturePreferencesResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object", "required": ["writingTips", "groupRewordings", "statementChecks", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"], "additionalProperties": false,
+            "properties": {
+              "writingTips": {"$ref": "#/components/schemas/FeaturePreference"},
+              "groupRewordings": {"$ref": "#/components/schemas/FeaturePreference"},
+              "statementChecks": {"$ref": "#/components/schemas/FeaturePreference"},
+              "nextStatementTip": {"$ref": "#/components/schemas/FeaturePreference"},
+              "rewordTip": {"$ref": "#/components/schemas/FeaturePreference"},
+              "proposeTip": {"$ref": "#/components/schemas/FeaturePreference"},
+              "argumentsTip": {"$ref": "#/components/schemas/FeaturePreference"},
+              "reportTip": {"$ref": "#/components/schemas/FeaturePreference"}
+            }
+          }
+        }
+      },
       "ReminderSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["consultations", "mailPaused", "unansweredThreshold"], "additionalProperties": false, "properties": {"consultations": {"type": "array", "description": "The consultations the caller joined, by title; practice consultations are left out", "items": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}, "mailPaused": {"type": "boolean", "description": "Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only"}, "unansweredThreshold": {"type": "integer", "minimum": 5, "description": "The site-wide number in the unanswered-items reminder (more than this many); the same for everyone"}}}}},
       "ReminderSettingsRequest": {"type": "object", "required": ["settings"], "additionalProperties": false, "properties": {"settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
       "ReminderSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}},
@@ -1613,7 +2155,7 @@
       "ParticipantReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results", "unanswered"], "description": "A message a super admin can queue for participants: the staff run's three, and the unanswered-items reminder (#602)"},
       "StaffReminderDryRunRequest": {"type": "object", "required": ["reminderType"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}}},
       "StaffReminderSendRequest": {"type": "object", "required": ["reminderType", "confirmedCounts"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "confirmedCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "The recipients per channel the super admin saw in the confirm step; the send is refused if they changed", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}},
-      "StaffReminderDryRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "rows"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "rows": {"type": "array", "items": {"type": "object", "required": ["username", "channel", "status", "reason", "errorCode"], "additionalProperties": false, "properties": {"username": {"type": ["string", "null"]}, "channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "reason": {"type": ["string", "null"], "enum": ["not_emailable", "refused", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "errorCode": {"type": ["string", "null"]}}}}}}}},
+      "StaffReminderDryRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "rows"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "rows": {"type": "array", "items": {"type": "object", "required": ["username", "channel", "status", "reason", "errorCode"], "additionalProperties": false, "properties": {"username": {"type": ["string", "null"]}, "channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed", "delayed_not_emailable"]}, "reason": {"type": ["string", "null"], "enum": ["not_emailable", "refused", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "errorCode": {"type": ["string", "null"]}}}}}}}},
       "ParticipantRemindersResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "today", "lastDay", "reminderTypes", "counts", "emailCap", "emailRoomToday", "reminders"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not"}, "today": {"type": "string", "description": "Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for"}, "lastDay": {"type": "string", "description": "The last day a reminder can be queued for, as YYYY-MM-DD (UTC)"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}, "unanswered": {"$ref": "#/components/schemas/StaffReminderCounts"}}}, "emailCap": {"type": "integer", "minimum": 0, "description": "The daily wiki-mail cap, shared by all consultations"}, "emailRoomToday": {"type": "integer", "minimum": 0, "description": "How many more wiki-mails fit under the cap today (UTC)"}, "reminders": {"type": "array", "description": "This consultation's reminders that are for today or later, or still waiting to be handed out", "items": {"$ref": "#/components/schemas/ParticipantReminder"}}}}}},
       "ParticipantReminder": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "handled", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/ParticipantReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC)"}, "handled": {"type": "boolean", "description": "Whether a run has recorded who gets it"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}},
       "ParticipantReminderOutcome": {"type": "object", "required": ["channel", "status", "count"], "additionalProperties": false, "properties": {"channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "count": {"type": "integer", "minimum": 1}}},
@@ -1635,9 +2177,23 @@
       "AdminStatementModerationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "status", "links"], "additionalProperties": false, "properties": {"statementId": {"type": "integer", "minimum": 0}, "status": {"type": "string", "enum": ["approved", "pending", "hidden"]}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
       "AdminStatementMetaRequest": {"type": "object", "required": ["meta"], "additionalProperties": false, "properties": {"meta": {"type": "boolean"}, "acknowledgeResponses": {"type": "boolean", "default": false}}},
       "AdminStatementMetaResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "meta", "changed", "links"], "additionalProperties": false, "properties": {"statementId": {"type": "integer", "minimum": 0}, "meta": {"type": "boolean"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
-      "AdminSeedStatementRequest": {"type": "object", "required": ["text", "derivedFromId"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "isMeta": {"type": "boolean", "default": false}}},
+      "AdminSeedReview": {"type": "boolean", "default": false, "description": "If true, check English drafts before writing. Return advice instead of writing when a check notices something. Resubmit with false to accept the original wording."},
+      "AdminSeedAdviceResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["advice"], "additionalProperties": false,
+          "properties": {"advice": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "required": ["row", "checks"], "additionalProperties": false,
+            "properties": {
+              "row": {"type": "integer", "minimum": 1, "description": "One-based index in the submitted statements. Always one for a single seed."},
+              "checks": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["form", "atomicity", "neutrality", "concreteness", "scope"]}}
+            }
+          }}}
+        }}
+      },
+      "AdminSeedStatementRequest": {"type": "object", "required": ["text", "derivedFromId"], "additionalProperties": false, "properties": {"review": {"$ref": "#/components/schemas/AdminSeedReview"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "isMeta": {"type": "boolean", "default": false}}},
       "AdminSeedStatementResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "derivedFromId", "provenanceRecorded", "metaRecorded", "links"], "additionalProperties": false, "properties": {"statementId": {"type": ["integer", "null"], "minimum": 0}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "provenanceRecorded": {"type": ["boolean", "null"]}, "metaRecorded": {"type": ["boolean", "null"], "description": "null: not asked to be meta; false: added, but not marked meta."}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
-      "AdminStatementImportRequest": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}}}},
+      "AdminStatementImportRequest": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"review": {"$ref": "#/components/schemas/AdminSeedReview"}, "statements": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}}}},
       "AdminStatementImportResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["outcome", "links"], "additionalProperties": false, "properties": {
         "outcome": {"type": "object", "required": ["imported", "skippedExisting", "skippedDuplicateInput", "failedUpstream"], "additionalProperties": false, "properties": {"imported": {"type": "integer", "minimum": 0}, "skippedExisting": {"type": "integer", "minimum": 0}, "skippedDuplicateInput": {"type": "integer", "minimum": 0}, "failedUpstream": {"type": "integer", "minimum": 0}}},
         "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}
@@ -1647,8 +2203,17 @@
       "AdminFeaturedSelectionResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedRemovalResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "removed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "removed": {"type": "boolean", "const": true}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedTextRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1}}},
-      "AdminFeaturedTextResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "text", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
-      "AdminFeaturedArgumentRequest": {"type": "object", "required": ["hidden"], "additionalProperties": false, "properties": {"hidden": {"type": "boolean"}}},
+      "AdminFeaturedTextResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "text", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": ["integer", "null"], "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
+      "AdminFeaturedArgumentRequest": {
+        "type": "object", "required": ["hidden"], "additionalProperties": false,
+        "properties": {
+          "hidden": {"type": "boolean"},
+          "duplicateOf": {
+            "type": "integer", "minimum": 1, "maximum": 2147483647,
+            "description": "Only when hiding a duplicate. The argument kept must still be visible on the same side of the same statement. Text, authorship and ratings stay with each argument."
+          }
+        }
+      },
       "AdminFeaturedArgumentResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "hidden", "changed", "links"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "hidden": {"type": "boolean"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedArgumentDeletionResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "featuredId", "deleted", "links"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "featuredId": {"type": "integer", "minimum": 1}, "deleted": {"type": "boolean", "const": true}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedWorkspace": {"type": "object", "required": ["conversation", "selected", "candidates", "dataAvailability", "phase", "guidance", "capabilities", "links"], "additionalProperties": false, "properties": {
@@ -1657,12 +2222,26 @@
         "candidates": {"type": "array", "items": {"$ref": "#/components/schemas/AdminFeaturedCandidate"}},
         "dataAvailability": {"type": "object", "required": ["candidates"], "additionalProperties": false, "properties": {"candidates": {"type": "boolean"}}},
         "phase": {"type": "object", "required": ["argumentMappingActive", "informedVotingLive"], "additionalProperties": false, "properties": {"argumentMappingActive": {"type": "boolean"}, "informedVotingLive": {"type": "boolean"}}},
-        "guidance": {"type": "object", "required": ["recommendedCount", "note", "agreementFloor", "agreementMarkShare"], "additionalProperties": false, "properties": {"recommendedCount": {"type": "integer", "minimum": 1}, "note": {"type": "string"}, "agreementFloor": {"type": "integer", "minimum": 1}, "agreementMarkShare": {"type": "number", "minimum": 0, "maximum": 1}}},
-        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists."}}},
+        "guidance": {"type": "object", "required": ["recommendedCount", "note", "agreementFloor", "agreementMarkShare", "advice"], "additionalProperties": false, "properties": {
+          "recommendedCount": {"type": "integer", "minimum": 1},
+          "note": {"type": "string"},
+          "agreementFloor": {"type": "integer", "minimum": 1},
+          "agreementMarkShare": {"type": "number", "minimum": 0, "maximum": 1},
+          "advice": {"type": "object", "description": "Ranked candidate statement IDs by goal. Only visible splits meeting the response minimum, with ties in statement order. Every response counts, including no opinion.", "required": ["minimumResponses", "clearMajorityPercent", "marginPoints", "clearMajority", "strongMajority", "divided"], "additionalProperties": false, "properties": {
+            "minimumResponses": {"type": "integer", "minimum": 1},
+            "clearMajorityPercent": {"type": "integer", "minimum": 0, "maximum": 100},
+            "marginPoints": {"type": "integer", "minimum": 0, "maximum": 100},
+            "clearMajority": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+            "strongMajority": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+            "divided": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+          }}
+        }},
+        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "Organizers and site admins may correct a selected statement with verified approval."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
-      "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "provenance", "arguments"], "additionalProperties": false, "properties": {
-        "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
+      "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "hidden", "provenance", "arguments"], "additionalProperties": false, "properties": {
+        "canCorrect": {"type": "boolean", "description": "The caller may correct this verified approved statement."},
+        "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "hidden": {"type": "boolean", "description": "Hidden in Explore. Retained for moderation only."}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
         "arguments": {"type": "array", "items": {"type": "object", "required": ["id", "side", "body", "proposerPseudonym", "hidden", "createdAt"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "side": {"type": "string", "enum": ["pro", "con"]}, "body": {"type": "string"}, "proposerPseudonym": {"type": ["string", "null"]}, "hidden": {"type": "boolean"}, "createdAt": {"type": ["string", "null"], "format": "date-time"}}}}
       }},
       "AdminFeaturedCandidate": {"type": "object", "required": ["statementId", "text", "seed", "votes", "provenance"], "additionalProperties": false, "properties": {
@@ -1676,19 +2255,20 @@
         "moderationPolicy": {"type": "object", "required": ["mode", "newStatements", "available"], "additionalProperties": false, "properties": {"mode": {"type": ["string", "null"], "enum": ["moderate", "auto_approve", null]}, "newStatements": {"type": ["string", "null"], "enum": ["pending", "approved", null]}, "available": {"type": "boolean"}}},
         "dataAvailability": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "boolean"}}},
         "seeding": {"type": "object", "required": ["allowed", "lockReason", "maxStatementsPerImport", "maxCharactersPerStatement"], "additionalProperties": false, "properties": {"allowed": {"type": "boolean"}, "lockReason": {"type": ["string", "null"]}, "maxStatementsPerImport": {"type": "integer", "minimum": 1}, "maxCharactersPerStatement": {"type": "integer", "minimum": 1}}},
-        "capabilities": {"type": "object", "required": ["moderate", "seed"], "additionalProperties": false, "properties": {"moderate": {"type": "boolean"}, "seed": {"type": "boolean"}}},
+        "capabilities": {"type": "object", "required": ["moderate", "seed"], "additionalProperties": false, "properties": {"moderate": {"type": "boolean"}, "seed": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "This organizer or site admin can correct approved statements."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminStatement": {"type": "object", "required": ["id", "text", "moderation", "seed", "meta", "hasResponses", "featured", "votes", "provenance"], "additionalProperties": false, "properties": {
         "id": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "moderation": {"type": "string", "enum": ["approved", "pending", "hidden"]}, "seed": {"type": "boolean"},
         "meta": {"type": "boolean", "description": "A meta statement asks about the participant, not the topic (#415)."},
+        "waitingSince": {"type": "string", "format": "date-time", "description": "Pending only. Most recent return to the queue or submission, rounded to the minute. Omitted if unknown."},
         "hasResponses": {"type": "boolean", "description": "Someone other than its author has responded; a meta change then needs acknowledgeResponses."},
         "featured": {"type": "boolean"},
         "votes": {"type": "object", "required": ["agree", "pass", "disagree"], "additionalProperties": false, "properties": {"agree": {"type": "integer", "minimum": 0}, "pass": {"type": "integer", "minimum": 0}, "disagree": {"type": "integer", "minimum": 0}}},
         "provenance": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["derivedFromId", "scores"], "additionalProperties": false, "properties": {"derivedFromId": {"type": "integer", "minimum": 0}, "scores": {"type": "array", "items": {"type": "object", "required": ["model", "value"], "additionalProperties": false, "properties": {"model": {"type": "string"}, "value": {"type": "number", "minimum": 0, "maximum": 1}}}}}}]}
       }},
       "AdminSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminSettings"}}},
-      "AdminSettingsRequest": {"type": "object", "required": ["title", "introMarkdown", "outroMarkdown", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "eligibilityEventId", "eligibilityLabel", "recommendationTier"], "additionalProperties": false, "properties": {
+      "AdminSettingsRequest": {"type": "object", "required": ["title", "introMarkdown", "outroMarkdown", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "eligibilityEventId", "eligibilityLabel", "recommendationTier"], "additionalProperties": false, "properties": {"homeLanguage": {"type": "string", "maxLength": 10, "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"}, "homeWiki": {"type": "string", "minLength": 1}, "argumentTarget": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000},
         "title": {"type": "string", "minLength": 1, "maxLength": 255}, "introMarkdown": {"type": "string", "description": "Markdown (#631)."}, "outroMarkdown": {"type": "string", "description": "Markdown (#631)."}, "shortTitle": {"type": "string", "description": "Optional (#688): at most 40 characters once trimmed; empty clears it. Left out, the stored short title stays."},
         "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "eligibilityEventId": {"type": "string", "maxLength": 80}, "eligibilityLabel": {"type": "string", "maxLength": 255}, "recommendationTier": {"type": "string", "enum": ["simple", "medium", "complex"]}
       }},
@@ -1705,7 +2285,7 @@
       "EligibilityPolicyRule": {"type": "object", "required": ["metric", "operator", "value"], "additionalProperties": false, "properties": {"metric": {"type": "string"}, "operator": {"type": "string"}, "value": {}, "wiki": {"type": "string"}, "namespace": {"type": "string"}, "within": {"$ref": "#/components/schemas/EligibilityPolicySpan"}}},
       "EligibilityPolicySpan": {"type": "object", "required": ["amount", "unit"], "properties": {"amount": {"type": "number"}, "unit": {"type": "string"}}},
       "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "accessChange", "links"], "additionalProperties": false, "properties": {
-        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "introMarkdown", "outroMarkdown", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels", "newStatementsClosed"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "shortTitle": {"type": "string", "description": "The short title (#688), empty when none is given: reminders and the updates download then use the full title."}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "outroHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "introMarkdown": {"type": "string"}, "outroMarkdown": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}, "newStatementsClosed": {"type": "boolean"}}},
+        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "introMarkdown", "outroMarkdown", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels", "newStatementsClosed"], "additionalProperties": false, "properties": {"homeWikiLocked": {"type": "boolean"}, "homeLanguage": {"type": "string", "maxLength": 10, "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"}, "homeWiki": {"type": "string", "minLength": 1}, "argumentTarget": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000}, "wikiOptions": {"type": "array", "items": {"type": "object", "required": ["id", "approved"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "approved": {"type": "boolean"}}}}, "id": {"type": "integer", "minimum": 1}, "shortTitle": {"type": "string", "description": "The short title (#688), empty when none is given: reminders and the updates download then use the full title."}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "outroHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "introMarkdown": {"type": "string"}, "outroMarkdown": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}, "newStatementsClosed": {"type": "boolean"}}},
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
         "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started)."}, "duplicate": {"type": "boolean", "description": "Whether this viewer may duplicate the consultation (site admins only, #408)."}}},
@@ -1713,6 +2293,66 @@
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminRecommendations": {"type": "object", "required": ["tier", "tiers"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "tiers": {"type": "array", "items": {"type": "object", "required": ["key", "label", "quantities"], "additionalProperties": false, "properties": {"key": {"type": "string", "enum": ["simple", "medium", "complex"]}, "label": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}}}}},
+      "AuditCategory": {"type": "string", "enum": ["roles", "settings", "access", "phases", "moderation", "communications"]},
+      "AdminAudit": {
+        "type": "object", "additionalProperties": false,
+        "required": ["categories", "publicModeration", "limited", "actors", "events", "page", "hasNext"],
+        "properties": {
+          "categories": {"type": "array", "items": {"$ref": "#/components/schemas/AuditCategory"}},
+          "limited": {"type": "boolean", "description": "Site administrator without a local organizer role."},
+          "publicModeration": {"type": "boolean", "description": "Only redacted moderation rows in this selection. Kept apart from timestamped changes."},
+          "actors": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "name"],
+            "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
+          }},
+          "events": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["at", "actor", "actorKind", "category", "action", "targetType", "targetId", "outcome"],
+            "properties": {
+              "at": {"type": ["string", "null"], "format": "date-time"},
+              "actor": {"type": ["string", "null"]},
+              "actorKind": {"type": "string", "enum": ["account", "system", "site_admin", "unknown"]},
+              "category": {"$ref": "#/components/schemas/AuditCategory"},
+              "action": {"type": "string"},
+              "targetType": {"type": ["string", "null"]},
+              "targetId": {"type": ["string", "null"]},
+              "outcome": {"type": "string"}
+            }
+          }},
+          "page": {"type": "integer", "minimum": 1},
+          "hasNext": {"type": "boolean"}
+        }
+      },
+      "AdminActivity": {
+        "type": "object", "additionalProperties": false, "required": ["points", "informedVisible", "events"],
+        "properties": {
+          "informedVisible": {"type": "boolean"},
+          "points": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "additionalProperties": false, "required": ["day", "joined", "explore", "informed"],
+            "properties": {
+              "day": {"type": "string", "format": "date"},
+              "joined": {"type": "integer", "minimum": 0},
+              "explore": {"$ref": "#/components/schemas/AdminActivityRound"},
+              "informed": {"$ref": "#/components/schemas/AdminActivityRound"}
+            }
+          }},
+          "events": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["at", "kind", "actor", "actorKind", "phases"],
+            "properties": {
+              "at": {"type": "string", "format": "date-time"},
+              "kind": {"type": "string", "enum": ["advance", "phases", "schedule", "cancel", "automatic", "blocked", "archive", "reopen", "close", "pause", "resume", "freeze", "reminder"]},
+              "actor": {"type": ["string", "null"]},
+              "actorKind": {"type": "string", "enum": ["account", "system", "site_admin", "unknown"]},
+              "phases": {"type": "array", "items": {"type": "string"}}
+            }
+          }}
+        }
+      },
+      "AdminActivityRound": {
+        "description": "Cumulative respondents including pass and non-pass votes cast, matching Overview. Null if unavailable or not visible.",
+        "type": ["object", "null"], "additionalProperties": false, "required": ["responded", "responses"],
+        "properties": {"responded": {"type": "integer", "minimum": 0}, "responses": {"type": "integer", "minimum": 0}}
+      },
       "AdminLifecycleResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": {"data": {"$ref": "#/components/schemas/AdminLifecycle"}}
@@ -1746,8 +2386,10 @@
         }
       },
       "AdminLifecycle": {
-        "type": "object", "required": ["conversation", "operator", "phase", "schedule", "publicationReadiness", "statistics", "counts", "capabilities", "links"], "additionalProperties": false,
+        "type": "object", "required": ["labels", "automaticLabels", "conversation", "operator", "phase", "schedule", "publicationReadiness", "statistics", "counts", "capabilities", "links"], "additionalProperties": false,
         "properties": {
+          "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}},
+          "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"},
           "conversation": {"$ref": "#/components/schemas/AdminLifecycleConversation"},
           "operator": {"type": "object", "required": ["roleLabel"], "additionalProperties": false, "properties": {"roleLabel": {"type": "string"}}},
           "phase": {"type": "object", "required": ["linear", "currentIndex", "activeKeys", "steps", "transition", "phase6Setup", "advancedControls"], "additionalProperties": false, "properties": {
@@ -1773,6 +2415,7 @@
                 "value": {"oneOf": [{"type": "integer"}, {"type": "number"}, {"type": "string"}]}, "label": {"type": "string"}, "unit": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}
               }}}
             }}},
+            "returns": {"type": "array", "description": "Organizer and site admin only. Share of Explore respondents also participating in each later phase. Omitted for missing or suppressed data.", "items": {"$ref": "#/components/schemas/AdminPhaseReturn"}},
             "informedVoting": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["participants", "statementCount", "largestShift", "excludedStatementCount", "excludedParticipantCount"], "additionalProperties": false, "properties": {
               "participants": {"type": ["integer", "null"], "minimum": 0}, "statementCount": {"type": "integer", "minimum": 0},
               "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": ["number", "null"], "description": "Whole points; null before the final report (the statement is named without its exact shift)."}}}]},
@@ -1788,6 +2431,17 @@
           "links": {"type": "object", "required": ["self", "participantView", "moderation", "statements", "settings", "termination"], "additionalProperties": false, "properties": {
             "self": {"type": "string"}, "participantView": {"type": "string"}, "moderation": {"type": "string"}, "statements": {"type": "string"}, "settings": {"type": "string"}, "termination": {"type": "string"}
           }}
+        }
+      },
+      "AdminPhaseReturn": {
+        "type": "object", "required": ["phase", "scheduled", "percentage", "returned", "explore", "medianMinutes"], "additionalProperties": false,
+        "properties": {
+          "phase": {"type": "string", "enum": ["argument_mapping", "informed_voting"]},
+          "scheduled": {"type": ["boolean", "null"], "description": "Whether the first recorded opening was scheduled. Null without an audited start."},
+          "percentage": {"$ref": "#/components/schemas/ReportedPercentage"},
+          "returned": {"type": ["integer", "null"], "minimum": 0, "description": "Explore respondents active in this phase. Null before publication."},
+          "explore": {"type": ["integer", "null"], "minimum": 1, "description": "Explore respondents. Null before publication."},
+          "medianMinutes": {"type": ["integer", "null"], "minimum": 0, "description": "Median elapsed minutes to the first retained action. Null for small samples or missing timing data."}
         }
       },
       "AdminLifecycleConversation": {
@@ -2170,7 +2824,9 @@
         "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "canWithdrawAccess", "access"],
         "additionalProperties": false,
         "properties": {
-          "participantId": {"type": "integer", "minimum": 1},
+          "participantId": {"type": "integer", "minimum": 1, "description": "Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account."},
+          "joinedOn": {"type": "string", "format": "date", "description": "Day the person joined in UTC, without a time of day. Withheld on access-code accounts."},
+          "roles": {"type": "array", "items": {"type": "string", "enum": ["moderator", "organizer"]}, "uniqueItems": true, "description": "Local roles if held. Always omitted for moderator-only viewers to protect pseudonyms."},
           "canWithdrawAccess": {"type": "boolean", "description": "Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch."},
           "username": {"type": ["string", "null"], "description": "The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only."},
           "pseudonym": {"type": "string"},
@@ -2252,7 +2908,7 @@
         "required": ["participantId", "banned", "changed", "changedAt", "summary", "links"],
         "additionalProperties": false,
         "properties": {
-          "participantId": {"type": "integer", "minimum": 1},
+          "participantId": {"type": "integer", "minimum": 1, "description": "Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account."},
           "banned": {"type": "boolean"},
           "changed": {"type": "boolean"},
           "changedAt": {"type": ["string", "null"], "format": "date-time"},
@@ -2383,6 +3039,138 @@
           "logout": {"type": "string"}
         }
       },
+      "ContributionCounts": {
+        "type": "object", "additionalProperties": false,
+        "required": ["reactions", "statements", "arguments"],
+        "properties": {
+          "reactions": {"type": ["integer", "null"], "minimum": 0, "description": "One deliberate response per statement per voting round, including passes. Null if any round is unavailable."},
+          "statements": {"type": "integer", "minimum": 0},
+          "arguments": {"type": "integer", "minimum": 0}
+        }
+      },
+      "RecognitionContent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "username",
+          "statement"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          }
+        }
+      },
+      "RecognitionItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "selectionId"
+        ],
+        "properties": {
+          "selectionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content": {
+            "$ref": "#/components/schemas/RecognitionContent"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "RecognitionChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "selectionId",
+              "preview",
+              "confirmDisclosure"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "selectionId": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "preview": {
+                "type": "string"
+              },
+              "confirmDisclosure": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "selectionId"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "revoke"
+                ]
+              },
+              "selectionId": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        ]
+      },
+      "OwnContributionsResponse": {
+        "type": "object", "additionalProperties": false, "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["consultations"],
+            "properties": {
+              "consultations": {"type": "array", "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["title", "href", "phases", "paused", "counts"],
+                "properties": {
+                  "title": {"type": "string"},
+                  "href": {"type": "string"},
+                  "phases": {"type": "array", "items": {"type": "string"}},
+                  "paused": {"type": "boolean"},
+                  "recognitionSlug": {"type": "string"},
+                  "statementFeatured": {"type": "boolean", "description": "Present only for a verified featured submission by the caller in the published report."},
+                  "counts": {"$ref": "#/components/schemas/ContributionCounts"}
+                }
+              }}
+            }
+          }
+        }
+      },
       "ConversationLaneResponse": {
         "type": "object",
         "required": ["data"],
@@ -2395,7 +3183,7 @@
         "type": "object",
         "required": ["space", "authenticated", "groups"],
         "additionalProperties": false,
-        "properties": {
+        "properties": {"ownRequest": {"anyOf": [{"$ref": "#/components/schemas/OrganizerRequestStatus"}, {"type": "null"}]},
           "space": {"type": "string", "enum": ["real", "demo"]},
           "authenticated": {"type": "boolean"},
           "groups": {"$ref": "#/components/schemas/ConversationGroups"}
@@ -2418,7 +3206,7 @@
         "type": "object",
         "required": ["slug", "title", "relationship", "participantState", "pseudonym", "status", "closedAt", "phases", "statementsRemaining", "scheduledTransition", "reveal", "outputs", "capabilities", "links"],
         "additionalProperties": false,
-        "properties": {
+        "properties": {"tasks": {"type": "object", "additionalProperties": false, "properties": {"explore": {"type": "integer", "minimum": 1}, "contribute": {"type": "integer", "minimum": 1}, "rate": {"type": "integer", "minimum": 1}, "informed": {"type": "integer", "minimum": 1}}},
           "slug": {"type": "string", "minLength": 1},
           "title": {"type": "string", "minLength": 1},
           "relationship": {"type": "string", "enum": ["joined", "available", "moderating"]},
@@ -2474,10 +3262,12 @@
         "additionalProperties": false,
         "properties": {
           "occurredAt": {"type": ["string", "null"], "format": "date-time"},
-          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected", "ReportRegenerated"]},
+          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected", "ReportRegenerated", "ArgumentHidden", "ArgumentRestored", "ArgumentDeleted"]},
           "pseudonym": {"type": ["string", "null"], "description": "Ban rows only. Statement rows never name a participant (#549 part a)."},
           "statementId": {"type": ["integer", "null"], "description": "A moderator's decision on one statement: its number."},
           "statementText": {"type": ["string", "null"], "description": "The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read."},
+          "argumentId": {"type": ["integer", "null"], "description": "Argument moderation and deletion only."},
+          "argumentText": {"type": ["string", "null"], "description": "Current visible argument of an approved featured statement, otherwise null."},
           "statementCount": {"type": ["integer", "null"], "minimum": 1, "description": "StatementsApprovedBySetting: how many waiting statements the setting change approved."},
           "scope": {"type": "string", "enum": ["conversation"]},
           "actor": {"type": ["string", "null"]},
@@ -2506,6 +3296,12 @@
         "required": ["key", "label", "phase", "status", "ready", "method", "pending"],
         "additionalProperties": false,
         "properties": {
+          "argumentReport": {"type": "string"},
+          "argumentMap": {"type": "array", "items": {"type": "object", "required": ["statement", "for", "against"], "additionalProperties": false, "properties": {
+            "statement": {"type": "string"},
+            "for": {"type": "array", "items": {"type": "string"}},
+            "against": {"type": "array", "items": {"type": "string"}}
+          }}},
           "key": {"type": "string", "enum": ["initial-clustering", "argument-map", "preliminary-results", "report", "dataset"]},
           "label": {"type": "string", "minLength": 1},
           "phase": {"type": "string", "minLength": 1},
@@ -2931,13 +3727,13 @@
         }
       },
       "StatementCheckRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0, "description": "For a rewording: the similar check compares it with the other rewordings of this statement (#561)."}}},
-      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion", "existing"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "existing": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}}], "description": "The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one."}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
+      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion", "existing"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "existing": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}}], "description": "The similar check only (#561). The closest of up to 2,000 recent approved or waiting statements, without saying which. Rejected statements are never returned."}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
       "ExploreState": {
         "type": "object",
         "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],
         "additionalProperties": false,
         "properties": {
-          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
+          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "framing", "contact", "topic", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "pseudonym": {"type": "string"},
@@ -2947,6 +3743,7 @@
               {"type": "null"}
             ]
           },
+          "answers": {"type": "array", "items": {"$ref": "#/components/schemas/ExploreAnswer"}},
           "progress": {"$ref": "#/components/schemas/ExploreProgress"},
           "newStatement": {"$ref": "#/components/schemas/NewStatementAvailability"},
           "capabilities": {"$ref": "#/components/schemas/ExploreCapabilities"},
@@ -2960,8 +3757,19 @@
         "properties": {
           "id": {"type": "integer", "minimum": 0},
           "text": {"type": "string", "minLength": 1},
+          "originalStatement": {"type": ["string", "null"], "description": "Only for a rewording in grouped order. Text of the original, or null if unavailable in the visible deck."},
           "isMeta": {"type": "boolean"},
           "isSeed": {"type": "boolean"}
+        }
+      },
+      "ExploreAnswer": {
+        "type": "object",
+        "required": ["statement", "voted", "choice"],
+        "additionalProperties": false,
+        "properties": {
+          "statement": {"$ref": "#/components/schemas/ExploreStatement"},
+          "voted": {"type": "boolean", "description": "False for a statement the participant authored but did not answer."},
+          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Null when there was no vote or it cannot be read."}
         }
       },
       "ExploreProgress": {
@@ -3030,6 +3838,29 @@
           "data": {"$ref": "#/components/schemas/ExploreVoteReceipt"}
         }
       },
+      "ExplorePack": {
+        "type": "object", "required": ["number", "size", "next", "reviewable"], "additionalProperties": false,
+        "properties": {
+          "number": {"type": "integer", "minimum": 1},
+          "size": {"type": "integer", "minimum": 1},
+          "next": {"type": "integer", "minimum": 0, "description": "Number in the next pack given the current deck. Zero at the end."},
+          "reviewable": {"type": "boolean", "description": "Whether this deployment supports private answer reads."}
+        }
+      },
+      "ExplorePackReview": {
+        "type": "object", "required": ["answers"], "additionalProperties": false,
+        "properties": {
+          "floor": {"type": "integer", "minimum": 1, "description": "Only present in comparisons."},
+          "answers": {"type": "array", "items": {
+            "type": "object", "required": ["text", "choice"], "additionalProperties": false,
+            "properties": {
+              "text": {"type": "string"},
+              "choice": {"type": "string", "enum": ["agree", "pass", "disagree"]},
+              "tally": {"$ref": "#/components/schemas/VoteTally", "description": "Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only."}
+            }
+          }}
+        }
+      },
       "ExploreVoteReceipt": {
         "type": "object",
         "required": ["statementId", "choice", "passReason", "links"],
@@ -3037,6 +3868,7 @@
         "properties": {
           "statementId": {"type": "integer", "minimum": 0},
           "choice": {"type": "string", "enum": ["agree", "pass", "disagree"]},
+          "pack": {"$ref": "#/components/schemas/ExplorePack"},
           "passReason": {
             "type": ["string", "null"],
             "enum": ["unsure", "confusing", null]
@@ -3176,7 +4008,7 @@
       },
       "IntermediateResults": {
         "type": "object",
-        "required": ["slug", "title", "state", "participantCount", "smallSample", "consensus", "groups", "links"],
+        "required": ["slug", "title", "state", "participantCount", "smallSample", "consensus", "groups", "breakingPoints", "links"],
         "additionalProperties": false,
         "properties": {
           "slug": {"type": "string"},
@@ -3184,8 +4016,23 @@
           "state": {"type": "string", "enum": ["ready", "pending"], "description": "Pending when there are no intermediate results available to show."},
           "participantCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "smallSample": {"type": "boolean"},
+          "packs": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the caller's completed Explore packs, when review is available."},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
+          "breakingPoints": {
+            "type": "array",
+            "description": "Examples of opposite representative answers to the same statement in the published positions. Group numbers start at one and refer to this response only.",
+            "items": {
+              "type": "object",
+              "required": ["statement", "agreeGroup", "disagreeGroup"],
+              "additionalProperties": false,
+              "properties": {
+                "statement": {"type": "string"},
+                "agreeGroup": {"type": "integer", "minimum": 1},
+                "disagreeGroup": {"type": "integer", "minimum": 1}
+              }
+            }
+          },
           "links": {"$ref": "#/components/schemas/IntermediateResultsLinks"}
         }
       },
@@ -3235,8 +4082,9 @@
           "frozen": {"type": "boolean", "description": "Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews."},
           "organizes": {"type": "boolean", "const": true, "description": "Only on a published report still computed live (frozen false, #759), and only when the reader is an organizer of the consultation or a site admin: the page then says the report still changes. Absent everywhere else."},
           "regeneratedAt": {"type": "string", "format": "date-time", "description": "Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated."},
-          "earlierVersions": {"type": "array", "description": "Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else.", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
+          "earlierVersions": {"type": "array", "description": "On the current stored report, every reader gets the earlier versions in reverse publication order (#766).", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
           "version": {"type": "object", "description": "Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one.", "required": ["builtAt", "current"], "additionalProperties": false, "properties": {"builtAt": {"type": "string", "format": "date-time"}, "current": {"type": "boolean"}}},
+          "participantVisibility": {"type": "string", "enum": ["visible", "after_informed", "skipped", "publication"], "description": "Only in a site administrator's participant preview. Indicates when participants can see the version."},
           "notPublished": {"type": "boolean", "const": true, "description": "Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else."},
           "resultsAvailable": {"type": "boolean"},
           "openedAt": {"type": "string", "format": "date-time"},
@@ -3285,7 +4133,7 @@
             "additionalProperties": false,
             "properties": {
               "excludedStatements": {"type": ["integer", "null"], "minimum": 0},
-              "excludedParticipants": {"type": ["integer", "null"], "minimum": 0}
+              "excludedParticipants": {"type": ["integer", "null"], "minimum": 0, "description": "Participants removed from the results. Public in the final report, including zero. Bans retain votes."}
             }
           },
           "statements": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsStatement"}},
@@ -3388,6 +4236,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "number": {"type": "integer", "minimum": 0, "description": "The Explore statement number."},
+                      "viewerSubmitted": {"type": "boolean", "description": "Only present for the reader's own wording in a private final report."},
                       "statement": {"type": "string", "description": "The latest wording: a statement the organizers corrected (#600) shows its correction."},
                       "originalStatement": {"type": ["string", "null"], "description": "A corrected statement's round-1 wording (#600); null when not corrected."},
                       "depth": {"type": "integer", "minimum": 0, "description": "0 for the original, 1 for an edit of it, and so on."},
@@ -3422,6 +4271,7 @@
         "required": ["statement", "tally"],
         "additionalProperties": false,
         "properties": {
+          "originalStatement": {"type": "string", "description": "Original wording, only on corrected meta statements."},
           "statement": {"type": "string"},
           "tally": {"$ref": "#/components/schemas/VoteTally"}
         }
@@ -3507,6 +4357,15 @@
           "agreementShift": {"type": ["integer", "null"], "description": "The change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once. Null unless at least 10 people responded in both rounds and a paired test (agree against not agree, McNemar exact, Holm-corrected over the statements tested, 5%) finds the change significant; always null before the final report (preliminary results and a preview)."},
           "clearMajority": {"oneOf": [{"$ref": "#/components/schemas/ClearMajority"}, {"type": "null"}], "description": "The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test."},
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
+          "viewerSubmitted": {"type": "boolean", "description": "Only present for the reader's own statement in a private final report."},
+          "viewerArguments": {
+            "type": "object", "additionalProperties": false,
+            "description": "Zero-based positions of the reader's own arguments within the published lists. Private final report only. Omitted for uncertain matches.",
+            "properties": {
+              "for": {"type": "integer", "minimum": 0},
+              "against": {"type": "integer", "minimum": 0}
+            }
+          },
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
           "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
           "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise."},
@@ -3649,6 +4508,7 @@
           "conversation": {"type": "string"},
           "about": {"type": "string"},
           "identityReveal": {"type": "string"},
+          "pdf": {"type": "string", "description": "Stored public PDF of the displayed version, only if available (#766)."},
           "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."}
         }
       },

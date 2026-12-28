@@ -326,3 +326,51 @@ def test_two_open_action_phases_are_caught_up_only_when_both_are_done(
         _argument(featured, 'pro', f'Synthetic reason {n}', pseudonym=f'writer-{n}')
     with _answered({11}):
         assert _state(auth_client) == 'needsAttention'  # informed done, prioritising open
+
+
+def test_hidden_featured_card_needs_no_argument_or_vote_for_caught_up(
+    app, auth_client, joined_conversation, participant,
+):
+    app.config['PARTICIAPI_SUB_SECRET'] = 'lane-subject-secret'
+    joined_conversation.phase_argument_mapping = True
+    _informed(joined_conversation)
+    visible = _featured(joined_conversation, 1, phase6_tid=11)
+    _featured(joined_conversation, 2, phase6_tid=12)
+    for side in ('pro', 'con'):
+        _skip(participant, visible, side)
+    with _answered({11}), patch('app.PolisServerClient.get_hidden_statement_ids') as hidden:
+        hidden.return_value = {joined_conversation.polis_id: {2}}
+        assert _state(auth_client) == 'caughtUp'
+        hidden.assert_called_once_with([joined_conversation.polis_id])
+        hidden.return_value = {}
+        assert _state(auth_client) == 'needsAttention'
+
+
+def test_task_counts_reuse_known_progress_and_never_tell_a_blocked_person_to_vote(
+    app, auth_client, joined_conversation, participant,
+):
+    from db import ConversationBan
+
+    app.config['PARTICIAPI_SUB_SECRET'] = 'lane-subject-secret'
+    joined_conversation.phase_submission = joined_conversation.phase_argument_mapping = True
+    _informed(joined_conversation)
+    _featured(joined_conversation, 1, phase6_tid=11)
+    second = _featured(joined_conversation, 2, phase6_tid=12)
+    for side in ('pro', 'con'):
+        _skip(participant, second, side)
+        for i in range(3):
+            _argument(second, side, f'Point {i}', pseudonym=f'{side}-{i}')
+    with patch('app.PolisServerClient.get_statements_remaining_bulk',
+               return_value={joined_conversation.polis_id: 7}), _answered({11}):
+        row = _entry(_lanes(auth_client), 'needsAttention', joined_conversation.slug)
+        assert row['tasks'] == {'explore': 7, 'rate': 1, 'contribute': 1, 'informed': 1}
+        db.session.add(ConversationBan(conversation_id=joined_conversation.id,
+                                      participant_id=participant.id))
+        db.session.commit()
+        assert _entry(_lanes(auth_client), 'needsAttention', joined_conversation.slug)['tasks'] == {}
+
+
+def test_unknown_progress_does_not_invent_task_counts(auth_client, joined_conversation):
+    _informed(joined_conversation)
+    with patch('app.PolisServerClient.get_voted_statements_for_participants', return_value=None):
+        assert _entry(_lanes(auth_client), 'needsAttention', joined_conversation.slug)['tasks'] == {}

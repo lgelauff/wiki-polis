@@ -39,6 +39,12 @@
 - `is_demo` marks synthetic, session-scoped participants auto-created for `demo`
   access-policy conversations (see `ACCESS_POLICIES`) — no real Wikimedia account behind them.
 
+### `feature_preferences` — optional interface features (#677)
+`participant_id` FK→participants (CASCADE) · `feature` str(64) · `enabled` bool.
+The primary key is (`participant_id`, `feature`). Only explicit choices have a row.
+`services/feature_preferences.py` defines the supported features and their defaults.
+No participation, pseudonym, opinion or draft is recorded here.
+
 ### `conversations`
 `id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `language`
 str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; rendered and cleaned when read, #631) ·
@@ -87,12 +93,29 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
   `reminder_talk_names_consultation` bool=F (a talk-page note is public, so it names the
   consultation only when this is on).
 
+### `published_reports` and `published_report_pdfs` (#759, #766)
+
+Each publication or regeneration inserts a version keyed by `id`, linked to
+`conversation_id`. The most recent ID is current. The two JSON documents
+`full_payload` and `public_payload` hold the organizers' and public snapshots.
+Reader-specific answers and names are added per request. `built_at` dates each
+version and `regenerated_at` is set only for a regenerated report.
+
+Migration `b84afc5812ad` adds one optional PDF per version. The sole key,
+`published_report_pdfs.report_id`, references the version and cascades on deletion.
+`content` holds the immutable public file (MEDIUMBLOB on MariaDB). A missing row
+means no file is available. Migration `dfc92a465b81` adds the nullable
+`published_reports.pdf_last_attempt_at` to rotate failed worker batches.
+See [PDF operations](docs/guide_pdf-preflight.md).
+
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
 bool=F (deprecated) · `notify_talk_page` bool=F (deprecated) · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
-JSON nullable · `consent_at` nullable · `consent_version` str(80) nullable.
+JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
+`eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
+(deprecated) · `consent_at` nullable · `consent_version` str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -103,9 +126,11 @@ JSON nullable · `consent_at` nullable · `consent_version` str(80) nullable.
 - `phase6_card_order` = list of `FeaturedStatement` IDs in the order shown to this
   participant in the informed-voting tab; set once on first visit and stable across
   reloads (same pattern as `ArgumentSideState.argument_order`).
-- Wiki-based eligibility is stored per account and policy in `eligibility_verdicts`.
-  Migration `ab406e3c991d` retires the obsolete join-time copy (#406).
-  Follow the [deployment preflight](guide_deployment.md#eligibility-preflight-for-406) first.
+- `eligibility_status`, `eligibility_checked_at`, `eligibility_detail` are **deprecated**
+  (#406): the old join-time eligibility copy (#146). The application no longer reads or
+  writes them; new rows leave them NULL, older rows keep their values. The verdict lives
+  in `eligibility_verdicts`. A later migration drops them once that table is proven in
+  production.
 - `consent_at` / `consent_version` record when the participant ticked the join page's
   consent box (which grants the CC0 licence) and to which wording:
   `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
@@ -211,12 +236,94 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 enum(`moderator`, `organizer`) · `granted_at` · `granted_by` FK→participants (**SET NULL**). Unique
 `(participant_id, conversation_id, role)`.
 
+### `consultation_labels` and `conversation_labels` (#499)
+
+Site admins maintain the label library. A name of up to 50 characters has one
+Unicode casefolded key across both kinds. The library stores the original spelling,
+a palette key, an optional description, creation time and creator. Removing the
+creator sets that reference to NULL. Removing a consultation or label removes its
+links. Changes to the library and assignments are audited by id without label text.
+
+The site dashboard sees both kinds. Admin home and consultation headers use the
+same projection restricted to authorized consultations. Only site admins can see
+`site_admin` labels. Shared labels and automatic labels also reach organizers and
+moderators of that consultation. No participant screens or exports receive either.
+
+### `consultation_counts` — dashboard size labels (#500)
+
+One row per consultation records the latest attempt time (UTC), a generation
+number and three totals. A worker locks the consultation briefly to claim a
+refresh and clear old totals. It commits before contacting Polis. Overlapping
+scheduler runs recheck the timestamp under the lock. Only the current generation
+may write results, so an older request cannot undo a phase change.
+
+Manual phase changes request a refresh after commit. Scheduled changes clear the
+timestamp and totals so the job can finish all due transitions before contacting
+Polis for counts. With a statistics database configured, each scheduler tick
+tries up to 50 missing or due snapshots, oldest attempt first. It stops starting
+requests after 20 seconds or two consecutive failures. Attempts, including
+failures, are due again after 15 minutes. A phase change can bring this forward.
+The dashboard marks counts unavailable while a refresh is pending, after a failed
+lookup, when the database is unconfigured or after 20 minutes without a refresh
+(one scheduler tick past due). Phase labels always use the current phase flags.
+
+- **Responses** count each participant once per round and statement. Explore and
+  informed voting are separate rounds. Agree, disagree and pass all qualify.
+  Changing a vote adds nothing. The Arguments round counts a proposal, approval or
+  ranking, once even across several arguments or both sides of the same statement.
+  A skipped side alone adds nothing. Hiding a statement leaves other people's
+  responses intact. The submitting author's automatic vote counts only while their
+  statement is active and has not been rejected. The Polis system account never counts.
+- **Participants** count each person with any such response once across the three
+  rounds. Polis uses the same user within the two voting rounds. A consultation-scoped
+  subject joins this to local argument contributors in memory. If the populations
+  cannot be matched reliably, sizes are unavailable. No individual identifiers,
+  text or vote values are stored in the snapshot.
+- **Statements** count active, approved statements in Explore, including seeds.
+  Copies made for the informed vote do not increase this count.
+
+Dashboard, Admin home and the console header all display the highest threshold
+reached in each group. A size filter includes larger consultations. Below ten the
+group has no chip. A missing snapshot is distinct from a successful zero count.
+
+### `dashboard_preferences` and dashboard activity (#664)
+
+A site admin with a local account can follow or hide a consultation on their own
+dashboard. Following sorts it first within its group. Hiding moves it to the
+collapsible “Hidden by me” group. Restoring the default deletes the preference.
+A choice has no effect on access, notifications or another admin's view. The
+composite key references the account and consultation with cascading deletion.
+
+Joined is the live count of participations. Respondents and responses use the
+same snapshot as the automatic labels. Last action is the UTC calendar day of the
+latest recorded join, participant engagement or successful consultation audit
+event. Engagement updates are throttled, so this date can lag a recent action.
+The API returns only the date. It omits the time of day and the actor's identity.
+Organizers are listed separately by assignment.
+
+The access code summary distinguishes lifetime issued and ever-redeemed codes
+(including later withdrawals) from entry counters, which start at zero on deployment.
+`conversations.code_entries_accepted` increments for successful code sign-ins,
+including repeat sign-ins. `code_entries_invalid` increments for the generic invalid
+answer, including revoked, expired-unused or unavailable codes. Empty and too-short
+inputs, switch confirmations, expired resume links and requests blocked by the rate
+limiter do not count as invalid entries. A successful retry counts once. The service
+stores only aggregate totals, without codes, people, addresses or attempt histories.
+Counter write failures are logged and never block sign-in.
+
+### `statement_revisions` — spelling and grammar (#600, #757)
+One row per correction, ordered by `id`. Each records the consultation, Explore
+statement id, old and new wording, organizer and time. The first old wording and
+latest new wording supply the report diff. The same history helps find an earlier
+informed seed after a corrected statement is removed and selected again. No votes
+or voting-service texts are rewritten.
+
 ### `featured_statements`
 `id` PK · `conversation_id` FK (CASCADE) · `polis_statement_id` int (Phase 2 tid in the
 main Polis conversation) · `phase6_polis_statement_id` int nullable (Phase 6 tid in the
 dedicated informed-voting Polis conversation; set by `admin_phase6_init`/`_sync_phase6_featured`
 and cleared to NULL when the statement is hidden in Phase 6) · `statement_text`
-(nullable; cached from Particiapi) · `suggested_by_system` bool=F · `confirmed_by_admin`
+(nullable, follows the latest correction when present) · `suggested_by_system` bool=F · `confirmed_by_admin`
 bool=F · `created_at`. Unique `(conversation_id, polis_statement_id)`.
 
 **Phase 6 two-conversation architecture.** Each `Conversation` holds two separate Polis
@@ -260,7 +367,7 @@ the ToolsDB side:
 | `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. | #359 |
 | `participations.new_stmt_ids` | Polis statement ids this participant authored; joins to public statement text. | — |
 | `participants.xid` | Stored here **and** in Polis `xids.xid`, and used as a cross-database join key (`polis_admin.py`). So `PARTICIAPI_SUB_SECRET` is not a necessary third factor. `xid_key_version = 1` rows are plain `sha256(mw_user_id)` over a sequential public id space. | #96 |
-| server-side `sessions` | Stored in ToolsDB (`SESSION_TYPE = 'sqlalchemy'`), holding `_p6_pa` — a live Particiapi credential for that participant's bound Polis identity, for up to 30 days. | — |
+| server-side `sessions` | ToolsDB sessions can hold account identity together with Particiapi credentials for both Explore and Informed opinion. The 30-day login lifetime and upstream credential expiry are independent. | [Risk assessment and proposed isolation](docs/prop_session-isolation.md) (#360) |
 
 So the rule to apply when adding a column is **directional**: do not add opinion content to
 ToolsDB, and do not widen the existing exceptions. Adding one means widening the surface
@@ -387,6 +494,8 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+  An in-flight claim or an unknown outcome still counts toward both daily limits,
+  even on a closed consultation. A run can unlink it from the next UTC day onwards.
 - `unanswered` reminders (#602): a row exists only for a person who had more statements
   left to answer than the site-wide number when the reminder was recorded. How many they
   had left is never stored, here or anywhere. These rows are unlinked from the person
@@ -449,6 +558,7 @@ a new type needs no migration). Unique `(participation_id, channel, reminder_typ
 - `admin_roles.granted_by`, `audit_events.actor_participant_id`,
   `audit_events.conversation_id` → **SET NULL** (the audit trail must outlive a deleted
   participant or conversation).
+- `consultation_labels.created_by` → **SET NULL** (labels outlive the account).
 - `reminders.created_by_id` → **SET NULL** (a reminder outlives the account that made it).
 - `reminder_deliveries.participation_id` → **SET NULL** (the row keeps counting in the totals).
 - `reminder_mail_states.participant_id` → **CASCADE** (the row is about the person only).

@@ -1,14 +1,46 @@
 """Privacy-safe statement administration projections and moderation commands."""
 
 import html
+import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from db import AuditEvent, db
 from services.text_rules import clean_text, fits
+from statement_advisor import advise
 
 
 _MOD_BY_STATUS = {'hidden': -1, 'pending': 0, 'approved': 1}
+
+
+def _waiting_since(conversation_id, pending):
+    """The most recent return to waiting, or the statement's arrival.
+
+    Only pending rows carry a time, rounded to the minute. Never use Polis
+    modified, which does not reliably track moderation decisions.
+    """
+    if not pending:
+        return {}
+    returns = dict(db.session.query(AuditEvent.target_id, db.func.max(AuditEvent.ts))
+                   .filter(AuditEvent.conversation_id == conversation_id,
+                           AuditEvent.operation == 'statement.moderate',
+                           AuditEvent.outcome == 'ok',
+                           AuditEvent.detail['decision'].as_integer() == 0,
+                           AuditEvent.target_id.in_([str(row['tid']) for row in pending]))
+                   .group_by(AuditEvent.target_id).all())
+    times = {}
+    for row in pending:
+        tid = int(row['tid'])
+        start = returns.get(str(tid))
+        if start is None:
+            try:
+                start = datetime.fromtimestamp(row['created'] / 1000, tz=timezone.utc)
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                continue
+        times[tid] = start.strftime('%Y-%m-%dT%H:%M:00Z')
+    return times
 
 
 def build_statement_workspace(
@@ -16,15 +48,18 @@ def build_statement_workspace(
     provenance_by_tid: dict, moderation_policy: str | None,
     statements_available: bool, seed_lock_reason: str | None,
     max_import_rows: int, max_statement_characters: int,
-    self_link: str, lifecycle_link: str,
+    self_link: str, lifecycle_link: str, corrected: dict, can_correct: bool,
 ) -> dict:
+    waiting = _waiting_since(conversation.id, buckets['pending'])
+
     def project(row: dict, status: str) -> dict:
         tid = int(row['tid'])
         provenance = provenance_by_tid.get(tid)
         return {
             'id': tid,
-            'text': str(row.get('txt') or ''),
+            'text': corrected[tid].latest if tid in corrected else str(row.get('txt') or ''),
             'moderation': status,
+            **({'waitingSince': waiting[tid]} if status == 'pending' and tid in waiting else {}),
             'seed': bool(row.get('is_seed')),
             'meta': bool(row.get('is_meta')),
             # Someone other than its author has responded: a meta change then warns first.
@@ -74,6 +109,7 @@ def build_statement_workspace(
         },
         'capabilities': {
             'moderate': statements_available,
+            'correctText': can_correct,
             'seed': seed_lock_reason is None,
         },
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
@@ -229,6 +265,29 @@ def set_statement_moderation_policy(
 
 
 @dataclass(frozen=True)
+class SeedAdvice:
+    """No write yet. The page can submit the same text without another review."""
+    findings: list[dict]
+
+
+def _seed_advice(language: str, rows: list[tuple[int, str]]) -> SeedAdvice | None:
+    """Only rule names and submitted row numbers leave the local advisor."""
+    if (language or '').lower().replace('_', '-').split('-')[0] != 'en':
+        return None
+    findings = []
+    for row, text in rows:
+        try:
+            checks = [flag.check.value for flag in advise(text).warnings]
+        except Exception as exc:
+            # Advice must not prevent a write or put draft text in a log.
+            logging.getLogger(__name__).warning('Seed advisor unavailable: %s', type(exc).__name__)
+            continue
+        if checks:
+            findings.append({'row': row, 'checks': checks})
+    return SeedAdvice(findings) if findings else None
+
+
+@dataclass(frozen=True)
 class SeedImportResult:
     imported: int
     skipped_existing: int
@@ -250,13 +309,15 @@ def add_seed_statement(
     statement_text_map, add_seed,
     record_provenance, audit, audit_approval, max_characters: int,
     upstream_errors: tuple[type[Exception], ...],
-    is_meta: bool = False, set_meta=None, audit_meta=None,
-) -> SeedStatementResult:
+    is_meta: bool = False, set_meta=None, audit_meta=None, review: bool = False,
+) -> SeedStatementResult | SeedAdvice:
     # Stored and sent to Polis as typed, not HTML-escaped, and counted the way the counter
     # beside the box counts it: characters as displayed (#558, #616).
     clean = clean_text(text)
     if not fits(clean, max_characters):
         raise SeedStatementValidationFailed()
+    if review and (advice := _seed_advice(conversation.language, [(1, clean)])):
+        return advice
 
     text_by_id: dict = {}
     try:
@@ -319,11 +380,11 @@ def add_seed_statement(
 
 
 def import_seed_statements(
-    *, conversation, candidates: list[str], existing_buckets,
+    *, conversation, candidates: list[str], existing_buckets, corrected: dict,
     strip_formula_prefixes, bulk_add_seeds,
     max_rows: int, max_characters: int,
-    upstream_errors: tuple[type[Exception], ...], audit,
-) -> SeedImportResult:
+    upstream_errors: tuple[type[Exception], ...], audit, review: bool = False,
+) -> SeedImportResult | SeedAdvice:
     if not candidates:
         raise SeedImportValidationFailed('Provide at least one statement.')
     if len(candidates) > max_rows:
@@ -358,7 +419,7 @@ def import_seed_statements(
             skipped_duplicate_input += 1
             continue
         seen_input.add(key)
-        normalized.append(clean)
+        normalized.append((index, clean))
     if not normalized:
         raise SeedImportValidationFailed('Provide at least one non-empty statement.')
 
@@ -367,10 +428,18 @@ def import_seed_statements(
     existing = set()
     for bucket in existing_buckets:
         for row in bucket:
+            # Test both the original held by the voting service and the wording
+            # shown on the organizer’s Statements page.
+            revision = corrected.get(row.get('tid'))
+            if revision:
+                existing.add(revision.latest.strip().casefold())
             text = str(row.get('txt') or '')
             existing.add(text.strip().casefold())
             existing.add(clean_text(html.unescape(text)).casefold())
-    pending = [text for text in normalized if text.casefold() not in existing]
+    rows = [(index, text) for index, text in normalized if text.casefold() not in existing]
+    if review and (advice := _seed_advice(conversation.language, rows)):
+        return advice
+    pending = [text for _, text in rows]
     skipped_existing = len(normalized) - len(pending)
     imported = failed = failed_approval = 0
     if pending:
@@ -412,7 +481,7 @@ def moderate_statement(
     is_featured: bool, featured_count: int, moderate_upstream,
     audit, upstream_errors: tuple[type[Exception], ...],
 ) -> ModerationResult:
-    if (status in {'hidden', 'pending'} and is_featured
+    if (status == 'pending' and is_featured
             and conversation.phase_argument_mapping and featured_count <= 1):
         raise LastFeaturedStatementProtected()
     try:

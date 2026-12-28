@@ -28,10 +28,10 @@ def _server(*, counts, hidden=(), approved=(), participants=30):
     """A Polis stats client: Explore counts per tid, and the approved and hidden Explore
     statements."""
     server = MagicMock()
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: counts[tid] for tid in tids if tid in counts}
     )
-    server.get_phase6_participant_count.return_value = participants
+    server.get_round_participant_count.return_value = participants
     server.get_polis_stats.return_value = None
     server.get_valid_vote_count.return_value = 120
     server.get_statements.return_value = (
@@ -162,7 +162,7 @@ def test_preview_while_explore_is_open_shows_no_results(admin_client, conversati
 
     assert data['resultsAvailable'] is False
     assert data['statements'] == []
-    server.get_phase6_vote_counts.assert_not_called()
+    server.get_round_vote_counts.assert_not_called()
 
 
 def test_preview_while_arguments_are_open_leaves_them_out(admin_client, conversation):
@@ -195,8 +195,8 @@ def test_explore_results_degrade_without_the_results_database(admin_client, conv
     _after_arguments(conversation)
     _featured(conversation)
     server = _server(counts={})
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     server.get_statements.return_value = None
 
     with patch('app._polis_server_client', return_value=server):
@@ -290,8 +290,8 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     # publication) and the timeline's statement counts (#728).
     assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 3
     # The results read, then the timeline's responses over the published statements (#728).
-    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
-    assert server.get_phase6_vote_counts.call_count == 2
+    assert server.get_round_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
+    assert server.get_round_vote_counts.call_count == 2
     db.session.refresh(conversation)
     assert conversation.report_filter_snapshot == snapshot
 
@@ -425,7 +425,7 @@ def test_a_report_without_an_informed_vote_lists_every_approved_statement(admin_
     ]
     assert data['statements'][2]['originalStatement'] == 'Statement 5'
     assert data['statements'][0]['initial']['counts']['voters'] == 20
-    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1, 2, 5], [])
+    assert server.get_round_vote_counts.call_args_list[0] == call(conversation.polis_id, [1, 2, 5], [])
 
 
 def test_the_published_list_leaves_out_meta_and_unapproved_statements(admin_client, conversation):
@@ -474,7 +474,7 @@ def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(
 
     assert data['resultsAvailable'] is False
     assert data['statements'] == []
-    server.get_phase6_vote_counts.assert_not_called()
+    server.get_round_vote_counts.assert_not_called()
 
 
 _PUBLICATION_CHECKS = {
@@ -620,7 +620,7 @@ def test_full_report_carries_every_visible_argument_most_supported_first(admin_c
     assert 'arguments' not in results['statements'][0]
 
 
-def test_public_report_filter_is_still_the_informed_round_alone(app, conversation):
+def test_no_moderation_read_when_informed_round_is_absent(app, conversation):
     server = _server(counts={}, hidden={5})
     with patch('app._polis_server_client', return_value=server):
         assert _current_phase6_results_filter(conversation).excluded_tids == frozenset()
@@ -731,20 +731,139 @@ def test_preview_groups_leave_out_statements_the_live_filter_excludes(admin_clie
     assert 'Excluded statement' not in json.dumps(data)
 
 
-def test_preview_withholds_groups_while_participants_are_excluded(admin_client, conversation):
-    """pr-check Batch 2 must-fix 5: as in the published report, excluded participants
-    withhold the informed round's groups. The preview carries no flag or line about it
-    (owner S13, Q125)."""
+def test_preview_refuses_a_partial_cohort_before_building_any_totals(admin_client, conversation):
     from app import Phase6ResultsFilter
 
     _after_informed_round(conversation)
-    live = Phase6ResultsFilter(excluded_tids=frozenset(), excluded_pids=frozenset({3}))
     with (
         patch('app._polis_server_client', return_value=_group_server()),
-        patch('app._build_phase6_results', return_value=_results()),
-        patch('app._current_phase6_results_filter', return_value=live),
+        patch('app._build_phase6_results') as build,
+        patch('app._current_phase6_results_filter', side_effect=lambda *_: Phase6ResultsFilter(
+            excluded_tids=frozenset(), excluded_pids=frozenset({3}),
+        )),
     ):
-        data = admin_client.get(_url(conversation)).get_json()['data']
+        response = admin_client.get(_url(conversation))
 
-    assert data['opinionGroups'] == []
-    assert 'opinionGroupsWithheld' not in data['dataAvailability']
+    assert response.status_code == 503
+    assert 'data' not in response.get_json()
+    build.assert_not_called()
+
+
+def _two_rounds(conversation, hidden):
+    """Explore and informed voting have different ids. Only Explore is moderated."""
+    _after_informed_round(conversation)
+    for tid, informed_tid in ((1, 7), (2, 8)):
+        featured = FeaturedStatement(
+            conversation_id=conversation.id, polis_statement_id=tid,
+            phase6_polis_statement_id=informed_tid, statement_text=f'Featured {tid}',
+            confirmed_by_admin=True,
+        )
+        db.session.add(featured)
+        db.session.flush()
+        db.session.add(Argument(featured_statement_id=featured.id, side='pro',
+                                body=f'Argument on {tid}'))
+    db.session.commit()
+    server = _server(counts={tid: _counts(12, 3, 0) for tid in (1, 2, 3, 7, 8)})
+
+    def statements(zinvite):
+        if zinvite == conversation.polis_id:
+            rows = [{'tid': tid, 'txt': f'Explore {tid}'} for tid in (1, 2, 3)]
+            return ([], [r for r in rows if r['tid'] not in hidden],
+                    [r for r in rows if r['tid'] in hidden])
+        return ([], [{'tid': 7, 'txt': 'Featured 1'}, {'tid': 8, 'txt': 'Featured 2'}], [])
+
+    server.get_statements.side_effect = statements
+    server.get_round_opinion_math.side_effect = (
+        lambda zinvite: None if zinvite == conversation.polis_id else _group_math())
+    server.get_matched_round_participant_count.return_value = 30
+    server.get_answer_change_counts.return_value = None
+    server.get_answer_pair_counts.return_value = None
+    return server
+
+
+def test_hidden_explore_selection_is_excluded_across_reports_and_restored_on_regeneration(
+    admin_client, conversation,
+):
+    hidden = {1}
+    server = _two_rounds(conversation, hidden)
+    publication = f'/api/v1/admin/conversations/{conversation.id}/publication'
+    results = '/api/v1/conversations/test-conv/results'
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient.get_results', return_value=None),
+    ):
+        for suffix in ('', '?mode=final'):
+            preview = admin_client.get(_url(conversation) + suffix).get_json()['data']
+            assert [row['statementId'] for row in preview['statements']] == [2]
+            assert 'Argument on 1' not in json.dumps(preview)
+            assert 'Featured 1' not in json.dumps(preview)
+            assert preview['opinionGroups'][0]['positions'][0]['statement'] == 'Featured 2'
+        hidden.clear()
+        preview = admin_client.get(_url(conversation)).get_json()['data']
+        assert 'Argument on 1' in json.dumps(preview)
+        hidden.add(1)
+        assert admin_client.post(publication, json=_PUBLICATION_CHECKS).status_code == 201
+        hidden.clear()
+        frozen = admin_client.get(results).get_json()['data']
+        assert frozen['frozen']
+        assert 'Featured 1' not in json.dumps(frozen)
+        assert 'Argument on 1' not in json.dumps(frozen)
+        assert frozen['contributions']['arguments'] == 1
+        assert frozen['contributions']['responses']['informed'] == 15
+        restored = admin_client.post(results + '/regeneration').get_json()['data']
+        assert {row['statementId'] for row in restored['statements']} == {1, 2}
+        assert 'Argument on 1' in json.dumps(restored)
+
+
+def test_preliminary_results_filter_uses_the_mapped_informed_ids(
+    auth_client, participant, conversation,
+):
+    server = _two_rounds(conversation, {1, 8})  # Explore 8 and informed 8 are unrelated.
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    db.session.commit()
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient.get_results', return_value=None),
+    ):
+        assert _current_phase6_results_filter(conversation).excluded_tids == {7}
+        data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+        assert [row['statementId'] for row in data['statements']] == [2]
+        assert 'Featured 1' not in json.dumps(data)
+
+
+@pytest.mark.parametrize('failed_round', ['submission', 'informed_voting'])
+def test_publication_requires_moderation_from_both_rounds(admin_client, conversation, failed_round):
+    server = _two_rounds(conversation, {1})
+    statements = server.get_statements.side_effect
+    failed = (conversation.polis_id if failed_round == 'submission'
+              else conversation.phase6_polis_conversation_id)
+    server.get_statements.side_effect = lambda z: None if z == failed else statements(z)
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication', json=_PUBLICATION_CHECKS)
+        assert response.status_code == 503
+        assert 'moderation' in response.get_json()['error']['message'].lower()
+        assert conversation.closed_at is None and conversation.report_filter_snapshot is None
+
+
+def test_all_selections_hidden_publishes_only_remaining_explore_statements(
+    admin_client, conversation,
+):
+    server = _two_rounds(conversation, {1, 2})
+    with patch('app._polis_server_client', return_value=server):
+        preview = admin_client.get(_url(conversation)).get_json()['data']
+        assert preview['context']['sources'] == ['submission']
+        final = admin_client.get(_url(conversation) + '?mode=final').get_json()['data']
+        response = admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication', json=_PUBLICATION_CHECKS)
+        assert response.status_code == 201
+        published = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+        for view in (final, published):
+            assert [row['statementId'] for row in view['statements']] == [3]
+            assert 'arguments' not in view['statements'][0]
+            assert not view['opinionGroups']
+            assert view['dataAvailability']['informedRound'] == 'skipped'
+            assert view['contributions']['responses']['informed'] is None
+            assert not {'argument_mapping', 'informed_voting'} & {p['key'] for p in view['phases']}
+        assert conversation.phase_route == 'default_7'

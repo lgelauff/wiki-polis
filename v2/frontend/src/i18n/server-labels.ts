@@ -19,6 +19,13 @@ import type {Message} from './messages';
  *  keeps matching. Without that scan these keys would rot exactly as the previous
  *  generation did when the templates using them were deleted. */
 
+/** Button labels: the same present-tense messages as the Explore tab's buttons. */
+export function choiceLabel(msg: Message, choice: components['schemas']['ExploreVoteRequest']['choice']): string {
+  return choice === 'agree' ? msg('conv-vote-agree')
+    : choice === 'disagree' ? msg('conv-vote-disagree')
+      : msg('conv-vote-pass');
+}
+
 /** Phase identifiers as they appear in `scheduled_transition.target` and the phase DTOs. */
 const PHASE_MESSAGES: Record<string, string> = {
   preparation: 'phase-label-preparation',
@@ -161,6 +168,9 @@ const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']
   StatementsApprovedBySetting: 'modlog-action-setting-approved',
   StatementCorrected: 'modlog-action-statement-corrected',
   ReportRegenerated: 'modlog-action-report-regenerated',
+  ArgumentHidden: 'modlog-action-argument-hidden',
+  ArgumentRestored: 'modlog-action-argument-restored',
+  ArgumentDeleted: 'modlog-action-argument-deleted',
   other: 'modlog-action-other',
 };
 
@@ -214,6 +224,8 @@ export const accessKindLabel = (msg: Message, accessPolicy: string | null | unde
  *  two ends keep disagreeing on purpose and the mapping lives here. */
 const ROLE_MESSAGES: Record<string, string> = {
   'Global admin': 'admin-shell-role-site-admin',
+  organizer: 'admin-shell-role-organizer',
+  moderator: 'admin-shell-role-moderator',
   Organizer: 'admin-shell-role-organizer',
   Moderator: 'admin-shell-role-moderator',
 };
@@ -221,21 +233,58 @@ const ROLE_MESSAGES: Record<string, string> = {
 export const roleLabel = (msg: Message, id: string | null | undefined) =>
   resolve(ROLE_MESSAGES, msg, id, id);
 
-/** The points of the Publish final report checklist, by the id the lifecycle read sends in
- *  `publicationReadiness.preconditions` (`app._PUBLICATION_READINESS`, plus
- *  `phase6_initialized`, and `all_featured` when publishing early from Featured selection). The server still sends an English label beside each id; it is
- *  only the fallback for an id this table does not know. */
-const PUBLICATION_READINESS_MESSAGES: Record<string, string> = {
+/** The same phase effect describes the current phase and what a move opens or closes.
+ *  app.PHASE_SEQUENCE also supplies the English fallback for newer identifiers. */
+const PHASE_EFFECT_MESSAGES: Record<string, string> = {
+  preparation: 'adminconv-effect-preparation',
+  submission: 'adminconv-effect-submission',
+  featured_selection: 'adminconv-effect-featured_selection',
+  argument_mapping: 'adminconv-effect-argument_mapping',
+  cleanup: 'adminconv-effect-cleanup',
+  informed_voting: 'adminconv-effect-informed_voting',
+  public_results: 'adminconv-effect-public_results',
+};
+
+export const phaseEffect = (msg: Message, id: string, fallback: string) =>
+  resolve(PHASE_EFFECT_MESSAGES, msg, id, fallback);
+
+/** Checklists for guided moves and final publication share the all_featured check. */
+const READINESS_MESSAGES: Record<string, string> = {
+  all_featured: 'precond-all_featured',
+  seeds: 'precond-seeds',
+  intro: 'precond-intro',
+  access: 'precond-access',
+  modpolicy: 'precond-modpolicy',
+  mods: 'precond-mods',
+  live: 'precond-live',
+  no_submit: 'precond-no_submit',
+  no_agree: 'precond-no_agree',
+  spectrum: 'precond-spectrum',
+  ready_curate: 'precond-ready_curate',
+  no_more_feat: 'precond-no_more_feat',
+  no_more_stmt: 'precond-no_more_stmt',
+  args_visible: 'precond-args_visible',
+  args_collected: 'precond-args_collected',
+  args_close: 'precond-args_close',
+  ready_moderate: 'precond-ready_moderate',
+  args_modded: 'precond-args_modded',
+  reinvite: 'precond-reinvite',
+  newcomers: 'precond-newcomers',
+  ran_long: 'precond-ran_long',
+  public: 'precond-public',
+  no_identity: 'precond-no_identity',
+  disclosure: 'precond-disclosure',
+  inform: 'precond-inform',
+  final: 'precond-final',
   cleanup_reviewed_results: 'adminconv-cleanup-li1',
   cleanup_moderated_flagged: 'adminconv-cleanup-li2',
   cleanup_reviewed_exclusions: 'adminconv-cleanup-li3',
   cleanup_report_intro: 'adminconv-cleanup-li4',
-  all_featured: 'precond-all_featured',
   phase6_initialized: 'adminconv-cleanup-p6',
 };
 
-export const publicationReadinessLabel = (msg: Message, id: string | null | undefined, serverLabel?: string | null) =>
-  resolve(PUBLICATION_READINESS_MESSAGES, msg, id, serverLabel);
+export const readinessLabel = (msg: Message, id: string | null | undefined, serverLabel?: string | null) =>
+  resolve(READINESS_MESSAGES, msg, id, serverLabel);
 
 /** Rule 4 of `plan_i18n.md`: an API error's `message` is for developers, never for the page.
  *
@@ -275,6 +324,7 @@ const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'common-err-nologin',
   // Maintenance mode (#619): nothing was saved, and a retry after the pause will work.
   maintenance: 'maintenance-error',
+  read_only: 'read-only-error',
   // Refused until the consent is ticked (#518, Q73); the tick takes the focus.
   consent_required: 'conv-consent-needed',
   _fallback: 'conv-err-submit-statement',
@@ -287,6 +337,7 @@ const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
   not_found: 'errorpage-404-message',
   // Maintenance mode (#619), under the heading errorpage-503-title.
   maintenance: 'errorpage-503-message',
+  read_only: 'read-only-error',
   _fallback: 'conv-unavailable-body',
 };
 
@@ -299,6 +350,7 @@ const JOIN_ERROR_MESSAGES: Record<string, string> = {
   // The session expired while the form was open.
   unauthorized: 'common-err-nologin',
   maintenance: 'maintenance-error',
+  read_only: 'read-only-error',
   _fallback: 'accept-err-join',
 };
 

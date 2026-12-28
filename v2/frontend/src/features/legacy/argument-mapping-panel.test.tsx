@@ -119,8 +119,10 @@ test('under qqx, the arguments tab carries no English but participant content', 
   // states CSS switches between, the hidden-argument badge and moderator buttons, the
   // against side's threshold note, the circles, and every aria-label.
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
-  // The orientation toggle's second label.
-  fireEvent.click(within(panel()!).getByRole('button', {name: /\(conv-orient-collapse\)/}));
+  // The same switch and guide link as the other participant cards.
+  const tip = await within(panel()!).findByRole('switch', {name: '(conv-tip-name: (conv-tab-arguments))', checked: true});
+  expect(tip.closest('.help-card')).toHaveTextContent('(conv-tip-arguments)');
+  expect(within(panel()!).getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', '/help/arguments');
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
 
   // The flag form's placeholder for the "other" reason, and its thanks once sent.
@@ -198,7 +200,7 @@ test("each side names its own threshold, and the step lines show each statement'
   expect(document.getElementById('volnote-pro-8')?.textContent).toBe('You can mark the most important once there are more than 2 arguments in favour (2 so far).');
   expect(document.getElementById('volnote-con-8')?.textContent).toBe('You can mark the most important once there are more than 1 argument against (0 so far).');
   expect(document.getElementById('step2-sub-8')?.textContent)
-    .toBe('You marked 1 of 2 in favour and 0 of 1 against. You can still change these.');
+    .toBe('You marked 1 of 2 in favour and 0 of 1 against. To change a choice, unmark it first.');
 });
 
 test('step 1 says per side whether it is done, and the step numbers stay numbers', async () => {
@@ -605,4 +607,20 @@ test('a failed save is announced with the text box: its error is in the box\'s d
   expect(error.id).not.toBe('');
   expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
   expect(document.getElementById(error.id)).toBe(error);
+});
+
+test('a stale action on the last card refreshes the deck and leaves a visible statement', async () => {
+  const data = mapping();
+  data.featuredStatements.pop();
+  serve(data);
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/9/contributions/con/skip'), () => {
+    data.featuredStatements.pop();
+    return HttpResponse.json({error: {code: 'not_found', message: 'No longer available.'}}, {status: 404});
+  }));
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  fireEvent.click(document.querySelector('#fs-8 .at-navbtn--next')!);
+  fireEvent.click(document.querySelector('#fs-9 .contribute-wrapper[data-side="con"] .contribute-direct-skip')!);
+  await waitFor(() => expect(document.getElementById('fs-9')).toBeNull());
+  expect(document.getElementById('fs-8')).not.toHaveAttribute('aria-hidden');
 });

@@ -114,7 +114,7 @@ def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
     # The bot's message texts; reminder-settings-* is the settings page, not a message.
     reminder_keys = [k for k in EN if k.startswith('reminder-')
                      and not k.startswith('reminder-settings-')]
-    assert len(reminder_keys) == 23      # 20 reminder texts (with #681's last-round line) and the 3 of the #579 note
+    assert len(reminder_keys) == 24  # 20 reminder texts, 3 note texts and the optional operator.
     for key in reminder_keys:
         assert not re.search(r'\bvote', EN[key], re.I), key
 
@@ -160,6 +160,7 @@ class FakeClient:
         self.wiki = wiki
         self.emailable, self.allows, self.opted_out, self.fail = emailable, allows, opted_out, fail
         self.sent, self.posts, self.closed = [], [], False
+        self.mail_bodies = []
 
     def is_emailable(self, username):
         return bool(self.emailable)
@@ -177,6 +178,7 @@ class FakeClient:
         if self.fail:
             raise self.fail
         self.sent.append((username, subject))
+        self.mail_bodies.append(text)
 
     def post_talk_section(self, username, *, title, text, summary):
         if self.fail:
@@ -203,6 +205,27 @@ PERSON = SimpleNamespace(participant=SimpleNamespace(mw_username='Tester'))
 
 def _send(sender, channel, wiki='nlwiki'):
     return sender.send(channel=channel, wiki=wiki, participation=PERSON, reminders=[_rem()])
+
+
+def test_all_outgoing_messages_keep_the_same_private_settings_link(app):
+    local = FakeClient('nlwiki', emailable=False)
+    fallback, talk = FakeClient('metawiki'), FakeClient('nlwiki')
+    waits = []
+    sender, _ = _sender({('nlwiki', 'email'): local, ('metawiki', 'email'): fallback,
+                         ('nlwiki', 'talk'): talk}, sleep=waits.append, clock=lambda: 0)
+    reminders = [_rem(named=True), _rem(RESULTS, title='Secret', slug='secret')]
+    with sender:
+        for channel in ('email', 'talk'):
+            sender.send(channel=channel, wiki='nlwiki', participation=PERSON, reminders=reminders)
+        sender.not_emailable_note(wiki='nlwiki', participation=PERSON)
+    assert not local.sent and len(fallback.sent) == 1 and len(talk.posts) == 2
+    assert waits == [10.0]
+    for body in [*fallback.mail_bodies, *(post[2] for post in talk.posts)]:
+        assert re.findall(r'https://proto[.]example/reminders\S*', body) == [
+            'https://proto.example/reminders']
+        assert PERSON.participant.mw_username not in body
+    for _, _, text in talk.posts:
+        assert 'Secret' not in text and '/c/secret' not in text
 
 
 def test_mail_goes_from_the_consultations_wiki_when_it_can(app):
@@ -577,3 +600,33 @@ def test_the_fake_client_matches_the_real_one():
         real = inspect.signature(getattr(WikiBotClient, name))
         fake = inspect.signature(getattr(FakeClient, name))
         assert list(real.parameters) == list(fake.parameters), name
+
+
+def test_unapproved_fallback_is_not_contacted(app):
+    local = FakeClient('nlwiki', emailable=False)
+    sender, made = _sender({('nlwiki', 'email'): local},
+                           destination_allowed=lambda wiki: wiki == 'nlwiki')
+    outcome = _send(sender, 'email')
+    assert outcome == Outcome('failed', reason='api_error', error_code='wiki_not_approved')
+    assert made == [('nlwiki', 'email')]
+    assert local.sent == []
+
+
+def test_deployment_can_name_one_public_operator_without_naming_recipients(app):
+    from app import _reminder_message_settings
+    from services.reminder_messages import build_not_emailable_note
+    app.config.update(OAUTH_REDIRECT_URI='https://proto.example/oauth-callback',
+                      REMINDERS_OPERATOR_USERNAME='Example Éditeur')
+    settings = _reminder_message_settings()
+    for message in (build_email([_rem()], settings), build_talk([_rem(named=False)], settings),
+                    build_not_emailable_note(settings)):
+        assert message.body.count('https://meta.wikimedia.org/wiki/User:Example_%C3%89diteur') == 1
+        assert message.body.count('https://proto.example/reminders') == 1
+        assert PERSON.participant.mw_username not in message.body
+
+
+@pytest.mark.parametrize('bad', ['https://example.org', 'Name\nSecond line', '[[Other]]', '~~~~'])
+def test_operator_cannot_supply_a_different_destination_or_wikitext(app, bad):
+    from dataclasses import replace
+    with pytest.raises(ValueError):
+        build_talk([_rem()], replace(SETTINGS, operator_username=bad))

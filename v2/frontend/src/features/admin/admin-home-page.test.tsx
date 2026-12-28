@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, waitFor, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {afterEach, expect, test, vi} from 'vitest';
@@ -8,6 +8,7 @@ import type {components} from '../../api/schema';
 import {adminHomeQuery} from '../../api/queries';
 import {App} from '../../app';
 import {createQueryClient} from '../../query-client';
+import {adminCatalogFixture} from '../../test/handlers';
 import {server} from '../../test/server';
 
 /** Admin home (#538), and the site admin dashboard at its own address, through the app at
@@ -39,6 +40,9 @@ function stubAssign() {
 
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
+    labels: [], automaticLabels: {phases: [], sizes: {
+      participants: null, statements: null, responses: null, takenAt: '2026-01-03T09:30:00Z',
+    }},
     id, title: `Consultation ${id}`, role: 'Organizer', status: 'active', openFlags: 0, pendingStatements: 0,
     links: {overview: `/admin/conversations/${id}`},
     ...overrides,
@@ -224,4 +228,69 @@ test('a refusal (403) shows the access page and goes nowhere', async () => {
 
 test('Admin home is fetched afresh on every visit, since changes elsewhere do not invalidate it', () => {
   expect(adminHomeQuery().staleTime).toBe(0);
+});
+
+test('task links reach the relevant moderation, scheduling and preview screens', async () => {
+  serveSession(false);
+  serveHome([
+    row(7, {role: 'Moderator', openFlags: 2, pendingStatements: 1, nextAction: 'featured'}),
+    row(8, {nextAction: 'report'}),
+    row(9, {nextAction: 'readiness'}),
+    row(10, {scheduledAt: '2026-12-11T12:15:00Z'}),
+    row(11, {pendingStatements: null}),
+  ]);
+  renderAt('/admin');
+  const tasks = within(await screen.findByRole('region', {name: 'Tasks across all consultations you manage'}));
+  for (const [name, path] of [
+    ['Review 2 flags', '7/moderation/flags'],
+    ['Moderate 1 statement', '7/moderation/queue'],
+    ['Select featured statements', '7/moderation/featured'],
+    ['Review the final report', '8/report-preview?mode=final'],
+    ['Check the next phase', '9#phaseControl'],
+  ] as const) {
+    expect(tasks.getByRole('link', {name})).toHaveAttribute('href', '/admin/conversations/' + path);
+  }
+  const schedule = tasks.getByRole('link', {name: /Review the phase change/});
+  expect(schedule).toHaveAttribute('href', '/admin/conversations/10#phaseControl');
+  expect(schedule.querySelector('time')).toHaveAttribute('datetime', '2026-12-11T12:15:00Z');
+  expect(tasks.getByText('Some moderation queue counts are unavailable.')).toBeVisible();
+  expect(tasks.queryByText('Consultation 11')).toBeNull();
+});
+
+test('the site dashboard adds pending requests and keeps hidden consultation tasks folded', async () => {
+  serveSession(true);
+  const catalog = adminCatalogFixture();
+  const first = catalog.conversations[0]!;
+  catalog.conversations.push({...first, id: 8, title: 'Hidden work', dashboard: {...first.dashboard, listing: 'hidden'}});
+  const proposal = {id: 1, title: 'A request', purpose: 'A choice', username: 'Applicant', reason: null};
+  catalog.organizerRequests = [
+    {...proposal, status: 'pending'},
+    {...proposal, title: 'Blocked request', id: 2, status: 'blocked'},
+  ];
+  server.use(
+    http.get(CATALOG_URL, () => HttpResponse.json({data: catalog})),
+    http.get(new URL('/api/v1/admin/tasks', globalThis.location.origin).toString(), () => HttpResponse.json({
+      data: {7: {pendingStatements: 3, openFlags: 0}, 8: {pendingStatements: 0, openFlags: 1}},
+    })),
+  );
+  renderAt('/site-admin');
+  const tasks = within(await screen.findByRole('region', {name: 'Tasks across all consultations you manage'}));
+  expect(await tasks.findByRole('link', {name: 'Moderate 3 statements'}))
+    .toHaveAttribute('href', '/admin/conversations/7/moderation/queue');
+  const request = tasks.getByRole('link', {name: 'Review 1 consultation request'});
+  expect(request).toHaveAttribute('href', '#organizer-requests');
+  fireEvent.click(request);
+  expect(document.getElementById('organizer-requests')).toHaveFocus();
+  expect(screen.getByText('A request')).toBeVisible();
+  expect(tasks.getByText('Hidden work')).not.toBeVisible();
+  expect(tasks.getByText('Tasks in 1 hidden consultation')).toBeVisible();
+});
+
+test('a failed site work read leaves the local catalog usable', async () => {
+  serveSession(true);
+  server.use(http.get(new URL('/api/v1/admin/tasks', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'unavailable'}}, {status: 503})));
+  renderAt('/site-admin');
+  expect(await screen.findByText(/Could not load consultation tasks/)).toBeVisible();
+  expect(screen.getByRole('table', {name: 'All consultations'})).toBeVisible();
 });

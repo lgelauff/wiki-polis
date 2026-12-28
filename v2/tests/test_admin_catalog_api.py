@@ -13,6 +13,7 @@ def _creation_body(**overrides):
         'introMarkdown': 'Introduction',
         'outroMarkdown': '',
         'accessPolicy': 'public',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'phaseRoute': 'default_7',
         'eligibilityEventId': '',
         'eligibilityLabel': '',
@@ -231,7 +232,8 @@ def test_build_admin_catalog_lists_a_username_once_and_keeps_order():
     granted = [SimpleNamespace(id=3, mw_username='Both'), SimpleNamespace(id=4, mw_username='Granted')]
 
     data = build_admin_catalog(
-        conversations=[], global_admins=granted, phase_routes={}, managed_creation=False,
+        conversations=[], labels=[], labels_by_id={}, details={}, global_admins=granted, phase_routes={},
+        managed_creation=False,
         self_link='/api/v1/admin', conversation_link=str,
         configured_admins=['Zed', 'Both', '', 'Zed'],
     )
@@ -373,7 +375,8 @@ def test_build_admin_catalog_marks_self_only_for_the_actor():
     granted = [SimpleNamespace(id=3, mw_username='Me'), SimpleNamespace(id=4, mw_username='Other')]
 
     data = build_admin_catalog(
-        conversations=[], global_admins=granted, phase_routes={}, managed_creation=False,
+        conversations=[], labels=[], labels_by_id={}, details={}, global_admins=granted, phase_routes={},
+        managed_creation=False,
         self_link='/api/v1/admin', conversation_link=str, actor_id=3,
     )
 
@@ -425,3 +428,23 @@ def test_openapi_documents_the_catalog_gating_type(client):
     row = spec['components']['schemas']['AdminCatalog']['properties']['conversations']['items']
     assert 'gatingType' in row['required']
     assert row['properties']['gatingType']['enum'] == ['invite_only', 'voucher', 'wiki_based', None]
+
+
+def test_setup_validates_before_creation_and_defaults_are_server_controlled(admin_client):
+    url = '/api/v1/admin/conversations'
+    for field in ('homeWiki', 'homeLanguage'):
+        missing = _creation_body()
+        del missing[field]
+        assert admin_client.post(url, json=missing).status_code == 400
+    for invalid in ({'homeWiki': 'elsewhere'}, {'homeWiki': []}, {'homeLanguage': ''},
+                    {'homeLanguage': 'bad tag'}, {'argumentTarget': True}, {'argumentTarget': 0},
+                    {'argumentTarget': 1001}, {'wikiOptions': []}):
+        assert admin_client.post(url, json=_creation_body(**invalid)).status_code == 400
+    result = admin_client.post(url, json=_creation_body(
+        homeLanguage='nl', homeWiki='metawiki', argumentTarget=5,
+    ))
+    assert result.status_code == 201
+    saved = Conversation.query.filter_by(slug='new-catalog-conversation').one()
+    assert saved.language == 'nl'
+    assert saved.reminder_wiki == 'metawiki'
+    assert saved.recommended_quantities['argument_target'] == 5

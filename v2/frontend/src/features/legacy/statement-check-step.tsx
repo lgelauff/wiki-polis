@@ -1,8 +1,9 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 
 import type {components} from '../../api/schema';
 import {checkStatementDraft} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {statementLength, StatementCounter} from './statement-length';
 import {OpenTips, type WritingTipsState} from './writing-tips';
 
 type Criterion = components['schemas']['ExploreState']['statementChecks'][number];
@@ -15,6 +16,9 @@ export const CHECK_TIMEOUT_MS = 4000;
 
 const MESSAGES: Record<Criterion, string> = {
   question: 'conv-check-question',
+  framing: 'conv-check-framing',
+  contact: 'conv-check-contact',
+  topic: 'conv-check-topic',
   label: 'conv-check-label',
   'one-claim': 'conv-check-one-claim',
   neutral: 'conv-check-neutral',
@@ -65,6 +69,40 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
   return {step, running, run, reset: () => setStep(null)};
 }
 
+/** Work on a separate copy. Only an explicit use replaces the main draft,
+ *  and it always returns to drafting for another review before submission. */
+function Suggestion({text, submitting, onUse}: {
+  text: string; submitting: boolean; onUse: (suggestion: string) => void;
+}) {
+  const msg = useMessage();
+  const id = useId();
+  const [copy, setCopy] = useState(text);
+  const [mode, setMode] = useState<'view' | 'editing' | 'dismissed'>('view');
+  const dismissed = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (mode === 'dismissed') dismissed.current?.focus(); }, [mode]);
+  if (mode === 'dismissed') {
+    return <p className="muted" tabIndex={-1} ref={dismissed}>{msg('conv-check-dismissed')}</p>;
+  }
+  const length = statementLength(copy);
+  return <div className="statement-check-suggestion">
+    {mode === 'editing' ? <>
+      <label htmlFor={id}>{msg('conv-check-edit-suggestion')}</label>
+      <textarea id={id} dir="auto" className="v2-composer-textarea" value={copy} autoFocus
+        readOnly={submitting} aria-invalid={length.invalid || undefined} aria-describedby={id + '-count'}
+        onChange={event => setCopy(event.target.value)} />
+      <StatementCounter id={id + '-count'} length={length} />
+    </> : <p>{msg('conv-check-suggestion')} <q><bdi>{text}</bdi></q></p>}
+    <div className="v2-composer-btns">
+      <button type="button" className="btn-small btn-muted" disabled={submitting || !length.fits}
+        onClick={() => onUse(copy)}>{msg('conv-check-use')}</button>
+      {mode === 'view' && <button type="button" className="btn-small btn-muted" disabled={submitting}
+        onClick={() => setMode('editing')}>{msg('conv-check-edit-suggestion')}</button>}
+      <button type="button" className="btn-small btn-muted" disabled={submitting}
+        onClick={() => setMode('dismissed')}>{msg('conv-check-decline')}</button>
+    </div>
+  </div>;
+}
+
 /** The step between drafting and submitting (#559 part a, owner B9-2, B9-3), shown only when
  *  a check noticed something (owner, 2026-12-15). Each finding is one short line above the
  *  buttons, with "Writing tips" after it, and no heading or box of its own (#711). One "Keep
@@ -76,7 +114,7 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
   id: string;
   findings: Finding[];
   submitting: boolean;
-  tips: WritingTipsState;
+  tips: WritingTipsState | null;
   onUse: (suggestion: string) => void;
   onEdit: () => void;
   onSubmit: () => void;
@@ -84,7 +122,9 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
   const msg = useMessage();
   const lines = useRef<HTMLDivElement>(null);
   const ids = useId();
-  useEffect(() => { lines.current?.focus(); }, []);
+  // Focus before the controls become interactive. A late effect could steal
+  // focus back from the editor as the findings are being dismissed.
+  useLayoutEffect(() => { lines.current?.focus(); }, []);
   return (
     <div id={id} className="statement-check statement-check--lines">
       <div ref={lines} tabIndex={-1} className="statement-check-findings" role="group"
@@ -94,19 +134,15 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
             <span id={`${ids}-${finding.criterion}`}>
               {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
             </span>
-            {index === findings.length - 1 && !finding.existing && <>{' '}<OpenTips tips={tips} /></>}
-            {finding.suggestion !== null && <>
-              <p className="statement-check-suggestion">
-                {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>
-              </p>
-              <button type="button" className="btn-small btn-muted"
-                onClick={() => onUse(finding.suggestion!)}>{msg('conv-check-use')}</button>
-            </>}
+            {index === findings.length - 1 && !finding.existing && tips && <>{' '}<OpenTips tips={tips} /></>}
+            {finding.suggestion !== null && (
+              <Suggestion text={finding.suggestion} submitting={submitting} onUse={onUse} />
+            )}
           </div>
         ))}
       </div>
       <div className="v2-composer-btns">
-        <button type="button" className="btn-small btn-muted" onClick={onEdit}>{msg('conv-check-edit')}</button>
+        <button type="button" className="btn-small btn-muted" disabled={submitting} onClick={onEdit}>{msg('conv-check-edit')}</button>
         <button type="button" className="propose-submit-btn" disabled={submitting} onClick={onSubmit}>
           {msg('conv-composer-submit')}
         </button>
@@ -130,7 +166,7 @@ export function FarRewordingQuestion({id, submitting, canSubmitAsNew, onConfirm,
   const msg = useMessage();
   const ids = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
   return (
     <section id={id} className="statement-check" aria-labelledby={`${ids}-heading`}>
       <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">

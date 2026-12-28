@@ -2,8 +2,8 @@
 
 ``AUTOMATED_SEND_WIKIS`` lists the wikis where the scheduled run may send to
 participants. Each entry names the bot approval it rests on. It is empty until a
-bot approval is granted (#581 nlwiki, #582 Meta). On any other wiki a super admin
-can still trigger a send by hand, after a warning (#576).
+bot approval is granted (#581 nlwiki, #582 Meta). A site admin must also confirm
+the reviewed reference locally. A manual dry run remains available on any known wiki.
 
 Talk-page posts on one wiki are spaced by that wiki's interval: the
 ``not_approved`` value while the wiki is not on the list, the ``approved`` value
@@ -12,6 +12,7 @@ once it is.
 
 from dataclasses import dataclass
 
+from db import AuditEvent, ReminderWikiApproval, db
 from services.wiki_bot import WIKI_HOSTS
 
 DEFAULT_REMINDER_WIKI = 'metawiki'
@@ -45,7 +46,33 @@ def is_known_wiki(wiki: str) -> bool:
 
 def is_approved(wiki: str, approved: dict[str, str] | None = None) -> bool:
     """True when the scheduled run may send on this wiki."""
-    return wiki in (AUTOMATED_SEND_WIKIS if approved is None else approved)
+    if approved is not None:
+        # Explicit snapshots are used by the pure scheduling and spacing helpers.
+        return wiki in approved
+    reference = AUTOMATED_SEND_WIKIS.get(wiki)
+    if not reference or not is_known_wiki(wiki):
+        return False
+    return db.session.query(ReminderWikiApproval.reference).filter_by(wiki=wiki).scalar() == reference
+
+
+def set_approval(wiki: str, *, enabled: bool, actor_id: int) -> None:
+    """Confirm a reviewed approval, or withdraw it even after the list changes."""
+    reference = AUTOMATED_SEND_WIKIS.get(wiki)
+    if enabled and (not is_known_wiki(wiki) or not reference):
+        raise ValueError('This wiki has no reviewed bot approval.')
+    grant = db.session.get(ReminderWikiApproval, wiki)
+    if enabled:
+        if grant is not None and grant.reference == reference:
+            return
+        db.session.merge(ReminderWikiApproval(wiki=wiki, reference=reference))
+    elif grant is not None:
+        db.session.delete(grant)
+    else:
+        return
+    db.session.add(AuditEvent(actor_participant_id=actor_id,
+                              operation='reminder.wiki_approve' if enabled else 'reminder.wiki_revoke',
+                              target_type='wiki', target_id=wiki))
+    db.session.commit()
 
 
 def talk_edit_interval(wiki: str, approved: dict[str, str] | None = None) -> float:

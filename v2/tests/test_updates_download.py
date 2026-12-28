@@ -174,19 +174,21 @@ def _sign_in(client, world, who, monkeypatch):
     login(client, world[who].mw_username)
 
 
-@pytest.mark.parametrize('who, status', [
-    ('signed out', 401), ('organizer', 403), ('moderator', 403), ('both', 403),
-    ('access-code account', 403),
+@pytest.mark.parametrize('who, status, code', [
+    ('signed out', 401, 'unauthorized'),
+    ('organizer', 403, 'forbidden'),
+    ('moderator', 403, 'forbidden'),
+    ('both', 403, 'forbidden'),
+    ('access-code account', 403, 'logout_required'),
 ])
 def test_everyone_but_a_site_admin_is_refused_without_any_of_the_data(
-        client, world, monkeypatch, who, status):
+        client, world, monkeypatch, who, status, code):
     _sign_in(client, world, who, monkeypatch)
     conv = world['here']
     answers = [client.get(STATE.format(conv.id))]
     answers += [client.post(FILES.format(conv.id), json={'file': file})
                 for file in (*updates_download.FILES, 'no-such-file')]
     answers.append(client.post(FILES.format(conv.id)))
-    code = 'unauthorized' if status == 401 else 'forbidden'
     for response in answers:
         assert response.status_code == status
         assert response.mimetype == 'application/json'
@@ -627,10 +629,10 @@ class Polis:
         return {f'subject-{person_id}': set(tids) for person_id, tids in self.answered.items()
                 if f'subject-{person_id}' in subjects}
 
-    def left(self, conversation, participants, subject=None):
+    def left(self, conversation, participants, subject=None, hidden=frozenset()):
         return updates_download.statements_left(
             conversation, participants, subject=subject or self.subject,
-            progress=self.progress, voted=self.voted)
+            progress=self.progress, voted=self.voted, hidden=lambda _: {conversation.polis_id: hidden})
 
 
 def _featured(conv, n, *, phase6_id, confirmed=True, text='A statement'):
@@ -669,6 +671,7 @@ def test_in_the_informed_phase_the_featured_statements_are_counted(app):
     assert polis.left(conv, [done, half, fresh]) == {done.id: 0, half.id: 1, fresh.id: 2}
     # That phase's own Polis conversation, not the first round's (#690).
     assert polis.asked == [('voted', 'informed-p6')]
+    assert polis.left(conv, [done, half, fresh], hidden={1}) == {done.id: 0, half.id: 0, fresh.id: 1}
 
 
 @pytest.mark.parametrize('voted', [set(), {11}, {12, 14}, {11, 12, 15, 99}])

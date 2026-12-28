@@ -55,14 +55,16 @@ function temporaryPathToCanonical(pathname: string): string | null {
 }
 
 export function isCanonicalClientPath(pathname: string): boolean {
-  if (['/', '/demo', '/consultations', '/help/statements', '/help/arguments', '/privacy', '/reminders', '/admin', '/site-admin'].includes(pathname)) return true;
+  if (['/', '/demo', '/consultations', '/switch-account', '/help/statements', '/help/arguments', '/privacy', '/recognition', '/reminders', '/admin', '/site-admin'].includes(pathname)) return true;
   if (/^\/accept\/[^/]+$/.test(pathname)) return true;
-  if (/^\/c\/[^/]+(?:\/(?:about|moderation-log|report|reveal|v|outputs\/[^/]+))?$/.test(pathname)) return true;
-  return /^\/admin\/conversations\/\d+(?:\/(?:participants|flags|invites|statements|featured|settings(?:\/(?:basics|access|invitations|vouchers|roles))?|moderation(?:\/(?:queue|flags|featured|people))?|content(?:\/(?:statements|participants))?|termination|report-preview|roles))?$/.test(pathname);
+  if (['/help', '/help/participation', '/help/phases', '/help/reports', '/help/organizing', '/help/moderating'].includes(pathname)) return true;
+  if (/^\/c\/[^/]+(?:\/(?:about|moderation-log|log|report|reveal|v|outputs\/[^/]+))?$/.test(pathname)) return true;
+  return /^\/admin\/conversations\/\d+(?:\/(?:log|participants|flags|invites|statements|featured|settings(?:\/(?:basics|access|invitations|vouchers|roles))?|moderation(?:\/(?:queue|flags|featured|people))?|content(?:\/(?:statements|arguments|participants))?|termination|report-preview|roles))?$/.test(pathname);
 }
 
 export function canonicalClientPath(href: string): string | null {
-  if (!href || href.startsWith('#')) return null;
+  // The static report renderer provides an API origin, but has no client router.
+  if (!href || href.startsWith('#') || typeof window === 'undefined') return null;
   const url = new URL(href, globalThis.location.href);
   if (!['http:', 'https:'].includes(url.protocol)) return null;
   if (url.origin !== globalThis.location.origin || isServerSupportPath(url.pathname)) return null;

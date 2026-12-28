@@ -236,6 +236,10 @@ clean uniform cutover, but users would re-bind on their own next visit anyway. E
 a one-time blip where users are asked to log in again.
 
 ## The xid-version transition (#96) — read before enabling on real data
+
+Start with the [local counts-only inventory](docs/identity-inventory.md) to
+identify legacy account totals and dependencies shared across consultations.
+
 Because the xid is now the **Polis identity key**, **any change to the xid derivation makes
 every existing user a brand-new Polis participant** (their prior votes orphan under the old
 uid). The bare-`sha256` → HMAC change (#96) is exactly such a change. Two options:
@@ -346,6 +350,9 @@ earlier vote (production, 2026-10-02). `ExploreGateway` (`v2/services/explore.py
 all-empty participant; each re-bind logs its reason, phase and conversation id only. The progress
 queries in `v2/polis_admin.py` map the conversation-scoped subject through `particiapi_users`
 (issuer `wiki-polis`) instead of `xids`, which nothing writes under trusted-sub.
+
+For the exposure of stored credentials alongside account identity, see the
+[session risk assessment and proposed isolation](docs/prop_session-isolation.md).
 
 ## A stored session belongs to one participant (#354)
 

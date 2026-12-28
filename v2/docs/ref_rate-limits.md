@@ -3,6 +3,7 @@
 > **Class: tracks-code reference.** Snapshot, verified against `3a2348d6` (2026-12-09) by enumerating
 > the live `app.url_map` and reading each view's declared limits through
 > `declared_rate_limits(app)` in `app.py`.
+> Draft check limits were reviewed separately for #694.
 > Guarded by `tests/test_api_rate_limits.py::test_every_api_route_has_a_row`: a route under
 > `/api/v1` with no row, a row for a route that is gone, or a Limit cell that differs from the
 > code fails it. When a route is added, removed, or gains or loses a limit, update its row and
@@ -27,16 +28,15 @@ this file does not restate it beyond the few words a reason needs.
   endpoint has its own budget; spending one never spends another
   (`tests/test_api_rate_limits.py::test_each_endpoint_gets_its_own_budget`).
 - **Who a bucket belongs to.** On Toolforge the key is the signed-in account (xid), or the
-  server-side browser session before login; never an address, because Toolforge's
+  browser's random CSRF secret before login (falling back to the session ID). Toolforge's
   forwarding headers do not identify a visitor. Elsewhere it is the client address (the
   first `access_route` entry when `TRUST_PROXY_HEADERS` is on). The key is always a keyed
   hash. So on the deployed site, authenticated routes are **already** keyed per
   participant, not per IP.
-  Before login the key is the session, and a client that drops its session cookie gets a
-  new session, so a fresh bucket, on every request. Anonymous per-route limits (for example
-  `GET /api/v1/conversations`, 120 per minute) therefore hold only for clients that keep
-  their cookie. Signed-in limits key on the account and hold whatever the client does with
-  its cookie.
+  Before login a client that drops its cookies gets a fresh bucket on every request.
+  Anonymous per-route limits (for example `GET /api/v1/conversations`, 120 per minute)
+  therefore hold only for clients that keep their cookie. Signed-in limits key on the
+  account and hold whatever the client does with its cookie.
 - **Storage.** Redis in production (`RATELIMIT_STORAGE_URI`, Toolforge `TOOL_REDIS_URI`);
   production refuses to start without it.
 - **Breach.** A breach on `/api/v1` answers 429 with the JSON error envelope
@@ -74,12 +74,20 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/session` | no limit, because every SPA page load calls it, and during maintenance every open tab rechecks it every 30 s; it reads the session and a few local rows, with no upstream call | local |
 | GET | `/api/v1/openapi.json` | no limit, because it returns a JSON document already held in memory | none |
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
-| GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
+| GET | `/api/v1/conversations` | limit: 120 per minute | public; remembers the real or practice lane in a signed cookie for anonymous visitors and in the server session for participants; local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
-## Own account — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
+## Own account
 
 | Method | Route | Limit | What a call costs |
 |---|---|---|---|
+| GET | `/api/v1/feature-preferences` | limit: 120 per minute | local read of the caller's optional feature settings (#677) |
+| PUT | `/api/v1/feature-preferences` | limit: 30 per minute | local write for one optional feature on the caller's account |
+| POST | `/api/v1/consultation-requests` | limit: 3 per hour | local request for a consultation |
+| PUT | `/api/v1/admin/consultation-requests/<int:request_id>` | limit: 60 per minute | local site administrator review |
+| GET | `/api/v1/contributions/<slug>/recognition` | limit: 30 per minute | Review the caller’s featured statements and grants. |
+| PUT | `/api/v1/contributions/<slug>/recognition` | limit: 30 per minute | Create or withdraw one grant after authentication. |
+| GET | `/api/v1/recognition` | limit: 30 per minute | Only the current, verified statement matching the bearer link. |
+| GET | `/api/v1/contributions` | limit: 30 per minute | Private counts across the caller’s joined consultations, with one two-second Polis aggregate query. |
 | GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
 | PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
 | POST | `/api/v1/reminder-mail-check` | limit: 3 per minute | the "check again" button for the caller's own paused wiki-mail (#580): for a paused person, one read at the MediaWiki API of each wiki they joined a consultation on, then Meta (two wikis today, up to 10 s each); for anyone else a local read and no upstream call |
@@ -90,7 +98,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 |---|---|---|---|
 | GET | `/api/v1/conversations/<slug>/about` | limit: 120 per minute | local; Polis Postgres read for a signed-in participant |
 | GET | `/api/v1/conversations/<slug>/workspace` | limit: 120 per minute | Polis Postgres and Particiapi reads |
-| GET | `/api/v1/conversations/<slug>/moderation-log` | limit: 120 per minute | local read of the log; a Polis Postgres or Particiapi read of the statement texts when it lists a statement decision (#549 part a) |
+| GET | `/api/v1/conversations/<slug>/moderation-log` | limit: 120 per minute | local read of the log; Polis moderation reads for statement and argument text, including the informed round where applicable (#549) |
 | GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | GET | `/api/v1/conversations/<slug>/identity-reveal` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | POST | `/api/v1/conversations/<slug>/identity-reveal` | limit: 5 per minute | local write |
@@ -100,9 +108,10 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/access-code` | limit: 120 per minute; 600 per minute | public; a local read of one consultation's title, for the code page. 404 unless the consultation takes access codes. The second value is the site-wide ceiling for unauthenticated entry (see above): one shared count, so dropping the session cookie does not reset it |
 | POST | `/api/v1/conversations/<slug>/access-code` | limit: 3 per minute; 600 per minute | public; a local lookup, and a local write when the code signs someone in. The first value is the failed-attempt budget: only a wrong or unusable code spends it, per browser session (or signed-in account) and consultation, so people with a valid code never meet it (`VOUCHER_SESSION_FAILURE_LIMIT` overrides the value). Its breach answers 429 `access_code_throttled` with `Retry-After`. The second value is the site-wide ceiling for unauthenticated entry, shared with `/login` and `/oauth-callback` |
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
+| POST | `/api/v1/conversations/<slug>/explore/packs` | limit: 60 per minute | Private pack review or comparison |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
 | PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
-| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute | local check of a draft; one limit for every criterion together, per client identity (account or session) (#559 part a) |
+| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute; 30 per minute | All checks share the first budget per client. The second applies only to the optional similarity comparison (#694). See [draft checks](#draft-checks). |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
@@ -112,9 +121,54 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | limit: 30 per minute | Phase 6 vote through Particiapi |
 | GET | `/api/v1/conversations/<slug>/results` | limit: 120 per minute | Polis and Particiapi reads; public once results are published. For someone who joined, also their own answers from the Polis database: one read, 2 second limit, never stored. In a consultation of 25 or more, the full view adds one aggregate read of answer combinations (5 second limit, cached with the other aggregates; a failed read is not repeated for 10 seconds); the final report after close adds one of answers kept or changed between the rounds, for every reader (cached the same way), and for someone who joined their own Explore answers |
 | POST | `/api/v1/conversations/<slug>/results/regeneration` | limit: 10 per minute | site admins only (#759): Polis and Particiapi reads as for building the report twice (organizers' and public copy), the moderation snapshot taken again, one local write and one audit row |
-| GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | limit: 60 per minute | site admins only (#759): local reads of one stored report version, no Polis read |
+| GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | limit: 60 per minute | public after close (#766): local reads of one stored report version, no Polis read |
+| GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>/pdf` | limit: 30 per minute | public after close (#766), reads a stored PDF attachment |
 | GET | `/api/v1/conversations/<slug>/intermediate-results` | limit: 120 per minute | Polis and Particiapi reads; may queue a Polis math recompute |
 | POST | `/api/v1/conversations/<slug>/flags` | limit: 10 per minute | local write |
+
+### Draft checks
+
+Draft checks run in parallel. The browser allows **four seconds for the whole group**,
+keeps completed hints and drops timed-out or refused checks. Submit has a separate
+budget of 20 requests per minute. English, Dutch and French offer up to five checks
+(question, framing, contact details, topic and optional similarity). The shared 120
+requests allow 24 complete passes per minute, or 30 when similarity is disabled.
+Only similarity reads other statements. Its own ceiling of 30 per minute prevents
+one client spending the entire 120 on comparisons (#694).
+
+The text-only checks work on one validated draft (280 characters, 1,000 code points).
+Similarity stays off unless its threshold is set. It uses up to 2,000 recent approved
+or waiting texts, newest first. For rewordings the app selects up to 2,000 recent sibling
+IDs before the moderation filter. A hidden sibling can therefore reduce that set.
+The draft never goes to the statistics database. The query reads no votes.
+
+- PostgreSQL gets a 500 ms statement timeout without retry, leaving most of the browser
+  budget for network and request handling. This is a query limit. Connecting, returning
+  data and looking up sibling IDs in the app database can take longer. A rare parent
+  with many unrelated rewordings in the same consultation can still require a scan.
+- Local comparison gets 150 ms, roughly twice the typical time for the synthetic
+  near-matches below. The clock is checked between candidates, so one comparison can
+  finish after the deadline. A timeout drops the hint. A perfect score ends the search
+  immediately because an older statement cannot win a tie.
+
+From `v2`, run `python -m tools.benchmark_draft_checks`. The table shows median CPU
+milliseconds over three runs on one development machine using Python 3.12. The
+historical measurements predate the topic check. Current English runs include four
+local checks. Inputs are synthetic. Near-matches differ in the last seven characters of a 280-character
+draft. The benchmark includes generating the candidate rows but excludes HTTP and
+database time. It does not measure concurrent production capacity.
+
+| Case | Before #694 | With bounded comparisons |
+|---|---:|---:|
+| 100 drafts, three local checks each | 4.57 | 3.72 |
+| 32 near-matches | 5.41 | 0.99 |
+| 2,000 near-matches | 327.92 | 73.75 |
+| 20,000 near-matches | 365.19 | 67.71 |
+| 20,000 unrelated statements | 29.18 | 3.35 |
+
+The old comparison sorted every candidate before taking the first 2,000.
+The new one consumes only the newest 2,000 and skips full scoring when the
+similarity upper bound cannot beat the newest matching statement.
 
 ## Admin — `/api/v1/admin/*`
 
@@ -130,9 +184,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | Method | Route | Limit | What a call costs |
 |---|---|---|---|
 | GET | `/api/v1/admin` | no limit, because staff only (site admin), and it is a local read | local |
+| GET | `/api/v1/admin/tasks` | limit: 30 per minute | local and one bulk count of pending statements in Polis |
 | GET | `/api/v1/admin/home` | no limit, because staff only (any role), and it runs once per console visit | local; Polis Postgres count of pending statements |
 | GET | `/api/v1/admin/eligibility-policies` | no limit, because staff only (organizer), and canivote's list is cached per process | canivote on a cache miss |
 | POST | `/api/v1/admin/conversations` | no limit, because staff only (site admin), and each call is a deliberate create | creates a Polis conversation |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/audit` | limit: 60 per minute | Filtered consultation log. Read from the audit and account tables, 50 events per page. |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/activity` | limit: 60 per minute | Organizer Overview history. Local daily join totals and management events, plus a two-second PostgreSQL aggregate query per visible voting round. |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>` | no limit, because staff only (moderator) | Polis stats and Particiapi results |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>` | no limit, because staff only (site admin), and it deletes only an empty consultation | Polis vote count; closes and hides the Polis conversation |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/termination` | no limit, because staff only (site admin) | Polis Postgres vote count |
@@ -147,6 +204,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/new-statements` | no limit, because staff only (organizer), and it stores one value | local write |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/configuration` | no limit, because staff only (organizer) | local and Polis database read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/roles` | no limit, because staff only (moderator), and it is a local read | local |
@@ -171,7 +229,8 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements` | no limit, because staff only (moderator) | Polis Postgres read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements/<int:statement_id>` | no limit, because staff only (moderator), and selecting the same statement again returns the existing selection | Particiapi read, local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>` | no limit, because staff only (moderator), and it removes one row | local write |
-| PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | no limit, because staff only (organizer), and it corrects one row | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | no limit, because staff only (organizer), and it corrects one row | Polis Postgres approval check and local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/text` | no limit, because staff only (organizer), and it corrects one row | Polis Postgres approval check and local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it sets one flag | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it clears one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/flags` | no limit, because staff only (moderator) | local; Particiapi read for statement text |
@@ -184,6 +243,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | no limit, because staff only (site admin), and it is a local read of two counts | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | limit: 6 per minute | local read; hands out usernames and writes an audit row per download (#323) |
+| GET | `/api/v1/admin/labels` | no limit, because site admins only read the local label library | local |
+| POST | `/api/v1/admin/labels` | no limit, because only site admins create labels | local write |
+| PUT | `/api/v1/admin/labels/<int:label_id>` | no limit, because only site admins edit labels | local write |
+| DELETE | `/api/v1/admin/labels/<int:label_id>` | no limit, because only site admins delete labels | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/labels` | no limit, because only site admins assign labels | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/listing` | no limit, because a site admin sets a personal preference | local write |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

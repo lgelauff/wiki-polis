@@ -88,7 +88,6 @@ for the same thing: "samenvouwen"/"uitvouwen", "zichtbaar maken", "Niet toegesta
 | `conv-vote-change` | `change` | MediaWiki core | [`protect_change`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `conv-results-heading` | `Results` | MediaWiki core | [`apisandbox-results`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `conv-results-quoted` | `"$1"` | MediaWiki core | [`quotation-marks`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
-| `conv-orient-collapse` | `collapse` | MediaWiki core | [`collapsible-collapse`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en (lowercased), nl (lowercased) |
 | `adminconv-mode-advanced` | `Advanced` | MediaWiki core | [`searchprofile-advanced`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en |
 | `base-language-label` | `Language` | MediaWiki core | [`pagelang-language`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `errorpage-403-title` | `Not allowed` | MediaWiki core | [`specialpage-securitylevel-not-allowed-title`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |

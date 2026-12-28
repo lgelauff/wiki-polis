@@ -157,6 +157,49 @@ def test_talk_notes_combine_per_wiki_since_each_wiki_has_its_own_talk_page(app):
     assert sorted(call['wiki'] for call in sender.calls) == ['metawiki', 'nlwiki']
 
 
+@pytest.mark.parametrize('status, reason', [
+    ('dry_run', None), ('sent', None), ('failed', 'outcome_unknown'),
+])
+def test_talk_limit_stays_on_the_recorded_wiki_after_a_move(app, status, reason):
+    person, moved = _person(), _conversation('nlwiki')
+    _join(moved, person, email=False, talk=True)
+    _remind(moved)
+    _run(Recording(lambda **kw: Outcome(status, reason=reason, sent_via=kw['wiki'])))
+
+    moved.reminder_wiki = 'metawiki'
+    db.session.commit()
+    original, new = _conversation('nlwiki'), _conversation('metawiki')
+    for conv in (original, new):
+        _join(conv, person, email=False, talk=True)
+    old_wiki, new_wiki = _remind(original), _remind(new)
+    sender = Recording()
+    _run(sender)
+    assert [call['wiki'] for call in sender.calls] == ['metawiki']
+    assert _statuses(old_wiki) == [('talk', 'not_sent_limit')]
+    assert _statuses(new_wiki) == [('talk', 'dry_run')]
+
+
+@pytest.mark.parametrize('home, target, expected', [
+    ('nlwiki', 'nlwiki', 'not_sent_limit'),
+    ('nlwiki', 'metawiki', 'dry_run'),
+    ('unknown', 'metawiki', 'not_sent_limit'),
+])
+def test_talk_claim_without_a_saved_destination_uses_the_home_wiki(app, home, target, expected):
+    person, first = _person(), _conversation(home)
+    joined = _join(first, person, email=False, talk=True)
+    prior = _remind(first)
+    prior.recorded_at = NOW
+    db.session.add(ReminderDelivery(reminder_id=prior.id, participation_id=joined.id,
+                                    channel='talk', claimed_at=NOW))
+    db.session.commit()
+
+    second = _conversation(target)
+    _join(second, person, email=False, talk=True)
+    later = _remind(second)
+    _run(reminder_id=later.id)
+    assert _statuses(later) == [('talk', expected)]
+
+
 def test_the_wiki_mail_cap_goes_least_recently_mailed_first(app):
     conv = _conversation()
     mailed_before, never_a, never_b = _person(), _person(), _person()
@@ -449,6 +492,23 @@ def test_an_outcome_the_log_cannot_hold_is_recorded_as_unknown(app):
     assert (row.status, row.reason) == ('failed', 'outcome_unknown')
 
 
+@pytest.mark.parametrize('raises', [True, False])
+def test_bad_sender_details_never_reach_the_database_or_log(app, caplog, raises):
+    conv = _conversation()
+    _join(conv, _person())
+    _remind(conv)
+
+    def send(**kw):
+        if raises:
+            raise RuntimeError('private sender details')
+        return Outcome('sent', reason='private sender details')
+
+    _run(Recording(send))
+    row = ReminderDelivery.query.one()
+    assert (row.status, row.reason) == ('failed', 'outcome_unknown')
+    assert 'private sender details' not in caplog.text
+
+
 def test_a_claim_left_unsettled_by_a_dead_run_becomes_unknown_and_is_never_resent(app):
     conv = _conversation()
     joined = _join(conv, _person())
@@ -547,6 +607,25 @@ def test_someone_banned_after_recording_is_not_messaged(app):
     assert sender.calls == [] and _statuses(reminder) == [('email', 'skipped_optout')]
 
 
+def test_combining_after_a_withdrawal_uses_only_the_remaining_consent(app):
+    person = _person()
+    first, second = _conversation(), _conversation(wiki='nlwiki')
+    removed = _join(first, person)
+    kept = _join(second, person)
+    one, two = _remind(first), _remind(second)
+    for reminder in (one, two):
+        reminder_batch.record_reminder(reminder, {'submission'}, NOW)
+    reminder_settings.replace(removed, {
+        channel: {kind: False for kind in REMINDER_TYPES} for channel in ('email', 'talk')})
+    db.session.commit()
+
+    sender = Recording()
+    result = _run(sender)
+    assert sender.calls == [dict(channel='email', wiki='nlwiki',
+                                 participation=kept, reminders=[two])]
+    assert result.totals == {('email', 'skipped_optout'): 1, ('email', 'dry_run'): 1}
+
+
 def test_a_reminder_that_expired_after_recording_is_not_sent(app):
     conv = _conversation()
     _join(conv, _person())
@@ -622,6 +701,38 @@ def test_retention_unlinks_waiting_rows_after_settling_them(app):
     assert rows['email'].status == 'skipped_expired'
     assert (rows['talk'].status, rows['talk'].reason) == ('failed', 'outcome_unknown')
     assert all(r.participation_id is None and r.claimed_at is None for r in rows.values())
+
+
+@pytest.mark.parametrize('in_flight', [True, False])
+def test_final_claim_protects_both_limits_until_the_next_utc_day(app, in_flight):
+    """Closing cannot release today's only claim, even with no previous success."""
+    ended = _conversation(active=False, closed_at=NOW)
+    person = _person()
+    joined = _join(ended, person)
+    final = _remind(ended, kind=RESULTS, phase='')
+    final.recorded_at = NOW
+    row = ReminderDelivery(reminder_id=final.id, participation_id=joined.id, channel='email',
+                           claimed_at=NOW - timedelta(minutes=1))
+    if not in_flight:
+        row.status, row.reason, row.attempted_at = 'failed', 'outcome_unknown', NOW
+    db.session.add(row)
+    db.session.commit()
+
+    assert unlink_ended(NOW) == 0
+    assert reminder_batch.mail_room_today(NOW, 1) == 0
+    other = _conversation(wiki='nlwiki')
+    _join(other, person)
+    reminder = _remind(other)
+    sender = Recording()
+    _run(sender, cap=2)
+    assert not sender.calls and _statuses(reminder) == [('email', 'not_sent_limit')]
+
+    midnight = NOW.replace(hour=0) + timedelta(days=1)
+    assert reminder_batch.mail_room_today(midnight - timedelta(microseconds=1), 1) == 0
+    assert reminder_batch.mail_room_today(midnight, 1) == 1
+    assert unlink_ended(midnight) == 1
+    assert (row.status, row.reason) == ('failed', 'outcome_unknown')
+    assert row.participation_id is row.claimed_at is row.attempted_at is None
 
 
 def test_the_retention_clock_counts_only_messages_that_went_out(app):

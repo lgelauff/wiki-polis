@@ -205,6 +205,10 @@ def test_one_verdict_serves_every_consultation_with_the_same_policy(app, client,
     parts = Participation.query.filter_by(participant_id=participant.id).all()
     assert len(parts) == 2
     assert EligibilityVerdict.query.count() == 1
+    # The deprecated join-time copy stays empty on new rows.
+    for part in parts:
+        assert (part.eligibility_status, part.eligibility_checked_at,
+                part.eligibility_detail) == (None, None, None)
 
 
 # ── Deprecated participations.eligibility_* columns ─────────────────────────
@@ -230,12 +234,11 @@ def _deprecated_column_uses(path):
 
 
 def test_no_application_code_reads_or_writes_the_deprecated_columns():
-    """The model and the application use eligibility_verdicts exclusively (#406)."""
-    assert DEPRECATED_COLUMNS.isdisjoint(Participation.__table__.columns.keys())
+    """Only the model declares them (#406); everything else uses eligibility_verdicts."""
     skip = {'tests', 'migrations', 'frontend', 'node_modules', '.venv'}
     uses = []
     for path in sorted(V2.rglob('*.py')):
-        if skip & set(path.relative_to(V2).parts):
+        if skip & set(path.relative_to(V2).parts) or path == V2 / 'db.py':
             continue
         uses += _deprecated_column_uses(path)
     assert uses == []
@@ -445,14 +448,15 @@ def test_indeterminate_after_eligible_is_a_failed_recheck_for_a_joined_person(
     day2 = NOW + timedelta(days=1)
 
     with patch(UPSTREAM, return_value=_answer('indeterminate')), caplog.at_level(logging.WARNING):
-        kept = _check(participant, day2, keep_last=True)
+        kept = _check(participant, day2, keep_last=True, conversation_id=17)
 
     assert kept.allowed is True
     row = _row(participant)
     assert (row.verdict, row.checked_at) == ('eligible', checked_at)
     assert row.attempted_at.replace(tzinfo=timezone.utc) == day2
     assert row.retry_at.replace(tzinfo=timezone.utc) == day2 + timedelta(hours=1)
-    assert 'kept eligible' in caplog.text
+    records = [r for r in caplog.records if 'kept eligible' in r.getMessage()]
+    assert [r.conversation_id for r in records] == [17]
     assert participant.mw_username not in caplog.text
 
     with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
@@ -509,3 +513,52 @@ def test_a_successful_check_restarts_the_seven_days(app, participant):
         assert _check(participant, NOW + timedelta(days=11), keep_last=True).allowed is True
         assert _check(participant, NOW + timedelta(days=12, seconds=1),
                       keep_last=True).allowed is False
+
+
+def test_private_live_counts_exclude_cache_hits_and_do_not_mix_failures_into_rate(
+        app, participant, caplog):
+    from flask import g
+
+    from logging_setup import ELIGIBILITY_CALLS, RedactingJsonFormatter
+    from tools.indeterminate_checks import summarize
+
+    next_day = NOW + timedelta(days=1)
+    replies = [
+        _answer('eligible'),
+        _answer('indeterminate', criteria=[
+            {'metric': 'age', 'passed': None}, {'metric': 'age', 'passed': None},
+            {'metric': 'edits', 'passed': None},
+            {'metric': 'unsafe user=Private\nraw', 'passed': None},
+        ]),
+        _answer(None, status_code=500, headers={'Retry-After': 'Private'}),
+        _answer('not_eligible'),
+    ]
+    with app.test_request_context('/'), caplog.at_level(logging.INFO), patch(
+            UPSTREAM, side_effect=replies) as upstream:
+        g.participant = participant
+        g.request_id = 'Private-id'
+        assert _check(participant, NOW, conversation_id=7).allowed
+        assert _check(participant, NOW, conversation_id=8).allowed  # cached
+        assert _check(participant, next_day, keep_last=True, conversation_id=7).allowed
+        assert _check(participant, next_day, keep_last=True, conversation_id=7).allowed  # retry wait
+        later = next_day + timedelta(hours=2)
+        assert not _check(participant, later, conversation_id=7).allowed
+        assert not _check(participant, later, conversation_id=8).allowed  # backoff
+        assert not _check(participant, later + timedelta(hours=2), conversation_id=7).allowed
+        assert upstream.call_count == 4
+
+    formatter = RedactingJsonFormatter()
+    events = [formatter.format(rec) for rec in caplog.records if rec.name == ELIGIBILITY_CALLS.name]
+    assert len(events) == 4
+    for line in events:
+        assert 'participant_id' not in line and 'Private' not in line
+        assert participant.mw_username not in line
+        assert 'not_eligible' not in line and 'eligible' not in line
+    assert 'Private' not in caplog.text
+    report = summarize(formatter.format(rec) for rec in caplog.records)
+    assert report['live'] == [{
+        'policy': POLICY, 'conversation_id': 7, 'attempts': 4, 'answered': 3,
+        'failed': 1, 'kept_eligible': 1, 'indeterminate': 1, 'indeterminate_rate': 1 / 3,
+        'metrics': {'age': 1, 'edits': 1, 'unknown': 1},
+    }]
+    assert report['groups'][0]['checks'] == 1

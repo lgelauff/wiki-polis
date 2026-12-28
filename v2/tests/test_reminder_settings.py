@@ -377,7 +377,7 @@ def test_an_access_code_account_has_no_settings(app, client):
     for response in (client.get(LIST),
                      client.put(ONE.format('coded'), json={'settings': _matrix(*EVERY)})):
         assert response.status_code == 403
-        assert response.get_json()['error']['code'] == 'forbidden'
+        assert response.get_json()['error']['code'] == 'logout_required'
     assert _stored(joined) == []
 
 

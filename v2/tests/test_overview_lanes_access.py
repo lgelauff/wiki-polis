@@ -348,10 +348,14 @@ def test_a_practice_consultation_is_not_listed_for_an_access_code_account(
     assert [card['slug'] for card in logged_out['groups']['available']] == ['practice']
 
     _login_code_account(client, _code_account(world['code']))
-    data = _overview(client, 'demo')
-
-    assert data['authenticated'] is True
-    assert data['groups']['available'] == []
+    # Entering practice would create a different account. The caller must
+    # explicitly sign out before even the practice list is returned (#514).
+    g.pop('participant', None)
+    response = client.get('/api/v1/conversations?space=demo')
+    assert response.status_code == 403
+    assert response.get_json()['error']['code'] == 'logout_required'
+    assert 'data' not in response.get_json()
+    assert 'polis-practice' not in response.get_data(as_text=True)
     assert canivote == []
 
 

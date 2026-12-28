@@ -152,6 +152,12 @@ The core loop:
 4. The participant picks one, or does nothing (Move on is the default path).
 5. The UI resets for the next statement.
 
+During Explore, **Your responses** lists earlier answers to currently visible statements.
+It expands automatically when there are no cards left. A participant can replace a
+response without advancing the queue or increasing the response count. The list reads
+only the participant's own choices from Polis on demand. A missing choice is shown as
+unavailable and a participant's own statements have no voting controls.
+
 There is no discussion on the voting screen. No visible vote counts. No indication of how others voted. The experience is fast and private.
 
 After voting on all available statements, the participant is shown a brief completion screen. The "Propose a new statement" option remains available there if quota permits. If new statements are added by others after the participant finishes, those appear on the next session.
@@ -169,6 +175,14 @@ After every vote, a three-card triad appears below the statement. The three opti
 1. **Suggest different wording** — open a composer pre-filled with the statement text; submit a rephrased version into the same statement pool. No quota; available after every vote.
 2. **Move on** — proceed immediately to the next statement.
 3. **Propose a new statement** — open a blank composer to submit an entirely new statement. Subject to unlock condition and per-participant quota (see below). May move to a different location in a future iteration.
+
+#### Explore packs
+
+Each ten first responses form a pack. A pass counts. An automatic vote on a statement you wrote does not. The order follows the statements you actually answered, including any switch between mixed and grouped order. When there are no more cards, a shorter pack finishes too. Later arrivals start a fresh pack.
+
+At each checkpoint you can continue, finish the deck or review those responses. The review is read-only. You can still change an answer from the card or “Your responses”. Your answer keeps its original place in its pack. Intermediate results let you compare each pack with others once Explore voting ends, under the [results access rules](spec_results-access.md). Both views require a trusted participant binding and access to Polis Postgres.
+
+The audit trail records when a participant completes a pack (`explore.pack_completed`, with its starting offset and size), first reviews it (`explore.pack_review`) and first opens its comparison (`explore.pack_results`). Each event identifies the consultation, participant and pack number. The answers and their order remain in Polis.
 
 #### Propose new statement — unlock and quota rules
 
@@ -253,9 +267,13 @@ These toggles default to off. The guided "Move on" flow follows the selected rou
 
 Featured statements are the statements that appear in the argument mapping tab. They are not surfaced anywhere else in the conversation.
 
-The system suggests which statements to feature based on cluster analysis — for example, statements that most strongly divide clusters, or that are most representative of a specific cluster's position. The admin reviews these suggestions and confirms or dismisses each one. Admins can also manually feature a statement regardless of the system's suggestions.
+An organizer chooses statements from the approved Explore statements or adds one by number. Nothing is selected automatically. Three optional views rank the statements using Explore responses, including no opinion (#726).
 
-This keeps curation grounded in the data rather than editorial intuition, while preserving admin control over what enters the argument layer.
+- **Is there a clear majority?** List statements whose agree or disagree share is within 10 percentage points of the report’s 70% line, closest first.
+- **Aim for a strong majority.** List the highest agree shares first.
+- **Learn why people disagree.** List the smallest gaps between agree and disagree shares first.
+
+Each list requires at least 10 responses and a visible breakdown under the reporting floor. The system account’s automatic seed response does not count. Ties follow Explore statement number. Confirmed statements stay in their own list.
 
 ---
 
@@ -373,6 +391,12 @@ Admins can:
 
 Statement and argument moderation happens in the wiki-polis admin UI, not the Polis interface: moderators approve or hide items from the moderation queue, participants can **flag** a statement or argument (categories: personal attack, privacy, off-topic, other) into a per-consultation review queue that moderators resolve (mark as handled), and a consultation's moderators can **block** a participant from it and unblock them. The moderation log is visible to joined participants before close and becomes public at close with participant pseudonyms and event times removed. Whether new statements wait for approval (**strict moderation**, on Settings › Basics) is a setting: only an organizer or site admin can change it; moderators see it read-only.
 
+**Moderation and content lists** ([#664](https://github.com/lgelauff/wiki-polis/issues/664)). The queue measures waiting time from submission or the most recent return to waiting. Content › Arguments lists every featured statement’s arguments and shares the moderation controls with Featured. Both participant lists show the day of joining in UTC, except for access-code accounts. A voucher batch or redemption date could identify the person behind a pseudonym. Only viewers already entitled to see usernames receive local role badges. For access-code consultations the two lists link to totals by batch, without any account or batch in the link.
+
+
+**Consultation log** ([#549](https://github.com/lgelauff/wiki-polis/issues/549)). Organizers can filter staff actions by category and account and export the current page as CSV. Statement IDs are zero-based in exports and one-based on screen. The log shows item identifiers only and never includes submissions, votes, flag reports or private notes. Site administrators without a local organizer role can read changes to roles, settings, access and phases. After close, they can select Moderation to read the published decisions separately, without event times or affected account IDs. The moderation log is available at both `/c/<slug>/log` and `/c/<slug>/moderation-log`. Individual access-code withdrawals remain in the internal audit trail. The console hides those rows from the staff log, its filters, CSV exports and the dashboard’s last action. Even a record of whether the withdrawal changed anything could link a code to a participant. Both Log and Settings › Basics explain automatic publication at close under [the results-access rules](spec_results-access.md).
+
+
 ---
 
 ## Phase control
@@ -405,6 +429,8 @@ or cancelled schedule cannot trigger the closure. The closure runs once, so an o
 can reopen submissions by hand without changing the phase schedule.
 
 **Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
+
+**Staff tasks** ([#773](https://github.com/lgelauff/wiki-polis/issues/773)). Admin home groups work by consultation across the viewer's roles. The site dashboard includes all consultations, with hidden ones folded, and links to pending requests to organize. Both pages link to open flags, waiting statements and featured selection where no statement has been confirmed. Organizers and site admins also get links to scheduled moves, phase checks and final report review. Only an actual schedule supplies a date. The page makes no prediction about when a consultation should advance and sends no reminders. A missing moderation count is shown as unavailable.
 
 **Publishing early** ([#738](https://github.com/lgelauff/wiki-polis/issues/738)). In Featured selection and in Cleanup, "Publish the report" in the danger section ("Ending the consultation") is available before the Report phase. It takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one. The row names the rounds that will be dropped; it has the same readiness checklist and confirmation as publishing at the end, and warns that the dropped rounds can't be added back. Publishing early sets `phase_route` to the shorter route, moves to the Report phase and publishes in one step, exactly as at the end: the report filter is snapshotted and the identity-reveal clock starts. From then on the consultation is the shorter route in every respect: the report, its timeline and its method describe only the rounds that ran. The report preview linked from the row (`?route=`) shows the report as it would be published early. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase and `conversation.close`. Like publishing at the end, it is open to the consultation's organizers and to site admins (owner, 2026-12-20); a moderator gets neither the row nor the action.
 
@@ -460,6 +486,9 @@ The **real lane** (`/consultations`) shows:
 
 - **Your conversations — active** — conversations the participant has joined where there is still something to do: open submission, unread arguments, or results to explore
 - **Your conversations — archived** — inactive conversations the participant joined. After a closed consultation is archived, its results stay available to the same audiences as at close.
+- **Your contributions** (#483, #484) opens on demand for multi-consultation Wikimedia accounts only. It replaces the list of pseudonyms with the caller’s own real consultations, the active phases and personal counts. The selection never persists. Each deliberate reaction counts once per statement in each voting round, including passes. Changes replace earlier reactions and automatic author votes are excluded. The other counts are original submissions plus completed rewordings, and authored arguments on both sides. A missing reaction count suppresses that consultation’s reaction total and the combined reaction total.
+- The browser shows milestones already reached, per consultation and across all real consultations. Reactions have milestones at 1, 10, 25, 50 and 100. Submitted statements have them at 1, 3 and 5, and arguments at 5, 10 and 20. No milestones are stored, timed or published.
+- A [private acknowledgement](docs/spec_private-recognition.md) appears when one of the person’s own submissions is confirmed, approved and featured in the current published report (#486).
 - **Available conversations** — conversations the participant is eligible to join but has not yet accepted
 - **You moderate** — shown only to participants who are moderator, organizer or admin on one or more consultations. Lists those consultations regardless of their active or archived status, each with an **Admin** link to its admin pages (a moderator's way in; a console Admin home is planned, [#538](https://github.com/lgelauff/wiki-polis/issues/538)). Hidden entirely if the participant has no such role.
 
@@ -498,7 +527,7 @@ Participants can sign in with a Wikimedia account or use an access code for a si
 - **Entry.** Case, spaces and hyphens are ignored; nothing else is rewritten, and any code shape of 5 to 64 letters and digits is looked up, since imported codes can be anything in that range. Anything shorter is answered "codes are at least 5 characters" without a lookup. A wrong, revoked, expired-unused or in-flight code gets one indistinguishable "not valid" answer; when the typed code contains I, L, O or U (which generated codes never use) that answer adds a hint about 1 and 0. A redeemed code is not "used up": it keeps signing its holder back in. After a code is accepted the browser goes to `/c/<slug>`, so the code leaves the address bar; a linked code that is answered in place (not valid, the question before switching accounts, or the wait after too many wrong codes) stays on that page, which takes the code out of the address with `history.replaceState` and keeps the other parameters (#412). A batch can have a last day for links: after it, a link to a code already in use asks for the code to be typed, which still signs the holder back in (#412). The join step tells a code account that whoever has its link or code can take part as it, and the usual join step follows (pseudonym and consent, without email or talk-page notifications).
 - **Guessing.** Wrong codes lock out the guesser, never the conversation. Wrong codes are counted, and so are answers that reveal a code is valid without using it (the switch prompt, `voucher-already-joined`): after 3 in a minute a browser session on that conversation gets `voucher-throttled` (429 with `Retry-After`, "wait N seconds", with what was typed kept in the field) until the minute is up. Everyone else keeps getting in, and no code is locked or invalidated. The blank form is never throttled, and inputs too short to be a code, unknown conversations and requests refused by CSRF are not counted. The limit is not keyed on the client address (#411); an IP-based lockout is tracked in #458. Operators can change it (`VOUCHER_SESSION_FAILURE_LIMIT`). The count is approximate under concurrent requests.
 - **One identity per browser.** Signing in with a voucher clears the session first. If a Wikimedia or other voucher account is already signed in, the page asks before replacing it — also when arriving by link. A second code for the same conversation in one session is refused (`voucher-already-joined`) and stays unused. A browser with no session is signed in by a link without asking; that is the trade-off #412 accepts.
-- **Access.** Only a redeemed, unrevoked code of that conversation admits the account. A voucher account is refused on every other conversation, gated or not (`access-voucher-other`); a Wikimedia account is refused on a voucher conversation (`access-voucher-needed`). Revoking puts a joined account in "joined, access lost" (`access-voucher-revoked`). Expiry stops unused codes only; it never ends an account that already redeemed.
+- **Access.** Only a redeemed, unrevoked code of that conversation admits the account. A voucher account can read other consultations’ public About pages, published results and public moderation logs. Taking part elsewhere, using practice or visiting pages requiring a Wikimedia account returns `403 logout_required` (#514). The visitor can return to their consultation or confirm logout and continue to the requested page. The choice can name a different consultation only when its About page returns the public title to this account. It ignores descriptions, earlier sessions and refusal details. The choice explains how to return with the original code or link and why to keep it private. Only the hash is stored, so the app cannot display that code again. A Wikimedia account is refused on a voucher conversation (`access-voucher-needed`). Revoking puts a joined account in "joined, access lost" (`access-voucher-revoked`). Expiry stops unused codes only; it never ends an account that already redeemed.
 - **Never staff.** A voucher session has no username, so it never matches `ADMIN_USERS`, invites or roles. Identity reveal, Wikimedia notifications and the Wikimedia eligibility check (#146) do not apply; holding the voucher is the admission.
 
 ## Participant identity
@@ -560,6 +589,46 @@ The preference is stored at join time. The actual sending of notifications is a 
 - New statements have been added to a conversation they joined
 - A featured statement they voted on has a new argument
 - Their cluster assignment has changed
+
+---
+
+## Help in the app (#750)
+
+The app owns the instructions needed to use its controls. Public help at `/help` answers
+questions independently of any one consultation. A wiki can link to these pages and add
+local policy, organizer checklists, timelines and examples specific to that community.
+
+| Audience and moment | Question | Public page |
+|---|---|---|
+| Prospective participant, before joining or practising | How do I take part and respond? | `/help/participation` |
+| Participant returning after a phase change | What happens when? | `/help/phases` |
+| Participant rewording or proposing an idea | What makes a statement easy to answer? | `/help/statements` |
+| Participant weighing reasons for and against a statement | How do I contribute and prioritize arguments? | `/help/arguments` |
+| Reader looking at results | What does the report tell me? | `/help/reports` |
+| Organizer planning a consultation | How do I prepare and run the consultation? | `/help/organizing` |
+| Moderator reviewing submissions | What should I consider when reviewing a contribution? | `/help/moderating` |
+
+Short cards point to these pages from the participant workspace. Each card has its own
+account switch (#677), on by default. Switching off a tip leaves the action available.
+The same switch restores it when the card is relevant. The public pages and reports
+do not need the account settings.
+
+| Card | When and what | Guide |
+|---|---|---|
+| `nextStatementTip` | After the first response in Explore, continue without adding anything. | Taking part |
+| `rewordTip` | On a later response with rewording available, keep the same idea. | Statements |
+| `proposeTip` | Once Propose is usable, add a missing idea. | Statements |
+| `writingTips` | In either composer, open the writing tips without leaving the draft. | Statements |
+| `argumentsTip` | On the Arguments tab with selected statements, contribute or skip either side. | Arguments |
+| `reportTip` | On the closed workspace with a final report link, interpret the counts. | Reports |
+
+Explore shows a single tip on each response. Next statement comes first. If Propose
+unlocks on the same response as a later tip, the unlock takes priority. A retry or a
+changed vote stays on the same step. An explicit dismissal (switch or Escape on an
+Explore action) saves the preference. Simply voting or moving on saves no preference.
+Only the open Explore panel remembers its position in the walkthrough. No record of
+which tips someone has seen, or in which consultation, is stored. The old browser setting
+for the Arguments banner is ignored because a browser may serve several accounts.
 
 ---
 

@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
 
@@ -12,34 +12,38 @@ import {
   sessionQuery,
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
+import {PackCheckpoint} from './explore-packs';
+import {ExploreAnswerReview, VoteChoices, voteErrorCopy} from './explore-answers';
 import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
+import {StatementCard} from './consultation-cards';
 import {LegacyShell} from './legacy-shell';
+import {TabSymbol} from './phase-symbol';
 import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
-import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
+import {PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
+import {FeatureToggle} from './feature-toggle';
+import {HelpAvailable, HelpCard, nextExploreTip, useHelpPreference, type ExploreTip} from './help-card';
 import {WritingTipsButton, WritingTipsNudge, useWritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
-import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
+import {choiceLabel, phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
 import {UnclearStatementFlag} from './unclear-statement-flag';
 import {LoginPrompt} from './login-prompt';
 import {isMaintenance, maintenanceCopy} from '../../maintenance';
-import {countCharacters, fitsLimit} from '../../text-rules';
+import {statementLength, StatementCounter} from './statement-length';
 
 type Workspace = components['schemas']['ConversationWorkspace'];
 type WorkspaceTab = components['schemas']['ConversationWorkspaceTab']['key'];
 type Explore = components['schemas']['ExploreState'];
 type VoteChoice = components['schemas']['ExploreVoteRequest']['choice'];
 type ComposerMode = 'suggest' | 'new' | null;
-/** The most characters a statement may have; the server refuses a longer one. */
-const STATEMENT_MAX_CHARACTERS = 280;
 type InviteOnlyDetails = {
   title: string;
   slug?: string;
@@ -155,7 +159,7 @@ function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
           dangerouslySetInnerHTML={richHtml(msg('forbidden-invite-body', escapeHtml(details.title)))}
         />
         {details.canModerate && details.links?.invitations && (
-          <div style={{background: '#f0f4ff', border: '1px solid #c7d3f5', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
+          <div style={{background: 'var(--info-fill)', border: '1px solid var(--info-edge)', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
             <strong>{msg('forbidden-invite-mod-lead')}</strong>{' '}
             {msg('forbidden-invite-mod-body')}{' '}
             <InternalLink href={details.links.invitations} style={{color: 'var(--accent)'}}>{msg('forbidden-invite-mod-link')}</InternalLink>
@@ -167,16 +171,12 @@ function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
   );
 }
 
-function shortTitle(value: string) {
-  return value.length > 40 ? `${value.slice(0, 39)}…` : value;
-}
-
 function ConversationCrumb({data}: {data: Workspace}) {
   const msg = useMessage();
   return (
     <nav className="header-crumb" aria-label={msg('conv-crumb-aria')}>
       <span className="header-crumb-sep">/</span>
-      <span>{shortTitle(data.title)}</span>
+      <span>{data.title}</span>
       <InternalLink className="header-manage-link" href={data.links.about}>{msg('conv-crumb-about')}</InternalLink>
       {data.capabilities.moderate && data.links.manage && (
         <InternalLink className="header-manage-link" href={data.links.manage}>{msg('conv-crumb-manage')}</InternalLink>
@@ -211,29 +211,6 @@ export const VOTE_INPUT_GUARD_MS = 500;
 /** How long they ignore a keyboard activation (Enter/Space): the new card's Agree button has
  *  the focus, so a held or repeated Enter from the Next statement button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
-
-function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
-  const msg = useMessage();
-  // A keyboard activation is a click with `detail === 0` that follows an Enter or Space keydown
-  // on the same button. Assistive technology also clicks with `detail === 0`, but without a
-  // keydown: it gets the pointer window, not the longer key window (p527-03).
-  const keyed = useRef<EventTarget | null>(null);
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    keyed.current = event.key === 'Enter' || event.key === ' ' ? event.currentTarget : null;
-  };
-  const activate = (choice: VoteChoice) => (event: MouseEvent<HTMLButtonElement>) => {
-    const keyboard = event.detail === 0 && keyed.current === event.currentTarget;
-    keyed.current = null;
-    onVote(choice, keyboard);
-  };
-  return (
-    <div className="vote-choice-row" id="vote-choice-row">
-      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus={focus}><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
-      <button type="button" className="vote-choice" data-type="neutral" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('pass')}><span className="vote-dot vote-dot--pass" />{msg('conv-vote-pass')}</button>
-      <button type="button" className="vote-choice" data-type="disagree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('disagree')}><span className="vote-dot vote-dot--disagree" />{msg('conv-vote-disagree')}</button>
-    </div>
-  );
-}
 
 function Progress({progress}: {progress: Explore['progress']}) {
   const msg = useMessage();
@@ -271,6 +248,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const queryClient = useQueryClient();
   // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
+  const offersChecks = data.statementChecks.length > 0;
+  const checkPreference = useHelpPreference(offersChecks ? 'statementChecks' : undefined, csrfToken);
   const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
     mode === 'suggest' ? data.currentStatement?.id ?? null : null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -307,12 +286,18 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const unknownOutcome = mutation.error instanceof ApiContractError
     && (mutation.error.code === 'command_outcome_unknown' || mutation.error.code === 'idempotency_conflict');
   async function submit() {
-    if (unknownOutcome) { mutation.mutate('as-typed'); return; }
+    // Never send a draft for optional checks without a known enabled setting.
+    // Submission itself still goes through the usual server validation.
+    if (unknownOutcome || !checkPreference.enabled || checkPreference.saving) {
+      mutation.mutate('as-typed');
+      return;
+    }
     const findings = await checks.run(text);
     if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
   }
   const msg = useMessage();
-  const tips = useWritingTips();
+  const preference = useHelpPreference('writingTips', csrfToken);
+  const tips = useWritingTips(preference.enabled === true);
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
   const helperId = suggest ? 'composer-suggest-helper' : 'composer-newstmt-helper';
@@ -328,41 +313,56 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   // Text over the limit is kept as typed, never cut (#558): the counter says how much to
   // remove and Submit waits until it fits. The server's 1–280 check stays the backstop.
   const countId = suggest ? 'composer-suggest-count' : 'composer-newstmt-count';
-  const characters = countCharacters(text);
-  const overLimit = Math.max(0, characters - STATEMENT_MAX_CHARACTERS);
-  // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
-  const fits = fitsLimit(text, STATEMENT_MAX_CHARACTERS);
-  const tooBig = !fits && overLimit === 0 && characters > 0;
-  // While the Check step (or the far-rewording question) shows, the box is read-only and
-  // points at it, which says why.
+  const length = statementLength(text);
+  const readOnly = checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording;
   const stepId = suggest ? 'composer-suggest-step' : 'composer-newstmt-step';
-  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
+  const describedBy = [helperId, length.invalid && countId, (checks.step || farRewording) && stepId,
+    mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
+  function resumeEditing() {
+    mutation.reset();
+    checks.reset();
+    textareaRef.current?.focus();
+  }
   return (
     <div id={suggest ? 'composer-suggest' : 'composer-newstmt'} className="v2-composer">
       <div className="v2-composer-header">
         <div>
           <div className="v2-composer-title" id={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'}>{title}</div>
-          <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<WritingTipsButton tips={tips} /></div>
+          <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{preference.enabled && <>{' '}<WritingTipsButton tips={tips} /></>}</div>
           {/* How many new statements are left shows here, where it matters, not on the row (#503, BB-3). */}
           {!suggest && <div className="v2-composer-quota">{msg('conv-newstmt-remaining', data.newStatement.remaining, data.newStatement.quota)}</div>}
         </div>
-        <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
+        <div className="v2-composer-tools">
+          {offersChecks && !checks.running && !checks.step && !farRewording && !unknownOutcome && (
+            <FeatureToggle icon="check" name={msg('conv-check-preference')} preference={checkPreference} />
+          )}
+          <FeatureToggle name={msg('conv-writing-tips')} preference={preference} />
+        </div>
       </div>
-      <WritingTipsNudge text={text} tips={tips} />
-      <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      {(preference.saveFailed || checkPreference.saveFailed) && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
+      <textarea ref={textareaRef} readOnly={readOnly} className="v2-composer-textarea"
+        aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy}
+        aria-invalid={textRejected || length.invalid || undefined}
+        placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')}
+        value={text} onChange={(event) => setText(event.target.value)}
+        onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      <div className="statement-feedback">
+        {preference.enabled && <WritingTipsNudge text={text} tips={tips} paused={readOnly} />}
+        <StatementCounter length={length} id={countId} />
+      </div>
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
           <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
-          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
+          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !length.fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
           {/* The button's own text changes too; this says it to a screen reader. */}
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
       </div>
       {checks.step !== null && !farRewording && (
-        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending} tips={tips}
-          onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
-          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending} tips={preference.enabled ? tips : null}
+          onUse={(suggestion) => { setText(suggestion); resumeEditing(); }}
+          onEdit={resumeEditing}
           onSubmit={() => mutation.mutate('as-typed')} />
       )}
       {farRewording && (
@@ -370,7 +370,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
           canSubmitAsNew={newStatementUnlocked && data.newStatement.remaining > 0}
           onConfirm={() => mutation.mutate('confirmed')}
           onSubmitAsNew={() => mutation.mutate('as-new')}
-          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
+          onEdit={resumeEditing} />
       )}
       {mutation.error && !farRewording && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
@@ -381,21 +381,21 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
  *  middle one filled and focused. Before the first vote there is no row. When every
  *  statement is answered, only Propose is left. The side buttons carry their full names
  *  and wrap inside the button on a narrow phone. */
-function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
+function NextStepRow({allDone, nextLabel, thresholdUnlocked, closed, canPropose, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   allDone: boolean;
+  nextLabel: string;
   thresholdUnlocked: boolean;
   /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
   closed: boolean;
-  quotaRemaining: number;
+  canPropose: boolean;
   votesUntilUnlock: number;
   /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
   canSuggest: boolean;
   onSuggest: () => void;
-  onNext: () => void;
+  onNext: (() => void) | undefined;
   onNew: () => void;
 }) {
   const msg = useMessage();
-  const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
   // Until Propose can be used, its place says why, as text (BB-2): no button that does nothing.
   const availability = closed
     ? msg('conv-newstmt-closed')
@@ -411,11 +411,11 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
           <span>{msg('conv-triad-suggest-title')}</span>
         </button>}
-        {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" onClick={onNext}>
-          <span>{msg('conv-triad-next-title')}</span>
+        {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" aria-disabled={!onNext} onClick={onNext}>
+          <span>{nextLabel}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
         </button>}
-        {newStatementUnlocked
+        {canPropose
           ? <button type="button" className="v2-next-btn" id="triad-newstmt" onClick={onNew}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
             <span>{msg('conv-triad-newstmt-title')}</span>
@@ -432,10 +432,16 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
 function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: string; accessLost: boolean}) {
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
+  const order = useHelpPreference('groupRewordings', csrfToken);
+  const original = data.currentStatement?.originalStatement;
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
+  // The checkpoint belongs to this card even after correcting a misclick.
+  const [pack, setPack] = useState<components['schemas']['ExplorePack']>();
+  const [reviewingPack, setReviewingPack] = useState(false);
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [offeredTips, setOfferedTips] = useState<ExploreTip[]>([]);
   const [loadingNext, setLoadingNext] = useState(false);
   // The error behind a failed reload of the next card, or null; false while none failed.
   const [nextFailed, setNextFailed] = useState<unknown>(false);
@@ -467,6 +473,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     onSuccess: (nextReceipt) => {
       voteGuard.current.shownAt = null;
       setReceipt(nextReceipt);
+      if (nextReceipt.pack) setPack(nextReceipt.pack);
       setRecordedVoteFor(nextReceipt.statementId);
     },
   });
@@ -503,11 +510,15 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
       setNextFailed(result.error ?? true);
       return;
     }
+    // A changed vote, a cancelled draft or a failed Next still belongs to this response.
+    if (tip) setOfferedTips([...offeredTips, tip]);
     movedOn.current = true;
     setReceipt(null);
     setComposer(null);
     setSubmitted(false);
     setRecordedVoteFor(null);
+    setPack(undefined);
+    setReviewingPack(false);
   }
   const allDone = data.progress.allDone && receipt === null;
   const completed = Math.min(
@@ -526,52 +537,74 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     0, data.newStatement.unlockAfter - completed,
   );
   const canSuggest = data.capabilities.suggestWording;
+  const canPropose = !data.newStatement.closed && thresholdUnlocked && data.newStatement.remaining > 0;
+  const tip = nextExploreTip(offeredTips, {
+    next: !allDone, reword: !allDone && canSuggest, propose: canPropose,
+    justUnlocked: completed === data.newStatement.unlockAfter || progress.allDone,
+  });
   // Next statement takes the focus after a response, so Enter goes on (#503). Once no card is
   // left, the focus goes to what is left in the row: Propose, or the text that says why it is
   // locked, rather than falling to the page when Next statement goes away.
   useEffect(() => {
-    if (composer || submitted) return;
+    if (composer || submitted || pack) return;
     if (receipt) {
       document.getElementById('triad-next')?.focus();
     } else if (allDone && movedOn.current) {
       movedOn.current = false;
       (document.getElementById('triad-newstmt') ?? document.getElementById('triad-newstmt-locked'))?.focus();
     }
-  }, [allDone, composer, receipt, submitted]);
+  }, [allDone, composer, pack, receipt, submitted]);
   const rowShown = !composer && !submitted && (receipt !== null || allDone);
+  const checkpoint = receipt && rowShown ? pack : undefined;
+  const reading = Boolean(checkpoint && reviewingPack);
+  const nextLabel = !checkpoint ? msg('conv-triad-next-title')
+    : checkpoint.next ? msg('conv-pack-next', checkpoint.next) : msg('conv-pack-finish');
   return (
     <div className="voting-col">
       <div id="particiapi-client" aria-busy={loadingNext}>
         <Progress progress={progress} />
-        <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
-        {!allDone && data.currentStatement && (
-          <div className="statement-card" id="statement-card">
-            <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
-            <div className="statement-card-header">
-              <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
-              <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
-            </div>
-            {data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
-            <p id="statement-text" className="statement-text">{data.currentStatement.text}</p>
+        <p className="sr-only" id="statement-live" role="status" aria-live="polite">
+          {original !== undefined && <>{msg('conv-vote-rewording')}. </>}
+          {data.currentStatement?.text}
+        </p>
+        {!reading && !allDone && data.currentStatement && (
+          <StatementCard text={data.currentStatement.text} isMeta={data.currentStatement.isMeta}
+            flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />}>
             {/* The response takes the vote buttons' place (#503), which keep their height
                 under it, unseen and unreachable: the row below never lands where a vote
                 button was, so a double click cannot go on by accident (#505). */}
+            {original === null && <p className="muted">{msg('conv-vote-rewording')}</p>}
+            {original && (
+              <details key={data.currentStatement.id} className="statement-original">
+                <summary>{msg('conv-vote-rewording')}</summary>
+                <blockquote dir="auto">{original}</blockquote>
+              </details>
+            )}
             <div className={`vote-band${receipt ? ' vote-band--voted' : ''}`}>
               {receipt
                 ? <div className="vote-band-buttons" aria-hidden="true" inert><VoteChoices disabled focus={false} onVote={() => undefined} /></div>
                 : <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
               {receipt && (
                 <p className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
-                  <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', receipt.choice === 'agree' ? msg('conv-vote-agree') : receipt.choice === 'disagree' ? msg('conv-vote-disagree') : msg('conv-vote-pass'))}</span>
+                  <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', choiceLabel(msg, receipt.choice))}</span>
                   <button type="button" className="change-vote-btn" onClick={() => setReceipt(null)}>{msg('conv-vote-change')}</button>
                 </p>
               )}
             </div>
-          </div>
+          </StatementCard>
         )}
 
-        {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
-        {rowShown && receipt && !accessLost && (
+        {checkpoint && <PackCheckpoint slug={slug} csrfToken={csrfToken} pack={checkpoint}
+          reviewing={reading} onReview={setReviewingPack} />}
+        {reading && <button type="button" className="propose-next-btn" disabled={loadingNext || order.saving}
+          onClick={next}>{nextLabel}</button>}
+        {rowShown && !reading && <HelpCard feature={checkpoint ? undefined : tip} csrfToken={csrfToken}
+          pointer={allDone ? 'middle' : tip === 'proposeTip' ? 'end' : tip === 'rewordTip' ? 'start' : 'middle'}>
+          <NextStepRow allDone={allDone} nextLabel={nextLabel} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed}
+            canPropose={canPropose} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest}
+            onSuggest={() => setComposer('suggest')} onNext={order.saving ? undefined : () => void next()} onNew={() => setComposer('new')} />
+        </HelpCard>}
+        {rowShown && !reading && receipt && !accessLost && (
           <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
             csrfToken={csrfToken} disabled={loadingNext} />
         )}
@@ -579,7 +612,14 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>
-            <button type="button" className="propose-next-btn" onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
+            <button type="button" className="propose-next-btn" disabled={order.saving} onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
+          </div>
+        )}
+        {!allDone && (order.enabled !== undefined || order.readFailed) && (
+          <div className="statement-family-order" aria-busy={order.saving}>
+            <span>{msg('conv-group-rewordings')}</span>
+            <FeatureToggle name={msg('conv-group-rewordings')} preference={order} disabled={loadingNext} />
+            {order.saveFailed && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
           </div>
         )}
         {allDone && (
@@ -588,9 +628,14 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{voteErrorCopy(msg, vote.error)}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
+      {!reading && data.progress.completed > 0 && (
+        <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} csrfToken={csrfToken}
+          currentId={statementId} canChange={!accessLost && data.capabilities.vote}
+          busy={loadingNext || vote.isPending} />
+      )}
     </div>
   );
 }
@@ -626,7 +671,9 @@ function scheduledTime(msg: Message, dateTime: (value: string) => string, at: st
   return `<time datetime="${escapeHtml(at)}" title="${escapeHtml(msg('conv-scheduled-tz-title'))}">${escapeHtml(dateTime(at))}</time>`;
 }
 
-function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined}) {
+function WorkspaceBody({data, csrfToken, routeTab, preliminaryResults}: {
+  data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined; preliminaryResults?: ReactNode;
+}) {
   const msg = useMessage();
   const dates = useDateFormat();
   const hashTab = useLocation().hash.replace(/^#tab-/, '') as WorkspaceTab;
@@ -659,13 +706,14 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
       {data.scheduledTransition && <div className="landing-section output-context"><p className="muted" style={{margin: 0}} dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition', escapeHtml(phaseLabel(msg, data.scheduledTransition.target, data.scheduledTransition.targetLabel)), scheduledTime(msg, dates.dateTime, data.scheduledTransition.at)))} /></div>}
       {data.status === 'closed' && <ClosedWorkspace data={data} />}
+      {data.status === 'closed' && data.links.results && <HelpCard feature="reportTip" csrfToken={csrfToken} />}
       {data.status === 'paused' && <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div>}
       {data.status === 'open' && data.tabs.length === 0 && <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div>}
       {data.tabs.length > 0 && (
         <>
           {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
-          {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}>{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}><TabSymbol tab={tab.key} />{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? (preliminaryResults ?? <LegacyPreliminaryResultsPanel slug={data.slug} />) : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}
@@ -673,7 +721,9 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   );
 }
 
-export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceTab} = {}) {
+export function ConversationWorkspacePage({initialTab, preliminaryResults}: {
+  initialTab?: WorkspaceTab; preliminaryResults?: ReactNode;
+} = {}) {
   const msg = useMessage();
   const slug = requiredSlug(useParams().slug);
   const location = useLocation();
@@ -705,7 +755,9 @@ export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceT
   if (data.viewer.state === 'join_required') return <NavigationRedirect href={data.links.join} />;
   return (
     <LegacyShell headerMode={data.space === 'demo' ? 'conversation-demo' : 'conversation-real'} headerCrumb={<ConversationCrumb data={data} />} title={msg('conv-doc-title', data.title)}>
-      <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
+      <HelpAvailable.Provider value={!data.accessLost && !data.practiceConsent}>
+        <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} preliminaryResults={preliminaryResults} />
+      </HelpAvailable.Provider>
     </LegacyShell>
   );
 }

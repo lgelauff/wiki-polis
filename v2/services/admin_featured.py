@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import timezone
+from fractions import Fraction
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -55,13 +56,57 @@ def agreement(agree: int, disagree: int, *, floor: int, mark_share: float) -> tu
     return reporting_rules.agreement(agree, disagree, floor=floor, mark_share=mark_share)
 
 
+_MIN_ADVICE_RESPONSES = 10
+_MAJORITY_MARGIN_POINTS = 10
+
+
+def _selection_advice(candidates: list[dict]) -> dict:
+    """Rank the visible Explore counts, including no opinion in every denominator.
+
+    Compute from the projected rows so even the order cannot disclose a withheld
+    split. Exact fractions keep both edges inclusive and equal scores tied. The
+    second sort key is Explore order (statement number), independent of fetch order.
+    """
+    line = reporting_rules.CLEAR_MAJORITY_BANDED_SHARE
+    margin = Fraction(_MAJORITY_MARGIN_POINTS, 100)
+    near, strong, divided = [], [], []
+    for row in candidates:
+        votes = row['votes']
+        total = votes['total']
+        if total < _MIN_ADVICE_RESPONSES or votes['agree'] is None:
+            continue
+        tid = row['statementId']
+        agree = Fraction(votes['agree'], total)
+        disagree = Fraction(votes['disagree'], total)
+        distance = min(abs(agree - line), abs(disagree - line))
+        if distance <= margin:
+            near.append((distance, tid))
+        strong.append((-agree, tid))
+        divided.append((abs(agree - disagree), tid))
+
+    def ordered(scores):
+        return [tid for _, tid in sorted(scores)]
+
+    return {
+        'minimumResponses': _MIN_ADVICE_RESPONSES,
+        'clearMajorityPercent': int(line * 100),
+        'marginPoints': _MAJORITY_MARGIN_POINTS,
+        'clearMajority': ordered(near),
+        'strongMajority': ordered(strong),
+        'divided': ordered(divided),
+    }
+
+
 def build_featured_workspace(
-    *, conversation, confirmed, candidates, provenance_by_tid,
+    *, conversation, confirmed, candidates, provenance_by_tid, hidden_tids,
     statement_text_by_tid,
     recommendation: int, self_link: str, lifecycle_link: str,
     agreement_floor: int = 10, agreement_mark_share: float = 0.7,
-    correction_closed: str | None = 'not_organizer',
+    corrected: dict, correctable_tids: set[int],
 ) -> dict:
+    def wording(tid, fallback):
+        return corrected[tid].latest if tid in corrected else fallback
+
     def provenance(tid: int):
         row = provenance_by_tid.get(tid)
         return None if row is None else {
@@ -77,8 +122,11 @@ def build_featured_workspace(
         selected.append({
             'featuredId': row.id,
             'statementId': row.polis_statement_id,
-            'text': row.statement_text or statement_text_by_tid.get(row.polis_statement_id),
+            'text': wording(row.polis_statement_id, row.statement_text or
+                            statement_text_by_tid.get(row.polis_statement_id)),
+            'canCorrect': row.polis_statement_id in correctable_tids,
             'systemSuggested': bool(row.suggested_by_system),
+            'hidden': row.polis_statement_id in hidden_tids,
             'provenance': provenance(row.polis_statement_id),
             'arguments': [{
                 'id': argument.id,
@@ -107,7 +155,7 @@ def build_featured_workspace(
         split = percent is not None
         projected_candidates.append({
             'statementId': int(row['tid']),
-            'text': str(row.get('text') or ''),
+            'text': wording(int(row['tid']), str(row.get('text') or '')),
             'seed': bool(row.get('is_seed')),
             'votes': {
                 'agree': agree if split else None,
@@ -139,10 +187,10 @@ def build_featured_workspace(
             'note': 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.',
             'agreementFloor': agreement_floor,
             'agreementMarkShare': agreement_mark_share,
+            'advice': _selection_advice(projected_candidates),
         },
-        # Correcting a statement's text (#600): organizers and site admins, between the
-        # voting rounds and before the informed vote exists.
-        'capabilities': {'manage': True, 'correctText': correction_closed is None},
+        # The organizer also needs verified approval on the individual statement (#757).
+        'capabilities': {'manage': True, 'correctText': bool(correctable_tids)},
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
 

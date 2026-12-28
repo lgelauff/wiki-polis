@@ -66,6 +66,29 @@ scheduler run will respect that choice.
 
 The guards that block or warn on these transitions (hard and soft) are catalogued in [`spec_functional-design.md`](../v2/spec_functional-design.md#phase-control-and-transition-guards).
 
+### Participation after Explore
+
+Organizers and site admins can see return rates on the consultation **Overview**.
+Each percentage uses the people who responded in Explore as its base. Joining alone
+does not count. A pass counts as a response, and changing a response does not add
+another person. The two percentages are independent.
+
+- **Arguments** counts Explore respondents who wrote or rated a visible argument on a featured statement. Reading or skipping a side does not count.
+- **Informed opinion** counts Explore respondents who responded again, using the same two-round match as the report.
+
+If the opening was recorded, the label shows whether someone opened the phase
+manually or a scheduled transition ran. The median time runs from the first opening
+to each returning person's first recorded action, including any intervening pauses.
+For arguments this is the earliest contribution or rating still visible. For the informed
+vote it is the first response, even if the person later changed it. When phases overlap,
+the figures measure participation in both phases regardless of the order of actions.
+
+Rates appear in ten-point ranges until publication. After publication you can also
+see the counts. The Overview omits rates when data cannot be matched or a group is
+too small. Missing timing data or too few returning people leaves out the median.
+The figures use current records and may change with moderation. They do not measure
+who saw an announcement or whether the schedule caused anyone to return.
+
 ## What a statement is
 
 A **statement** is the atomic unit participants vote on: a single declarative claim, one
@@ -206,6 +229,19 @@ off-topic or duplicate statements. **Consequences either way:** over-moderating 
 the opinion map toward your own framing and loses real perspectives; under-moderating
 lets abuse and noise degrade the data. When in doubt, leave a non-abusive statement in.
 
+### Correcting spelling and grammar
+
+Organizers and site admins can open **Content → Statements**, choose the approved
+list and use **Correct text** in any phase. Featured statements also have this
+action in the featured list. Use **Suggest different wording** for a change of meaning.
+If the service cannot verify approval, wait for it to recover before saving.
+
+Each correction keeps the original wording, earlier changes and every response.
+Live pages show the latest wording. The moderation log records who made the
+correction and when. A report shows the original and corrected words together.
+A published version stays as issued. Only a site admin can regenerate the report
+to include later corrections, and the previous version remains on file.
+
 ## 5. Read the results
 
 The algorithm reduces the (mostly empty) vote matrix with PCA and clusters participants
@@ -233,6 +269,22 @@ manually. On featured statements participants read, submit, and vote on short pr
 arguments. Keep the set focused: the admin panel recommends a target by the topic's complexity
 tier — **15** featured statements for a *Medium topic* (the default), 8 for a *Simple
 topic*, 24 for a *Complex topic*. Curation quality drives the argument layer.
+
+### Hiding or removing a featured statement
+
+**Hide** a statement under **Moderation → Statements** to reject it. It disappears
+from Explore, Arguments, the informed vote, preliminary results and both report
+previews. It no longer counts towards participants’ progress. You can still find it
+marked **Hidden** under **Moderation → Featured**. Approve it again to bring it back
+with its arguments and votes.
+
+**Remove** a statement under **Moderation → Featured** if you want to keep it in
+Explore but leave it out of the later rounds. Removing it deletes its arguments.
+
+When you publish, the report leaves out hidden statements. If you hid every
+featured statement, it shows the remaining approved Explore statements alone.
+If Proto cannot check moderation, try publishing again later. A published report
+stays as it was until a site admin regenerates it.
 
 ## 7. Review results and publish (the preliminary-results window)
 

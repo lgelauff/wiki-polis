@@ -64,6 +64,7 @@ def source(app):
 def _body(source_id, *, seeds='none', roles=False, **overrides):
     body = {
         'slug': 'the-copy', 'title': 'The copy', 'introMarkdown': 'Intro',
+        'homeWiki': 'metawiki', 'homeLanguage': 'nl',
         'outroMarkdown': 'Outro', 'accessPolicy': 'invite_only', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': 'copy1234567',
         'duplicate': {'sourceId': source_id, 'seedStatements': seeds, 'roles': roles},

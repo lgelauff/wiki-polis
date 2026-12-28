@@ -1,8 +1,9 @@
+import {ConductLink} from './conduct-link';
 import {LegacyShell} from './legacy-shell';
 
 /** The privacy notice (#569). This page is the source of the text; v2/pub_privacy.md is
  *  kept in step with it by hand. The DRAFT banner stays until legal and comms have
- *  reviewed it. English only, like the other guidance pages. */
+ *  reviewed it. The notice is in English. The conduct link uses the interface language. */
 
 export function PrivacyPage() {
   return (
@@ -26,12 +27,14 @@ export function PrivacyPage() {
           <ul className="accept-summary-list">
             <li>Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.</li>
             <li>If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.</li>
+            <li>If you request a consultation, site administrators can see your Wikimedia username, proposed title and purpose. You can read their decision on your consultations page. The request is separate from your votes.</li>
             <li>If an organizer invited you by username: that username, and your user ID once you have logged in.</li>
             <li>When you log in, we may verify your eligibility through the canivote service.</li>
             <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>
             <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
             <li>If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.</li>
             <li>When you tick the consent box: when you ticked it, and which wording you agreed to.</li>
+            <li>When you turn an optional feature such as writing tips on or off, we save that setting with your account. It follows your Wikimedia account across consultations and devices. An access code keeps its own settings for its consultation. Practice settings belong to the practice guest. To study how statement order affects responses, we also record when you change the order of rewordings and which setting you select. We record when you finish each pack of statements, how many responses it covers and when you first open your own review or the comparison with others. These records contain no vote choices or statement text.</li>
             <li>A notification preference, if you set one (see <em>Email and notifications</em>). The two options are wiki-mail and a message on your Wikimedia talk page.</li>
           </ul>
           <p>We never see or store your email address.</p>
@@ -68,6 +71,7 @@ export function PrivacyPage() {
 
         <div className="landing-section">
           <h2>How your opinions stay private</h2>
+          <p>If you use a Wikimedia account, you can open Your contributions on the consultations page. Only you can see this overview of your counts and milestones across consultations. It leaves out practice activity, pseudonyms and how you voted. Proto calculates it when you open it and does not save a separate profile.</p>
           <p>
             While a conversation is collecting opinions, no screen shows who voted what on statements — not to other
             participants, not to the public. Organizers and moderators can see, for each participant, how many statements
@@ -90,7 +94,8 @@ export function PrivacyPage() {
             close only if at least 25 people took part and every group has at least 10 people. The organizer decides when
             results open and publishes the final report, which closes the consultation; nobody can join after that.
           </p>
-          <p>Make sure to not give away your identity in the way you phrase your statements and arguments though.</p>
+          <p>Proto stores a public copy and a more detailed organizer copy of the report at publication. If a site administrator regenerates the report, earlier dated versions remain available. Anyone can read the public versions. Only organizers and site administrators can read the detailed earlier versions. Stored copies omit your personal answer markers, pseudonym and choice about showing your name.</p>
+          <p>When statement checks are on, submitting a draft sends it to this site for advice before it is added. Proto does not log the draft or send it to a third party for these checks. Check for identifying details yourself before submitting.</p>
         </div>
 
         <div className="landing-section">
@@ -127,6 +132,7 @@ export function PrivacyPage() {
 
         <div className="landing-section">
           <h2>Moderation</h2>
+          <p><ConductLink /></p>
           <p>
             If a moderator bans or unbans someone in a conversation, the conversation&apos;s moderation log records the
             date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until
@@ -134,6 +140,11 @@ export function PrivacyPage() {
             log. After it closes, anyone can read it, without the dates and with
             &quot;a participant&quot; in place of each pseudonym; the moderator&apos;s username stays. The
             consultation&apos;s moderators and organizers still see the full log.
+          </p>
+          <p>
+            The log also lists decisions on statements and arguments. It identifies the moderator and the item, never the author.
+            Readers can see approved statements and visible arguments on approved featured statements.
+            The consultation’s moderators and organizers can also see hidden and waiting statements.
           </p>
         </div>
 
@@ -164,14 +175,15 @@ export function PrivacyPage() {
             you can no longer do it. This is voluntary — and once you do it the connection is permanent: it stays on the
             record and is not designed to be reversible. If you never choose this, no such public connection is ever made.
           </p>
+          <p>If you wrote a featured statement, you can separately create an unlisted link showing your Wikimedia username, the consultation title and your statement. Anyone with the link can read it or share it. You must confirm each action, including creating or revoking a link. Revoking the link stops access through it. Copies others made may remain.</p>
         </div>
 
         <div className="landing-section">
           <h2>How long we keep things</h2>
           <ul className="accept-summary-list">
             <li>Your opinions (under your pseudonym) are kept forever so results and any published datasets stay valid. Because they are part of a community process, we are unable to delete them unless there are exceptional reasons to do so (e.g. a mistaken copypaste of private data or breach of the Code of Conduct)</li>
-            <li>The internal link between your Wikimedia account and your pseudonym is never public. We intend to remove it 180 days after a conversation closes. That removal is not automated yet; until it is, the link is kept.</li>
-            <li>A public connection you chose to make (above) is permanent, by your choice.</li>
+            <li>We intend to remove the internal link between your Wikimedia account and your consultation pseudonym 37 days after the final report is first published. This change is pending. The link is currently kept. Before removal starts, we need to reconcile that deadline with the current 60-day period for deciding whether to show your name.</li>
+            <li>If you choose to link your username publicly to your pseudonym, that choice is permanent. The separate link to a featured statement can be revoked.</li>
             <li>You cannot ask us to delete the internal link early: otherwise someone could influence a consultation and then erase the evidence.</li>
           </ul>
         </div>

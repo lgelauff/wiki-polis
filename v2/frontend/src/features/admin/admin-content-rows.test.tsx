@@ -35,14 +35,14 @@ function statement(id: number, moderation: Statement['moderation']): Statement {
   };
 }
 
-function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; hidden?: Statement[]}) {
+function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; hidden?: Statement[]}, correctText = false) {
   server.use(http.get(STATEMENTS_URL, () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     statements: {pending: lists.pending ?? [], approved: lists.approved ?? [], hidden: lists.hidden ?? []},
     moderationPolicy: {mode: 'moderate', newStatements: 'pending', available: true},
     dataAvailability: {statements: true},
     seeding: {allowed: true, lockReason: null, maxStatementsPerImport: 20, maxCharactersPerStatement: 280},
-    capabilities: {moderate: true, seed: true},
+    capabilities: {moderate: true, seed: true, correctText},
     links: {self: STATEMENTS_URL, lifecycle: '/admin/conversations/7'},
   }})));
   server.use(http.put(url('/api/v1/admin/conversations/7/statements/:statementId/moderation'),
@@ -54,9 +54,9 @@ function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; h
     }));
 }
 
-function renderPage(element: React.ReactNode, path: string) {
+function renderPage(element: React.ReactNode, path: string, client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Suspense fallback={null}>
           <MessageProvider locale="en">{element}</MessageProvider>
@@ -78,6 +78,7 @@ test('a Statements row shows its number as a muted suffix', async () => {
   const number = within(rowOf(12)).getByText('#13', {exact: false});
   expect(number).toHaveClass('admin-row__suffix');
   expect(number.textContent?.trim()).toBe('#13');
+  expect(screen.queryByText(m('featured-correct-button'))).toBeNull();
 });
 
 test('a moderation action keeps focus on the list and says what it did', async () => {
@@ -347,7 +348,7 @@ test('the seed form can add a meta statement, and says when the mark failed', as
   fireEvent.submit(text.closest('form')!);
 
   await waitFor(() => expect(bodies).toEqual([
-    {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true},
+    {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true, review: true},
   ]));
   expect(await screen.findByText(m('flash-seed-added-meta-failed', 43))).toBeVisible();
 });
@@ -364,7 +365,8 @@ test('three meta statements get no note; a fourth, approved or waiting, does', a
   });
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
 });
 
 test('the fourth meta statement brings the note, as text and not as an alert', async () => {
@@ -389,7 +391,8 @@ test('hidden meta statements are not counted', async () => {
   });
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
 });
 
 test('marking the fourth meta statement shows the note without a reload', async () => {
@@ -401,7 +404,102 @@ test('marking the fourth meta statement shows the note without a reload', async 
   }}));
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
   fireEvent.click(toggleOf(12));
   await waitFor(() => expect(metaNote(4)).toBeVisible());
+});
+
+
+test('an organizer can correct an approved nonfeatured statement in place', async () => {
+  const row = statement(12, 'approved');
+  serveWorkspace({approved: [row], pending: [statement(14, 'pending')]}, true);
+  const sent: unknown[] = [];
+  server.use(http.put(url('/api/v1/admin/conversations/7/statements/12/text'), async ({request}) => {
+    sent.push({body: await request.json(), token: request.headers.get('X-CSRFToken')});
+    row.text = 'Corrected text.';
+    return HttpResponse.json({data: {statementId: 12, featuredId: null, text: row.text, changed: true}});
+  }));
+  const client = createQueryClient();
+  const map = ['conversation-output', 'community-strategy', 'argument-map'];
+  const version = ['results-report-version', 'community-strategy', 9, false];
+  const other = ['conversation-output', 'other', 'argument-map'];
+  for (const key of [map, version, other]) client.setQueryData(key, 'saved');
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements', client);
+
+  const name = `${m('featured-correct-button')} — #13`;
+  fireEvent.click(await screen.findByRole('button', {name}, {timeout: 10_000}));
+  const field = screen.getByRole('textbox', {name: m('featured-correct-label', 13)});
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('Statement text 12.');
+  fireEvent.change(field, {target: {value: ' Corrected text. '}});
+  fireEvent.click(within(rowOf(12)).getByRole('button', {name: m('admin-save')}));
+  await waitFor(() => expect(field).not.toBeInTheDocument());
+  expect(await screen.findByText('Corrected text.')).toBeVisible();
+  expect(client.getQueryData(map)).toBeUndefined();
+  expect(client.getQueryData(other)).toBe('saved');
+  expect(client.getQueryData(version)).toBe('saved');
+  expect(sent).toEqual([{body: {text: 'Corrected text.'}, token: 't'}]);
+  await waitFor(() => expect(screen.getByRole('button', {name})).toHaveFocus());
+
+  fireEvent.click(screen.getByRole('button', {name: new RegExp(m('admin-moderation-state-unmoderated'))}));
+  expect(await screen.findByText('Statement text 14.')).toBeVisible();
+  expect(screen.queryByText(m('featured-correct-button'))).toBeNull();
+});
+
+test('seed advice can be edited away or accepted without changing the author’s text', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({});
+  server.use(http.post(STATEMENTS_URL, async ({request}) => {
+    const body = await request.json() as {text: string; review: boolean};
+    bodies.push(body);
+    if (body.review) return HttpResponse.json({data: {advice: [{row: 1, checks: ['scope']}]}});
+    return HttpResponse.json({data: {
+      statementId: null, derivedFromId: null, provenanceRecorded: null, metaRecorded: null,
+      links: {statements: STATEMENTS_URL},
+    }}, {status: 201});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const box = await screen.findByLabelText(m('stmts-seed-label'));
+  const add = () => fireEvent.click(screen.getByRole('button', {name: m('stmts-seed-submit')}));
+  fireEvent.change(box, {target: {value: 'Every proposal needs discussion.'}});
+  add();
+  expect(await screen.findByText(m('stmts-advice-scope'))).toBeVisible();
+  await waitFor(() => expect(screen.getByText(m('stmts-advice-intro'))).toHaveFocus());
+  expect(box).toHaveValue('Every proposal needs discussion.');
+  expect(bodies).toHaveLength(1);
+  const updated = 'Every major proposal needs discussion.';
+  fireEvent.change(box, {target: {value: updated}});
+  expect(screen.queryByText(m('stmts-advice-scope'))).toBeNull();
+  add();
+  fireEvent.click(await screen.findByRole('button', {name: m('stmts-advice-add')}));
+  await waitFor(() => expect(box).toHaveValue(''));
+  expect(bodies.slice(1)).toEqual([true, false].map(review => ({
+    text: updated, derivedFromId: null, isMeta: false, review,
+  })));
+});
+
+test('bulk advice points to the pasted line and preserves all lines when confirmed', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({});
+  server.use(http.post(url('/api/v1/admin/conversations/7/statement-imports'), async ({request}) => {
+    const body = await request.json() as {statements: string[]; review: boolean};
+    bodies.push(body);
+    if (body.review) return HttpResponse.json({data: {advice: [{row: 2, checks: ['form']}]}});
+    return HttpResponse.json({data: {
+      outcome: {imported: 2, skippedExisting: 0, skippedDuplicateInput: 0, failedUpstream: 0},
+      links: {statements: STATEMENTS_URL},
+    }});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const box = await screen.findByLabelText(m('stmts-import-label'));
+  const statements = ['First statement.', 'Should we have a second?'];
+  fireEvent.change(box, {target: {value: statements.join('\n\n')}});
+  fireEvent.click(screen.getByRole('button', {name: m('stmts-import-submit')}));
+  const line = await screen.findByText(m('stmts-advice-line', 3));
+  expect(line.closest('li')).toHaveTextContent(m('stmts-advice-form'));
+  expect(box).toHaveValue(statements.join('\n\n'));
+  fireEvent.click(screen.getByRole('button', {name: m('stmts-advice-import')}));
+  await waitFor(() => expect(box).toHaveValue(''));
+  expect(bodies).toEqual([{statements, review: true}, {statements, review: false}]);
 });

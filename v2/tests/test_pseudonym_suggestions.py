@@ -36,7 +36,7 @@ def used_names(app, conversation):
 def _draws(names):
     """A stand-in for coolname that hands out ``names`` in order, over and over."""
     source = itertools.cycle(names)
-    return patch('app.coolname.generate_slug', side_effect=lambda _words: next(source))
+    return patch('coolname.generate_slug', side_effect=lambda _words: next(source))
 
 
 class _PseudonymLookups:

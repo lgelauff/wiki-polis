@@ -68,6 +68,7 @@ test('a report without meta statements has neither section', async () => {
 test('the overall answers are shown without the per-group section when the server sends only those', async () => {
   renderReport({...base, metaStatements: overall});
   expect(await screen.findByRole('heading', {name: '(report-meta-heading)'}, {timeout: 5000})).toBeVisible();
+  expect(screen.getByText('(report-meta-excluded: 1)')).toBeVisible();
   expect(screen.getByText(META)).toBeVisible();
   expect(screen.queryByRole('heading', {name: '(report-meta-by-group-heading)'})).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -86,7 +87,10 @@ test('the per-group table has headers, and hidden counts are shown as text', asy
     ],
   }});
   expect(await screen.findByRole('heading', {name: '(report-meta-by-group-heading)'}, {timeout: 5000})).toBeVisible();
+  expect(screen.getByText('(report-meta-by-group-intro)')).toBeVisible();
+  expect(screen.getByText('(report-meta-privacy-rule: (results-count-under: 5))')).not.toBeVisible();
   const table = screen.getByRole('table', {name: META});
+  expect(table).toBeVisible();
   expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
     '(conv-vote-agree)', '(report-col-no-opinion)', '(conv-vote-disagree)',
   ]);
@@ -125,4 +129,13 @@ test('a withheld block is one line, without a table', async () => {
   expect(await screen.findByText('(report-meta-by-group-withheld)', {}, {timeout: 5000})).toBeVisible();
   expect(screen.queryByText('(report-meta-by-group-intro)')).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+
+test('a corrected meta statement shows the original, the correction and the response note', async () => {
+  renderReport({...base, metaStatements: [{...overall[0]!, statement: 'One claim.', originalStatement: 'One cliam.'}]});
+  await screen.findByRole('heading', {name: '(report-meta-heading)'}, {timeout: 5000});
+  expect(document.querySelector('.report-stmt-text del')).toHaveTextContent('cliam');
+  expect(document.querySelector('.report-stmt-text ins')).toHaveTextContent('claim');
+  expect(document.querySelector('.report-corrected-note')).toBeVisible();
 });

@@ -6,6 +6,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
+import {AdminArgumentsPage, possibleDuplicates} from './admin-arguments-page';
 import {AdminParticipantsPage} from './admin-participants-page';
 import {AdminStatementsPage} from './admin-statements-page';
 import {MessageProvider} from '../../i18n/messages';
@@ -64,7 +65,7 @@ function list() {
 
 const csrf = 'test-csrf-token';
 
-test('the Content section is Statements and Participants, each marked in the strip', async () => {
+test('the Content section is Statements, Arguments and Participants, each marked in the strip', async () => {
   serveWorkspace({pending: [], approved: [], hidden: []});
   renderContent(<AdminStatementsPage conversationId={7} csrfToken={csrf} />,
     '/admin/conversations/7/content/statements');
@@ -76,10 +77,11 @@ test('the Content section is Statements and Participants, each marked in the str
   expect(screen.queryByRole('heading', {name: 'Statements'})).toBeNull();
   const strip = screen.getByRole('navigation', {name: 'Content'});
   expect(within(strip).getAllByRole('link').map((link) => link.textContent))
-    .toEqual(['Statements', 'Participants']);
+    .toEqual(['Statements', 'Arguments', 'Participants']);
   expect(within(strip).getAllByRole('link').map((link) => link.getAttribute('href')))
     .toEqual([
       '/admin/conversations/7/content/statements',
+      '/admin/conversations/7/content/arguments',
       '/admin/conversations/7/content/participants',
     ]);
   expect(within(strip).getByRole('link', {name: 'Statements'}))
@@ -303,6 +305,8 @@ test('seeding and importing are still on this page', async () => {
   expect(screen.getByLabelText('Statement text (max 280 characters)')).toBeVisible();
   expect(screen.getByRole('button', {name: 'Add seed statement'})).toBeVisible();
   expect(screen.getByRole('button', {name: 'Import statements'})).toBeVisible();
+  expect(screen.getByLabelText('Statements (one per line)')).toHaveAccessibleDescription(
+    /up to 280 characters each. Blank lines are ignored/);
   // The Approval control is a setting, and lives on Settings > Basics (#478).
   expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
 });
@@ -390,19 +394,16 @@ test('while seeding is closed its forms are not shown, and nothing explains why'
   expect(list().getByRole('listitem')).toHaveTextContent('Statement number 5.');
 });
 
-test('the statement page names the one thing it cannot show yet', async () => {
-  serveWorkspace({pending: [], approved: [], hidden: []});
-  renderContent(<AdminStatementsPage conversationId={7} csrfToken={csrf} />,
-    '/admin/conversations/7/content/statements');
-
-  await screen.findByRole('heading', {name: 'Content', level: 1}, {timeout: 10_000});
-  const lines = page().getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toHaveTextContent(
-    'Also coming: the arguments of this consultation as a list of their own'
-    + ' — not available yet (#664)',
-  );
-  expect(lines[0]).toHaveAttribute('lang', 'en');
+test('Arguments shows the parent statement, filters and moderation controls', async () => {
+  renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/arguments');
+  await screen.findByText('A useful supporting argument.');
+  expect(page().getByRole('link', {name: 'Arguments'})).toHaveAttribute('aria-current', 'page');
+  expect(page().getByText(/An approved seed statement/)).toBeVisible();
+  expect(page().getByText(/quiet-otter/)).toBeVisible();
+  expect(page().getByRole('button', {name: /^Hide/})).toBeVisible();
+  fireEvent.change(page().getByLabelText('Show arguments'), {target: {value: 'hidden'}});
+  expect(page().getByText('No arguments match this filter.')).toBeVisible();
 });
 
 test('participants are one row each, with today’s figures and the access control', async () => {
@@ -437,20 +438,30 @@ test('participants are one row each, with today’s figures and the access contr
   expect(row.textContent?.match(/since/g)).toHaveLength(1);
 });
 
-test('participants says once what the roster cannot answer yet', async () => {
+test('the access-code roster links only to consultation totals', async () => {
+  server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', location.origin).toString(),
+    () => HttpResponse.json({data: {conversation: {gatingType: 'voucher'}}})));
   renderContent(<AdminParticipantsPage conversationId={7} csrfToken={csrf} />,
     '/admin/conversations/7/content/participants');
-
-  await screen.findByRole('heading', {name: 'Content', level: 1}, {timeout: 10_000});
-  const lines = page().getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toHaveTextContent(
-    'Also coming: the moderator and organizer roles per person, their batch,'
-    + ' and the day they joined — not available yet (#664)',
-  );
-  expect(lines[0]).toHaveAttribute('lang', 'en');
+  const link = await screen.findByRole('link', {name: 'View totals by code batch'});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/settings/vouchers');
+  expect(link.closest('.admin-row')).toBeNull();
+  expect(screen.getByText(/protects each participant’s pseudonym/)).toBeVisible();
 });
-test('under a key-id catalogue Statements is all keys, but for its data and coming line', async () => {
+
+test('participants have their local roles and join day without a time of day', async () => {
+  server.use(http.get(new URL('/api/v1/admin/conversations/7/participants', location.origin).toString(),
+    () => HttpResponse.json({data: {participants: [{
+      participantId: 1, username: 'Example editor', pseudonym: 'quiet-otter', roles: ['moderator', 'organizer'],
+      joinedOn: '2026-07-14', arguments: {submitted: 0, prioritized: 0}, access: {banned: false},
+    }], dataAvailability: {statementProgress: true}}})));
+  renderContent(<AdminParticipantsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/participants');
+  await screen.findByText('Joined 14 Jul 2026', {exact: false});
+  expect(list().getByRole('listitem')).toHaveTextContent('Moderator · Organizer · Joined 14 Jul 2026');
+});
+
+test('under a key-id catalogue Statements is all keys, apart from its data', async () => {
   renderAsQqx();
   serveWorkspace({pending: [], approved: [statement(5)], hidden: []});
   render(
@@ -466,6 +477,61 @@ test('under a key-id catalogue Statements is all keys, but for its data and comi
   await screen.findByRole('heading', {name: '(admin-shell-content)', level: 1}, {timeout: 10_000});
   expect(untranslatedCopy([document.querySelector('.admin-page')], [
     'Statement number 5.',
-    'Also coming: the arguments of this consultation as a list of their own — not available yet (#664)',
   ])).toEqual([]);
+});
+
+test('Arguments can be found and moderated in their own list', async () => {
+  renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/arguments');
+  expect(await screen.findByText('A useful supporting argument.')).toBeVisible();
+  expect(screen.getByRole('button', {name: /Hide .*A useful supporting argument/})).toBeVisible();
+  const search = screen.getByRole('searchbox', {name: 'Search arguments'});
+  fireEvent.change(search, {target: {value: 'absent'}});
+  expect(screen.queryByText('A useful supporting argument.')).toBeNull();
+  fireEvent.change(search, {target: {value: 'USEFUL'}});
+  expect(screen.getByText('A useful supporting argument.')).toBeVisible();
+});
+
+test('possible duplicates compare wording on the same side only', () => {
+  const base = {createdAt: null, proposerPseudonym: null, hidden: false, side: 'pro' as const};
+  const text = 'These changes would benefit all local communities';
+  const hints = possibleDuplicates([
+    {...base, id: 1, body: text},
+    {...base, id: 2, body: text.toUpperCase() + '!'},
+    {...base, id: 3, body: text.replace('local', 'rural')},
+    {...base, id: 4, side: 'con', body: text},
+    {...base, id: 5, body: 'A different idea'},
+  ]);
+  expect([...hints.keys()].sort()).toEqual([1, 2, 3]);
+});
+
+test('a moderator can keep one visible argument and restore the other with its own ratings', async () => {
+  const base = new URL('/api/v1/admin/conversations/7/', location.origin);
+  const sent: unknown[] = [];
+  const original = {id: 20, side: 'pro', body: 'Local budgets help.', hidden: false};
+  const duplicate = {...original, id: 21, body: 'Local budgets help!'};
+  server.use(
+    http.get(new URL('featured-statements', base).toString(), () => HttpResponse.json({data: {selected: [{
+      statementId: 7, text: 'More autonomy', hidden: false, arguments: [original, duplicate],
+    }]}})),
+    http.put(new URL('featured-arguments/21', base).toString(), async ({request}) => {
+      const body = await request.json() as {hidden: boolean};
+      sent.push({body, csrf: request.headers.get('X-CSRFToken')});
+      duplicate.hidden = body.hidden;
+      return HttpResponse.json({data: {argumentId: 21, hidden: body.hidden, changed: true}});
+    }),
+  );
+  renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/arguments');
+  const filter = await screen.findByRole('checkbox', {name: 'Show possible duplicates only'});
+  expect(screen.queryByRole('button', {name: /as a duplicate/})).toBeNull();
+  fireEvent.click(filter);
+  expect(screen.getByText(/Ratings stay with each argument/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Hide #21 as a duplicate of #20'}));
+  const restore = await screen.findByRole('button', {name: /Unhide — Local budgets help!/});
+  expect(screen.queryByRole('button', {name: /as a duplicate/})).toBeNull();
+  expect(sent).toEqual([{body: {hidden: true, duplicateOf: 20}, csrf}]);
+  fireEvent.click(restore);
+  expect(await screen.findByRole('button', {name: 'Hide #21 as a duplicate of #20'})).toBeVisible();
+  expect(sent[1]).toEqual({body: {hidden: false}, csrf});
 });

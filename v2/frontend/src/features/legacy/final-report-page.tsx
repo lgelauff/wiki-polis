@@ -1,6 +1,10 @@
+import {downloadCsv} from '../../csv';
+import {canDownloadStatements, statementCsv} from './report-statements';
+import {PhaseSymbol} from './phase-symbol';
 import {useRef, type RefObject} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
+import type {ReactNode} from 'react';
 import type {components} from '../../api/schema';
 import {regenerateResultsReport, resultsReportQuery, sessionQuery} from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
@@ -11,12 +15,15 @@ import {useDateFormat} from '../../i18n/dates';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
+import {GroupProfile} from './group-profile';
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
+import {OwnNumber} from './report-own-number';
+import {ReportExplanation, useExpandOnPrint} from './report-explanation';
 import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
-import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
+import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -48,8 +55,6 @@ function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
   const statements = report.moderation.excludedStatements ?? 0;
-  const participants = report.moderation.excludedParticipants ?? 0;
-  const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
   return <>
     <h3 className="report-section-sub-heading">{msg('report-participation-heading')}</h3>
     <div className="report-stats-row">
@@ -66,7 +71,9 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
-    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
+    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">
+      {msg('report-moderation-applied')} {msg('report-moderation-stmts', statements)}
+    </p>}
     {!report.dataAvailability.detailedCounts && <p className="muted" style={{fontSize: 13, marginTop: '.5rem'}}>{msg('report-participation-unavailable')}</p>}
   </>;
 }
@@ -84,9 +91,28 @@ function InformedRoundPending({heading, sub}: {heading: string; sub?: string}) {
  *  on each side the most supported first, the top three open and the rest behind "more"
  *  (#729). The server sends them in the report preview and in the full final report;
  *  a published report without any leaves the section out. */
+function argumentRows(report: Report) {
+  return argued(report).map((statement, order) => ({statement, order})).sort(byNumber);
+}
+
+/** Reuse the published ranking. Neither the live tab nor a privileged preview is
+ *  a source for the download. Never serialize a whole statement or its votes. */
+export function publishedArguments(report: Report) {
+  if (report.publication !== 'final' || report.notPublished) return [];
+  return argumentRows(report).map(({statement}) => ({
+    statement: statement.statement, for: statement.arguments!.for, against: statement.arguments!.against,
+  }));
+}
+
 function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
-  const rows = argued(report).map((statement, order) => ({statement, order})).sort(byNumber);
+  const locale = useLocale();
+  const argument = (text: string, index: number, own: number | undefined) =>
+    <p className="p6-arg-item" key={index}>
+      {own === index && <><OwnNumber label={msg('report-own-argument')}>{formatCount(locale, index + 1)}</OwnNumber>{' '}</>}
+      {text}
+    </p>;
+  const rows = argumentRows(report);
   if (rows.length === 0 && report.publication !== 'preview') return null;
   return <section className="report-section" aria-labelledby="report-arguments">
     <h2 className="report-section-heading" id="report-arguments">{msg('report-argmap-heading')} <PhaseSymbol phase="argument_mapping" /></h2>
@@ -102,10 +128,12 @@ function ArgumentMap({report}: {report: Report}) {
               .filter(([, items]) => items.length > 0)
               .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
                 <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
-                {items.slice(0, ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                {items.slice(0, ARGUMENT_ROWS).map((text, index) =>
+                  argument(text, index, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
                 {items.length > ARGUMENT_ROWS && <details className="report-more">
                   <summary>{msg('report-hl-more', items.length - ARGUMENT_ROWS)}</summary>
-                  {items.slice(ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                  {items.slice(ARGUMENT_ROWS).map((text, index) =>
+                    argument(text, index + ARGUMENT_ROWS, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
                 </details>}
               </div>)}
           </div>
@@ -119,7 +147,6 @@ function OpinionGroups({groups, heading, preview, id}: {
   groups: Report['opinionGroups']; heading: string; preview: boolean; id?: string;
 }) {
   const msg = useMessage();
-  const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div>
@@ -135,11 +162,7 @@ function OpinionGroups({groups, heading, preview, id}: {
             : msg('results-participant-range', formatCount(group.memberCount))}
         </span>}
       </p>
-      {group.positions.map((position, index) => <div className="results-row" key={`${position.choice}-${index}`}>
-        <span className={`results-badge results-${position.choice}`}>{position.choice === 'agree' ? msg('report-badge-agree') : msg('report-badge-disagree')}</span>
-        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage)}</span>}
-        <span className="results-text">{msg('conv-results-quoted', position.statement)}</span>
-      </div>)}
+      {!group.belowFloor && <GroupProfile positions={group.positions} />}
     </div>)}
   </div>;
 }
@@ -180,9 +203,10 @@ function MetaStatements({report}: {report: Report}) {
   if (statements.length === 0) return null;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-meta-heading')}</h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-intro')}</p>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-excluded', statements.length)}</p>
     {statements.map((item, index) => <div className="report-stmt-row" key={index}>
-      <p className="report-stmt-text">{item.statement}</p>
+      <p className="report-stmt-text"><StatementLine statement={{originalStatement: null, ...item}} /></p>
+      <CorrectedNote statement={{originalStatement: null, ...item}} />
       <LegacyVoteBar tally={item.tally} floor={report.dataAvailability.responseFloor} />
     </div>)}
   </div>;
@@ -209,6 +233,7 @@ function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: n
  *  site admins receive this block; for everyone else the server leaves it out. */
 function MetaStatementsByGroup({report}: {report: Report}) {
   const msg = useMessage();
+  const locale = useLocale();
   const block = report.metaStatementsByGroup;
   if (!block) return null;
   const heading = <h2 className="report-section-heading">{msg('report-meta-by-group-heading')}</h2>;
@@ -218,7 +243,10 @@ function MetaStatementsByGroup({report}: {report: Report}) {
   </div>;
   return <div className="report-section">
     {heading}
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-by-group-intro')}</p>
+    <p className="muted report-rule">{msg('report-meta-by-group-intro')}</p>
+    <ReportExplanation heading={msg('report-meta-privacy-heading')}>
+      <p className="muted report-rule">{msg('report-meta-privacy-rule', msg('results-count-under', formatCount(locale, block.smallCountLimit)))}</p>
+    </ReportExplanation>
     {block.statements.map((item, index) => item.status === 'withheld'
       ? <div className="report-stmt-row" key={index}>
         <p className="report-stmt-text">{item.statement}</p>
@@ -245,8 +273,7 @@ function MetaStatementsByGroup({report}: {report: Report}) {
  *  the preliminary results use) and leaves out the shift column's explanation. */
 function Methodology({informed, preview, floor}: {informed: InformedRound; preview: boolean; floor: number}) {
   const msg = useMessage();
-  return <div id="methodology">
-    <h3 className="report-section-sub-heading">{msg('report-methodology-heading')}</h3>
+  return <ReportExplanation id="methodology" heading={msg('report-methodology-heading')}>
     <h4 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
     <p className="muted" style={{fontSize: 13}}>{msg(preview ? 'conv-preliminary-methodology' : 'report-methodology-disclosure')}</p>
@@ -264,12 +291,12 @@ function Methodology({informed, preview, floor}: {informed: InformedRound; previ
     </>}
     <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
-  </div>;
+  </ReportExplanation>;
 }
 
 /** The sections in their fixed order (#724): Highlights, Responses, then the parts later
  *  issues rebuild (arguments, opinion landscape, participant questions), as they are. */
-function ResultsBody({report}: {report: Report}) {
+function ResultsBody({report, printOnly}: {report: Report; printOnly: boolean}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
@@ -282,18 +309,15 @@ function ResultsBody({report}: {report: Report}) {
   const informed = informedRound(report);
   const preview = report.publication === 'preview';
   return <>
+    <p className="muted report-rule">{msg('report-response-floor', report.dataAvailability.responseFloor)}</p>
     <ReportHighlights report={report} />
     <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
-      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
+      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} printOnly={printOnly} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportFamilies report={report} />
     <ArgumentMap report={report} />
     <ReportLandscape report={report} />
-    {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
-      <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
-      <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
-    </div>}
     <MetaStatements report={report} />
     <MetaStatementsByGroup report={report} />
   </>;
@@ -335,6 +359,8 @@ function HowToRead({report}: {report: Report}) {
     </div>
     {report.resultsAvailable && <Methodology informed={informed} preview={preview} floor={report.dataAvailability.responseFloor} />}
     {(report.resultsAvailable || report.participation.matchedRounds != null) && <ParticipationSummary report={report} />}
+    {report.publication === 'final' && !report.notPublished && report.moderation.excludedParticipants != null &&
+      <p className="muted report-rule">{msg('report-moderation-parts', report.moderation.excludedParticipants)}</p>}
   </section>;
 }
 
@@ -359,7 +385,7 @@ function RegenerateReport({report}: {report: Report}) {
 
 /** The published report's own actions (#759): the HTML file and the browser's print view
  *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both. */
-function ReportActions({report, reportRef}: {report: Report; reportRef: RefObject<HTMLDivElement | null>}) {
+function ReportActions({report, reportRef, anonymous}: {report: Report; reportRef: RefObject<HTMLDivElement | null>; anonymous: boolean}) {
   const msg = useMessage();
   const dates = useDateFormat();
   function download() {
@@ -367,8 +393,22 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
     const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
     downloadFile(reportHtml(reportRef.current, {title: report.title, note}), `${report.slug}-report.html`, 'text/html;charset=utf-8');
   }
+  const argumentMap = publishedArguments(report);
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
+    {!anonymous && !report.version && <InternalLink href={`/c/${encodeURIComponent(report.slug)}/report?anon=1`}>
+      {msg('report-anonymous')}
+    </InternalLink>}
+    {canDownloadStatements(report) && <button type="button" className="btn-small" onClick={() => {
+      const file = statementCsv(report);
+      if (file) downloadCsv(report.slug + '-statements.csv', file);
+    }}>{msg('report-download-statements')}</button>}
+    {argumentMap.length > 0 && <button type="button" className="btn-small" onClick={() =>
+      downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
+    }>{msg('report-arguments-download')}</button>}
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
+    {report.links.pdf && <InternalLink className="btn-small" href={report.links.pdf} download>
+      {msg('report-download-pdf')}
+    </InternalLink>}
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
@@ -380,7 +420,7 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
   </div>;
 }
 
-/** The archive (#759), site admins only: the earlier versions, newest first, each opening
+/** The archive (#766): the earlier versions, newest first, each opening
  *  on this page, where it can be saved as HTML. */
 function EarlierVersions({report}: {report: Report}) {
   const msg = useMessage();
@@ -393,7 +433,33 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report}: {report: Report}) {
+/** The shared page, saved HTML and publication PDF. The PDF supplies no reader controls. */
+export function ReportDocument({report, children, printOnly = false}: {report: Report; children?: ReactNode; printOnly?: boolean}) {
+  const dates = useDateFormat();
+  const msg = useMessage();
+  const preview = report.publication === 'preview';
+  const subtitle = msg(preview ? 'report-subtitle-preview' : 'report-subtitle');
+  return <>
+    <div className="report-header">
+      <div>
+        <h1 className="report-title">{report.title}</h1>
+        <p className="report-subtitle">{report.closedAt
+          ? msg('report-subtitle-closed', subtitle, dates.date(report.closedAt))
+          : subtitle}</p>
+      </div>
+      {preview
+        ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
+        : <span className="report-badge">{msg('report-badge-final')}</span>}
+    </div>
+    {children}
+    <ReportTimeline report={report} />
+    <ReportContents report={report} />
+    <ResultsBody report={report} printOnly={printOnly} />
+    <HowToRead report={report} />
+  </>;
+}
+
+export function FinalReportLegacyPage({report, previewControls, anonymous = false}: {report: Report; previewControls?: ReactNode; anonymous?: boolean}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
   // The report preview (never published) is marked on the page itself, so a
@@ -403,33 +469,27 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
   // The published report, not a preview of it: the one that is stored and can be saved.
   const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
-  const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
-  return <LegacyShell {...shellTitle} headerCrumb={<span className="header-crumb">
+  const subtitle = msg(preview ? 'report-subtitle-preview' : 'report-subtitle');
+  const shellTitle = preview ? {title: msg('output-doc-title', subtitle, report.title)} : {};
+  useExpandOnPrint(reportRef);
+  return <LegacyShell {...shellTitle} hideIdentity={anonymous} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>
     <span>{truncated(report.title, 40)}</span>
     <span className="header-crumb-sep">/</span>
     <span>{msg('report-crumb')}</span>
   </span>}>
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
+      {previewControls}
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
-      {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
+      {/* An archived version (#766): marked on the page and in its HTML file. */}
       {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
       <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
-      <div className="report-header">
-        <div>
-          <h1 className="report-title">{report.title}</h1>
-          <p className="report-subtitle">{`${msg(preview ? 'report-subtitle-preview' : 'report-subtitle')}${report.closedAt ? ` ${msg('report-closed-suffix')} ${dates.date(report.closedAt)}` : ''}`}</p>
-        </div>
-        {preview
-          ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
-          : <span className="report-badge">{msg('report-badge-final')}</span>}
-      </div>
-      {published && <ReportActions report={report} reportRef={reportRef} />}
-      <ReportTimeline report={report} />
-      <ReportContents report={report} />
-      <ResultsBody report={report} />
-      <HowToRead report={report} />
+      <ReportDocument report={report}>
+        {published && <ReportActions report={report} reportRef={reportRef} anonymous={anonymous} />}
+        {published && report.viewer.participating && !anonymous &&
+          <p className="muted report-rule">{msg('report-own-note')}</p>}
+      </ReportDocument>
       {report.viewer.revealState === 'open' && report.viewer.participating && <div className="reveal-callout" style={{marginTop: '2rem'}}>
         <p className="reveal-callout-text" dangerouslySetInnerHTML={richHtml(msg('reveal-callout-open-text', escapeHtml(report.viewer.pseudonym ?? '')))} />
         <InternalLink className="reveal-callout-link" href={report.links.identityReveal}>{msg('reveal-callout-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink>

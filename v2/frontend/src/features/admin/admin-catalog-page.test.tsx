@@ -3,16 +3,23 @@ import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {App} from '../../app';
 import {AdminCatalogPage} from './admin-catalog-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {adminCatalogFixture, testMessages} from '../../test/handlers';
+import {adminCatalogFixture, dashboardFixture, testMessages} from '../../test/handlers';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
+
+// Runs when the page first asks for the editor's code.
+const editorLoaded = vi.hoisted(() => vi.fn());
+vi.mock('./markdown-text-editor', async (importOriginal) => {
+  editorLoaded();
+  return importOriginal();
+});
 
 type Row = components['schemas']['AdminCatalog']['conversations'][number];
 
@@ -20,6 +27,7 @@ const CATALOG_URL = new URL('/api/v1/admin', globalThis.location.origin).toStrin
 
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
+    dashboard: dashboardFixture, labels: [], automaticLabels: {phases: [], sizes: null},
     id, slug: `consultation-${id}`, title: `Consultation ${id}`,
     accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z',
     links: {participant: `/c/consultation-${id}`, manage: `/admin/conversations/${id}`},
@@ -91,7 +99,7 @@ test('the page is the site admin dashboard, with the columns it decides on', asy
 
   // Three main rows: the archived one is not among them, and neither is the practice one.
   const rows = within(table).getAllByRole('row').slice(1);
-  expect(rows.map((item) => item.querySelector('td')?.textContent))
+  expect(rows.map((item) => item.querySelector('td a')?.textContent))
     .toEqual(['Consultation 1', 'Consultation 2', 'Consultation 3']);
 });
 
@@ -255,34 +263,51 @@ test('a 403 on the catalogue shows the boundary, not the page', async () => {
   expect(screen.queryByRole('heading', {name: 'Site admin dashboard'})).toBeNull();
 });
 
-test('the two "Also coming" lines are muted English and nothing else', async () => {
-  serve([row(1)]);
+test('dashboard details show the phase, snapshot counts, organizers, last action and code usage', async () => {
+  serve([row(1, {
+    automaticLabels: {phases: [], sizes: {
+      participants: 10, responses: 50, statements: null, takenAt: '2026-09-04T12:00:00Z',
+    }},
+    dashboard: {...dashboardFixture, phases: ['featured_selection'], joined: 18,
+      respondents: 14, responses: 55, organizers: ['Alice', 'Bob'], lastActionDate: '2026-09-03',
+      codeUse: {issued: 16, used: 12, accepted: 23, invalid: 4}},
+  })]);
   renderPage();
-  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
-
-  // The page's own lines; the console frame carries one of its own in the sidebar.
-  const lines = within(document.querySelector<HTMLElement>('.admin-page')!).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(2);
-  expect(lines.map((line) => line.textContent)).toEqual([
-    'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#664)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
-  ]);
-  for (const line of lines) {
-    // The one "Also coming" component and class of the whole console, outside its frame too.
-    expect(line).toHaveClass('admin-shell__coming');
-    expect(line).toHaveAttribute('lang', 'en');
-    // `<main tabindex="-1">` is the frame's skip target, not a control these lines live in.
-    expect(line.closest('a, button')).toBeNull();
-    expect(line).not.toHaveAttribute('tabindex');
-    expect(line.parentElement?.closest('a, button, [tabindex]:not(main)')).toBeNull();
-  }
-  // Last on the page, after everything that works.
-  const page = lines[0]!.parentElement!;
-  expect(Array.from(page.children).slice(-2)).toEqual(lines);
+  const item = await screen.findByRole('row', {name: /Consultation 1/});
+  expect(item).toHaveTextContent(testMessages['phase-label-featured_selection']!);
+  expect(item).toHaveTextContent('18 joined · 14 responded · 55 responses');
+  expect(item).toHaveTextContent('Organizers: Alice, Bob');
+  expect(item).toHaveTextContent('12 of 16 codes used');
+  expect(item).toHaveTextContent('Since counting began: 23 accepted, 4 invalid');
+  expect(item.querySelector('time')).toHaveAttribute('datetime', '2026-09-03');
+  expect(item.querySelector('time')).not.toHaveAttribute('title');
+  expect(item.closest('.admin-page')).not.toHaveTextContent('Also coming:');
 });
 
-test('under a key-id catalogue the page is all keys and the two coming lines', async () => {
+test('following sorts first in the group and hiding can be reversed', async () => {
+  const requests: string[] = [];
+  const first = row(1);
+  const second = row(2);
+  serve([first, second]);
+  server.use(http.put(`${CATALOG_URL}/conversations/2/listing`, async ({request}) => {
+    const {listing} = await request.json() as {listing: components['schemas']['DashboardListing']};
+    requests.push(listing);
+    return HttpResponse.json({data: {...adminCatalogFixture(), conversations: [first,
+      {...second, dashboard: {...second.dashboard, listing}}]}});
+  }));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', {name: 'Follow — Consultation 2'}));
+  await screen.findByRole('button', {name: 'Unfollow — Consultation 2'});
+  expect(within(conversationsTable()).getAllByRole('row')[1]).toHaveTextContent('Consultation 2');
+  fireEvent.click(screen.getByRole('button', {name: 'Hide — Consultation 2'}));
+  fireEvent.click(await screen.findByText('Hidden by me', {selector: 'summary'}));
+  expect(within(conversationsTable()).queryByText('Consultation 2')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Restore — Consultation 2'}));
+  await waitFor(() => expect(within(conversationsTable()).getAllByRole('row')[2]).toHaveTextContent('Consultation 2'));
+  expect(requests).toEqual(['following', 'hidden', 'normal']);
+});
+
+test('under a key-id catalogue the dashboard is all keys and data', async () => {
   renderAsQqx();
   serve([row(1)]);
   const {container} = renderPage('provider');
@@ -294,9 +319,6 @@ test('under a key-id catalogue the page is all keys and the two coming lines', a
   expect(untranslatedCopy([page], [
     // The fixture's own words: participant data is never keyed.
     'Consultation 1', 'consultation-1', 'Config admin', 'adminuser', '— adminuser', 'Full consultation',
-    'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#664)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
   ])).toEqual([]);
 });
 test('the dashboard sits in the console frame, with no consultation sections in it', async () => {
@@ -335,9 +357,16 @@ test('New consultation is folded behind its heading until opened, and stays open
   const fold = heading.closest('details')!;
   expect(fold).not.toHaveAttribute('open');
   expect(within(fold).getByRole('button', {name: 'Create consultation'})).not.toBeVisible();
+  // The list must not wait for the text editors: they load once the form is opened.
+  expect(editorLoaded).not.toHaveBeenCalled();
+  expect(within(fold).queryByText('Introduction (Markdown, optional)')).toBeNull();
   fireEvent.click(heading.closest('summary')!);
   expect(fold).toHaveAttribute('open');
   expect(within(fold).getByRole('button', {name: 'Create consultation'})).toBeVisible();
+  // The other fields stay in view while the editors load.
+  expect(within(fold).getByLabelText('Title')).toBeVisible();
+  await waitFor(() => expect(within(fold).getAllByRole('tablist')).toHaveLength(2));
+  expect(editorLoaded).toHaveBeenCalled();
 });
 
 test('Site admins is one folded section: the list, then the Grant field, under one heading', async () => {
@@ -524,6 +553,7 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   expect(screen.getAllByRole('checkbox')).toHaveLength(1);
   fireEvent.click(choices[2]!);
   fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
+  fireEvent.change(screen.getByLabelText('Polis conversation ID'), {target: {value: 'fresh-polis'}});
   const readsBefore = catalogReads;
   fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
 
@@ -556,4 +586,51 @@ test('a source whose settings cannot be read is said at the form (#408)', async 
 
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(screen.queryAllByRole('radio')).toHaveLength(0);
+});
+
+test('A portable round is previewed with private access and cannot set roles or access', async () => {
+  const fixture = adminCatalogFixture();
+  fixture.creation.mode = 'managed';
+  fixture.wikiOptions = [{id: 'metawiki', approved: false}];
+  server.use(http.get(CATALOG_URL, () => HttpResponse.json({data: fixture})));
+  renderPage();
+  const heading = await screen.findByRole('heading', {name: 'New consultation'});
+  fireEvent.click(heading.closest('summary')!);
+  const input = screen.getByLabelText('Load configuration from a JSON file');
+  const template = {
+    slug: 'next', title: 'Next', introMarkdown: '', outroMarkdown: '', homeLanguage: 'fr',
+    homeWiki: 'metawiki', phaseRoute: 'default_7', argumentTarget: 7,
+    // Forty Python code points, but more than forty UTF-16 code units.
+    round: {version: 1, shortTitle: '🌳'.repeat(40), recommendationTier: 'medium', seedStatements: [{text: 'One seed', meta: false}]},
+  };
+  function load(value: unknown) {
+    fireEvent.change(input, {target: {files: [{size: 300, text: async () => JSON.stringify(value)}]}});
+  }
+  load({...template, accessPolicy: 'public'});
+  expect(await screen.findByRole('alert')).toHaveTextContent('Check the file version');
+  load(template);
+  expect(await screen.findByText('One seed')).toBeVisible();
+  expect(screen.getByLabelText('Home language code')).toHaveValue('fr');
+  expect(screen.getByLabelText('Target number of arguments per featured statement')).toHaveValue(7);
+  expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('reviewing a request opens a private draft and assigning the requester is optional', async () => {
+  const fixture = adminCatalogFixture();
+  fixture.organizerRequests = [{
+    id: 8, username: 'Editor', purpose: 'A private planning note', reason: null, status: 'pending', title: 'Town trees',
+  }];
+  server.use(http.get(CATALOG_URL, () => HttpResponse.json({data: fixture})));
+  renderPage();
+  const heading = await screen.findByRole('heading', {name: 'Consultation requests (1)'});
+  fireEvent.click(heading.closest('summary')!);
+  fireEvent.click(screen.getByRole('button', {name: 'Review and create'}));
+  expect(screen.getByLabelText('Title')).toHaveValue('Town trees');
+  expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
+  const role = screen.getByRole('checkbox', {name: 'Make Editor an organizer of this consultation'});
+  expect(role).toBeChecked();
+  fireEvent.click(role);
+  expect(role).not.toBeChecked();
+  expect(screen.queryByDisplayValue('A private planning note')).toBeNull();
 });

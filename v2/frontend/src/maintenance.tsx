@@ -16,6 +16,7 @@ export function isMaintenance(error: unknown): boolean {
  *  A refused vote or statement is not a failure the participant can fix, and saying "could not
  *  save" would suggest it is lost; this says it is a short pause. */
 export function maintenanceCopy(msg: Message, error: unknown): string | null {
+  if (error instanceof Error && 'code' in error && error.code === 'read_only') return msg('read-only-error');
   return isMaintenance(error) ? msg('maintenance-error') : null;
 }
 

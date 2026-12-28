@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, expect, test, vi, type MockInstance} from 'vitest';
@@ -162,6 +162,9 @@ async function expectLogoutChoice(path: string) {
   const heading = await screen.findByRole('heading', {level: 1, name: testMessages['logout-choice-heading']!});
   expect(heading).toHaveFocus();
   expect(screen.getByText(testMessages['logout-choice-body']!)).toBeVisible();
+  expect(screen.getByText(testMessages['logout-notice-voucher']!)).toBeVisible();
+  expect(screen.getByText(/Don't share it: anyone with it can take part as you/)).toBeVisible();
+  expect(screen.getByText(/Proto cannot show it again/)).toBeVisible();
   const confirm = screen.getByRole('button', {name: testMessages['logout-choice-confirm']!});
   const form = confirm.closest('form')!;
   expect(form).toHaveAttribute('method', 'post');
@@ -185,11 +188,81 @@ test('a voucher account on another consultation\'s username linking is asked to 
   expect(screen.queryByText(/Secret board election/)).toBeNull();
 });
 
-test('the log-out-first page names no title of the page tried, even a public one', async () => {
+test.each([
+  ['/demo', '/api/v1/conversations'],
+  ['/admin', '/api/v1/admin/home'],
+  ['/c/community-strategy', '/api/v1/conversations/community-strategy/workspace'],
+  ['/accept/community-strategy', '/api/v1/conversations/community-strategy/participation-entry'],
+  ['/c/community-strategy/about', '/api/v1/conversations/community-strategy/about'],
+  ['/c/community-strategy/report', '/api/v1/conversations/community-strategy/results'],
+])('the server asks for logout on %s and the visitor can go back', async (path, endpoint) => {
+  serveSession('voucher', own);
+  let calls = 0;
+  server.use(http.get(url(endpoint), () => {
+    calls++;
+    return HttpResponse.json({error: {code: 'logout_required', message: 'Refused.'}}, {status: 403});
+  }));
+  renderAt(path);
+  await expectLogoutChoice(path);
+  if (path === '/admin') expect(screen.getByText(testMessages['logout-choice-admin']!)).toBeVisible();
+  if (path === '/demo') expect(screen.getByText(testMessages['conv-demo-label']!)).toBeVisible();
+  expect(calls).toBe(1);
+  // A second protected request should not be needed to leave the choice.
+  server.use(http.get(url('/api/v1/conversations/library-hours/workspace'), () => HttpResponse.json({
+    error: {code: 'not_found', message: 'Missing.'},
+  }, {status: 404})));
+  fireEvent.click(screen.getByRole('link', {name: testMessages['logout-choice-back']!.replace('$1', own.title)}));
+  expect(await screen.findByRole('heading', {name: testMessages['errorpage-404-title']!})).toBeVisible();
+  expect(screen.getByTestId('router-location')).toHaveTextContent('/c/library-hours');
+});
+
+test.each([
+  ['/c/other?v=SECRET&uselang=en', '/c/other?uselang=en'],
+  ['//elsewhere.invalid/action', '/consultations'],
+])('the account switch keeps a safe destination for %s', async (target, expected) => {
+  serveSession('voucher', own);
+  refuseAbout('other', 'invite');
+  renderAt(`/switch-account?next=${encodeURIComponent(target)}`);
+  await expectLogoutChoice(expected);
+});
+
+test('a public destination title precedes the choice without copying its description', async () => {
   serveSession('voucher', own);
   renderAt('/c/community-strategy/reveal');
   await expectLogoutChoice('/c/community-strategy/reveal');
-  expect(screen.queryByText('Community strategy')).toBeNull();
+  expect(await screen.findByText('Community strategy')).toBeVisible();
+  expect(screen.queryByText(/Shape the next chapter/)).toBeNull();
+});
+
+test('a refused About lookup leaves the choice available without another retry or title', async () => {
+  serveSession('voucher', own);
+  let calls = 0;
+  server.use(http.get(url('/api/v1/conversations/community-strategy/about'), () => {
+    calls++;
+    return HttpResponse.json({error: {
+      code: 'logout_required', message: 'Refused.', details: {title: 'Private title'},
+    }}, {status: 403});
+  }));
+  renderAt('/c/community-strategy/reveal');
+  await expectLogoutChoice('/c/community-strategy/reveal');
+  expect(calls).toBe(1);
+  expect(screen.queryByText(/Private title|Community strategy/)).toBeNull();
+});
+
+test('confirming the choice submits only the token and clean destination to the logout form', async () => {
+  serveSession('voucher', own);
+  renderAt('/switch-account?next=' + encodeURIComponent('/accept/community-strategy?v=SECRET&uselang=en'));
+  await expectLogoutChoice('/accept/community-strategy?uselang=en');
+  expect(await screen.findByText('Community strategy')).toBeVisible();
+  const button = screen.getByRole('button', {name: testMessages['logout-choice-confirm']!});
+  const form = button.closest('form')!;
+  const submit = vi.fn((event: Event) => event.preventDefault());
+  form.addEventListener('submit', submit);
+  fireEvent.click(button);
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(Object.fromEntries(new FormData(form))).toEqual({
+    csrf_token: 'test-csrf-token', next: '/accept/community-strategy?uselang=en',
+  });
 });
 
 test('the header names a voucher session\'s account kind as plain text, never a username', async () => {
@@ -210,7 +283,8 @@ test('under qqx, the log-out-first page carries no English', async () => {
   renderAt('/c/community-strategy/reveal');
   await screen.findByRole('heading', {level: 1, name: '(logout-choice-heading)'});
   // Organizer-written titles are content, not interface copy.
-  expect(untranslatedCopy([document.getElementById('main')], [own.title])).toEqual([]);
+  expect(await screen.findByText('Community strategy')).toBeVisible();
+  expect(untranslatedCopy([document.getElementById('main')], [own.title, 'Community strategy'])).toEqual([]);
 });
 
 test('a logged-out visitor to members-only results is asked, not sent, to log in', async () => {

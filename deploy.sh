@@ -22,18 +22,24 @@ BRANCH=""
 PULL_REQUEST=""
 EXPECTED_REV=""
 MIGRATE=0
+VERIFY_STAGING=0
 
 usage() {
   cat <<'EOF'
-Usage: deploy.sh [branch] [--pr NUMBER] [--expect SHA] [--migrate]
+Usage: deploy.sh [branch] [--pr NUMBER] [--expect SHA] [--migrate] [--verify-staging]
 
 Deploy a live origin branch, or a GitHub pull-request head via --pr.
 Use --expect with a 7-40 character commit SHA to prevent deploying a moved ref.
+On wiki-polis-dev only, --verify-staging waits for health and the checked-out revision.
 EOF
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --verify-staging)
+      VERIFY_STAGING=1
+      shift
+      ;;
     --migrate)
       MIGRATE=1
       shift
@@ -82,6 +88,13 @@ fi
 DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DEPLOY_SCRIPT_DIR/v2/ops/toolforge-account-guard.sh"
 wiki_polis_require_tool_account 'deploy.sh' || exit 1
+if [[ "$VERIFY_STAGING" == 1 ]]; then
+  [[ "$(whoami)" == tools.wiki-polis-dev ]] || {
+    echo "--verify-staging is restricted to tools.wiki-polis-dev" >&2
+    exit 1
+  }
+  command -v python3 >/dev/null || { echo "--verify-staging requires python3" >&2; exit 1; }
+fi
 
 # One deploy at a time: two concurrent runs would fight over the checkout, and
 # one could write a dependency stamp for the other's install. The lock is an
@@ -100,6 +113,36 @@ if ! flock -n 9; then
   echo "!!  ERROR: another deploy.sh is running (lock: $DEPLOY_LOCK). Wait for it to finish; nothing was changed." >&2
   exit 1
 fi
+
+# The owner switches each tool independently after moving its published domain.
+# Never infer the backend from a failed API call or silently start a second service.
+USE_JOBS=0
+if [[ -f "$HOME/.wiki-polis-jobs-webservice" ]]; then
+  USE_JOBS=1
+  toolforge jobs show webservice >/dev/null
+fi
+
+run_deploy_job() {
+  local step=$1 image=$2 receipt
+  shift 2
+  receipt=$(mktemp -d "$HOME/.wiki-polis-deploy.XXXXXXXX")
+  # Only the generated basename is passed to the container. No credentials in
+  # command arguments, logs or files. Do not retry a failed migration.
+  if ! toolforge jobs run "proto-deploy-$step" --image "$image" --mount all \
+      --command "bash ./wiki-polis/v2/bin/deploy-job.sh $step ${receipt##*/}" \
+      --retry 0 "$@" --wait 1200 || [[ ! -f "$receipt/success" ]]; then
+    echo "!!  Deploy step $step failed. Check toolforge jobs logs proto-deploy-$step before retrying." >&2
+    return 1
+  fi
+  rm -f -- "$receipt/success"
+  rmdir -- "$receipt"
+}
+
+step_started=$SECONDS
+record_time() {
+  echo "    $1 took $((SECONDS - step_started))s"
+  step_started=$SECONDS
+}
 
 echo "==> Resolving deployment revision..."
 cd ~/wiki-polis
@@ -169,6 +212,7 @@ echo "    Branch : $CURRENT_BRANCH"
 echo "    Source : $DEPLOY_LABEL"
 echo "    Last   : $LAST_HASH $LAST_MSG ($LAST_AGO)"
 
+record_time "Resolve and check out"
 echo "==> Syncing dependencies (v2)..."
 # Skip both pip installs when requirements-deploy.txt, pyproject.toml, the
 # venv's Python and what is installed in the venv are all unchanged since the
@@ -192,52 +236,18 @@ else
   wiki_polis_write_stamp "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"
 fi
 
+record_time "Python dependencies"
 echo "==> Building React frontend..."
-if command -v npm >/dev/null 2>&1; then
-  # Same script as the Node pod below: it skips `npm ci` when the lock file is unchanged.
-  bash ~/wiki-polis/v2/bin/build-spa.sh
-elif command -v toolforge >/dev/null 2>&1; then
-  # Toolforge bastions intentionally do not provide application runtimes. Run
-  # the build in an ephemeral Node pod; the shared home mount makes the output
-  # immediately available to the Python webservice after it restarts.
-  # The default shell pod is too small for `tsc -b` + `vite build` (Node ran out of
-  # heap at ~256 MB on 2026-10-10), so ask for more memory explicitly.
-  # node20 is end-of-life and below the patched Node releases; it only builds. See
-  # v2/guide_deployment.md, "Node 20 build shell (2026-10-23)".
-  echo "    npm is unavailable on the bastion; using a Toolforge Node 20 shell (2Gi)..."
-  toolforge webservice --backend=kubernetes --mem 2Gi node20 shell -- \
-    "$HOME/wiki-polis/v2/bin/build-spa.sh"
-else
-  echo "!!  ERROR: npm is required to build v2/frontend (Toolforge CLI fallback unavailable)." >&2
-  exit 1
+# Both service generations use one-off jobs. The shared mount carries the
+# built assets, and the migration gets its configuration without a secrets loop.
+run_deploy_job build node22 --mem 2Gi
+record_time "Frontend build"
+if [[ "$MIGRATE" == 1 ]]; then
+  echo "==> Running database migrations in a Toolforge job..."
+  run_deploy_job migrate python3.13
 fi
 
-# Existing Toolforge secrets (secret-key, database-url, oauth-*, admin-users) are reused unchanged.
-# Only new secret needed: particiapi-base-url
-#   read -rsp "particiapi-base-url: " V && printf '%s' "$V" | toolforge secrets create wiki-polis-particiapi-base-url --from-file=value=/dev/stdin
-# Set the public Polis URL so result links point to this deployment, not pol.is:
-#   toolforge envvars create POLIS_PUBLIC_URL 'https://wiki-polis.toolforge.org'
-
-if [ "$MIGRATE" -eq 1 ]; then
-  echo "==> Running database migrations..."
-  # Load all Toolforge envvars so the app can start. Envvars are the single
-  # source of truth — no manual list to maintain here.
-  echo "    Loading Toolforge envvars..."
-  while IFS= read -r name; do
-    [[ -z "$name" || "$name" == "name" ]] && continue
-    value=$(toolforge envvars show "$name" 2>/dev/null | tail -1 | awk '{print $NF}')
-    [[ -n "$value" ]] && export "$name=$value"
-  done < <(toolforge envvars list | awk 'NR>1 {print $1}')
-  # MIGRATION_MODE=1 skips web-server-only startup checks (Redis, TRUSTED_HOSTS)
-  # that require Kubernetes-injected vars unavailable on the bastion.
-  # Has no effect on which code runs — migrations only touch the DB.
-  # shellcheck disable=SC1090
-  source ~/www/python/venv/bin/activate
-  cd ~/wiki-polis/v2
-  MIGRATION_MODE=1 flask --app app db upgrade
-  echo "    Migrations done."
-fi
-
+record_time "Migration step"
 echo "==> Reconciling scheduled jobs (Toolforge jobs framework)..."
 # Idempotent: re-asserts the schedule defined in jobs.yaml on every deploy.
 # Non-fatal (a jobs failure must not block the web deploy) but LOUD — an earlier soft
@@ -256,8 +266,21 @@ if ! cmp -s "$HOME/wiki-polis/v2/ops/uwsgi.ini" "$HOME/www/python/uwsgi.ini"; th
   echo "!!  ~/www/python/uwsgi.ini differs from v2/ops/uwsgi.ini: uWSGI may log access codes. Copy it (guide_deployment.md 'Add uwsgi.ini') before handing out links." >&2
 fi
 
+record_time "Scheduled jobs"
+restart_started=$SECONDS
 echo "==> Restarting web service..."
 cd ~
-toolforge webservice --backend=kubernetes python3.13 restart
+if [[ "$USE_JOBS" == 1 ]]; then
+  toolforge jobs restart webservice
+  # Restart alone silently succeeds for a missing job.
+  toolforge jobs show webservice >/dev/null
+else
+  toolforge webservice --backend=kubernetes python3.13 restart
+fi
+record_time "Restart command"
+if [[ "$VERIFY_STAGING" == 1 ]]; then
+  python3 "$HOME/wiki-polis/v2/ops/measure_staging.py" readiness "$TARGET_REV" \
+    --elapsed "$((SECONDS - restart_started))"
+fi
 
 echo "==> Done."

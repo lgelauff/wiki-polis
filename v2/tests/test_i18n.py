@@ -1,6 +1,7 @@
 """Unit tests for the i18n message loader/resolver (v2/i18n.py)."""
 
 import json
+import os
 
 import pytest
 from flask import g as flask_g
@@ -385,12 +386,17 @@ _CALL_SITE_RE = _re.compile(r"""\b(?:msg|_)\(\s*(['"])([A-Za-z0-9][A-Za-z0-9._-]
 #   may hold its own quoted text (type === 'statement'); it may not open a bracket, so the
 #   match cannot run on past the call into a later JSX expression.
 # - the server's own lookup: i18n.resolve('reminder-mail-footer', locale, ...).
-# A `key:` property in an object literal ({id: 'approved', key: 'admin-moderation-...'}) is
-# deliberately not read: the same property names tiers, phases and keyboard keys elsewhere.
+# Message tables, tuples and nested conditionals are limited to known message
+# families. Bare `key:` values also name phases and keyboard keys.
 _KEY = r"""[A-Za-z0-9][A-Za-z0-9._-]*"""
 _TERNARY_RE = _re.compile(
     r"""\bmsg\(\s*[^?\n(){}<>]*\?\s*(['"])(%s)\1\s*:\s*(['"])(%s)\3""" % (_KEY, _KEY))
-_RESOLVE_RE = _re.compile(r"""\bi18n\.resolve\(\s*(['"])(%s)\1\s*,""" % _KEY)
+_RESOLVE_RE = _re.compile(r"""\bi18n\.resolve\(\s*(['"])(%s)\1\s*[,)]""" % _KEY)
+_INDIRECT_LITERAL = _re.compile(
+    r"""(?:^|[?:,(\[])\s*(['"])((?:voucher-|conv-check-|conv-tips-|home-request-|home-tasks-|"""
+    r"""report-card-shift-|report-timeline-|admin-config-|admin-moderation-|admin-duplicate-statements-|"""
+    r"""admin-(?:participant|staff)-reminder-type-|admin-settings-reminders-|adminconv-(?:activity|phase)-|"""
+    r"""participants-(?:un)?ban-|stmts-advice-|reminder-talk-footer-)[a-z0-9_-]+)\1""")
 
 # The React SPA is the only surface, so frontend/src is the half that matters. The Python
 # globs stay because server-side copy may yet be keyed. There is no templates/ glob: the
@@ -418,7 +424,8 @@ def _scan_text(text):
     for m in _TERNARY_RE.finditer(text):
         keys += [m.group(2), m.group(4)]
     keys += [m.group(2) for m in _RESOLVE_RE.finditer(text)]
-    return keys
+    keys += [m.group(2) for m in _INDIRECT_LITERAL.finditer(text)]
+    return list(dict.fromkeys(keys))
 
 
 def _scan_map_values(text):
@@ -428,11 +435,35 @@ def _scan_map_values(text):
 # Keys no call site spells out, because the code builds them. Each is listed with the file
 # that builds it and is checked below to still exist, so this cannot become a list of keys
 # that quietly outlive their caller.
+def _audit_keys():
+    from services.admin_audit import _NUMERIC_TARGETS, _ORGANIZER_CATEGORIES, _SITE_CATEGORIES
+
+    categories = _SITE_CATEGORIES | _ORGANIZER_CATEGORIES
+    actions = [op.replace('.', '-').replace('_', '-') for group in categories.values() for op in group]
+    actions.extend(['phase-schedule-freeze', 'conversation-resume'])
+    actions.extend(f'role-{op}-{role}' for op in ('grant', 'revoke') for role in ('organizer', 'moderator'))
+    return (
+        [f'admin-log-category-{category}' for category in categories]
+        + [f'admin-log-action-{action}' for action in actions]
+        + ['admin-log-target-' + target.replace('_', '-') for target in _NUMERIC_TARGETS]
+        + [f'admin-log-outcome-{outcome}' for outcome in ('ok', 'failed', 'blocked', 'refused', 'broke-off')]
+    )
+
+
+def _reminder_keys():
+    from services.reminders import REMINDER_TYPES
+
+    return [prefix + kind for kind in REMINDER_TYPES
+            for prefix in ('reminder-item-', 'reminder-item-unnamed-', 'reminder-mail-subject-')]
+
+
 _RUNTIME_KEYS = {
+    'frontend/src/features/admin/admin-log-page.tsx': _audit_keys(),
+    'services/reminder_messages.py': _reminder_keys(),
     # error_pages.py: f'errorpage-{code}-{part}' over its _ERRORS table, plus the code label.
     'error_pages.py': [
         f'errorpage-{code}-{part}'
-        for code in (403, 404, 500, 503)
+        for code in (400, 403, 404, 405, 500, 503)
         for part in ('title', 'message', 'hint')
     ] + ['errorpage-code'],
     # app.py: _SPA_BOOTSTRAP_MESSAGES, stamped onto <html> as data-msg-* before the SPA has
@@ -455,7 +486,8 @@ def _message_call_sites():
     found = {}
     for pattern in _SCAN_GLOBS:
         for path in sorted(_V2_ROOT.glob(pattern)):
-            if 'tests' in path.parts or '.venv' in path.parts or 'node_modules' in path.parts:
+            if ('tests' in path.parts or '.venv' in path.parts or 'node_modules' in path.parts
+                    or '.test.' in path.name or 'frontend/src/test/' in path.as_posix()):
                 continue
             indirect = str(path.relative_to(_V2_ROOT)) in _INDIRECT_KEY_FILES
             for line_no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -487,6 +519,13 @@ def test_call_site_scanner_reads_literals_and_skips_runtime_built_keys():
         'reminder-mail-footer']
     assert _scan_text("i18n.resolve(f'reminder-mail-subject-{kind}', locale)") == []  # runtime-built
     assert _scan_text("msg('a-b', n)}{x ? 'closed' : 'paused'}") == ['a-b']  # stays in the call
+
+    assert _scan_text("i18n.resolve('reminder-talk-summary')") == ['reminder-talk-summary']
+    assert _scan_text("('voucher-invalid', 'voucher-error-empty')") == ['voucher-invalid', 'voucher-error-empty']
+    assert _scan_text("{id: 'approved', key: 'admin-moderation-state-approved'}") == [
+        'admin-moderation-state-approved']
+    assert _scan_text("{key: 'submission'}, {key: 'Escape'}") == []
+    assert _scan_text("topic: 'conv-check-topic',") == ['conv-check-topic']
 
     # The indirect scan, guarded the same way: server-labels.ts reaches its keys through a
     # map, and if this regex stops matching that shape the key check below silently stops
@@ -997,7 +1036,7 @@ def test_the_catalogue_endpoint_never_serves_a_refused_translation(tmp_path, cli
 
 
 def _markup_violations(directory):
-    """'file: key: reason' for every translation in ``directory`` that would not be served.
+    """File, key and reason for every translation that would not be served.
 
     Reads the files from disk, not through i18n._MESSAGES, which has already dropped the
     offending values."""
@@ -1006,21 +1045,29 @@ def _markup_violations(directory):
     for path in sorted(directory.glob('*.json')):
         if path.stem in (i18n.SOURCE_LOCALE, 'qqq'):
             continue
-        for key, text in json.loads(path.read_text(encoding='utf-8')).items():
-            if key == '@metadata' or not isinstance(text, str):
+        try:
+            messages = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, OSError, RecursionError):
+            found.append((path.name, 'catalogue', 'cannot read a JSON catalogue'))
+            continue
+        if not isinstance(messages, dict):
+            found.append((path.name, 'catalogue', 'expected a JSON object'))
+            continue
+        for key, text in messages.items():
+            if key == '@metadata':
                 continue
             if key not in en:
                 # Stale, not wrong: removing a message from en.json must not turn CI red until
                 # translatewiki's next export drops it. load() sets it aside either way.
                 continue
-            if (problem := i18n.markup_problem(text, en[key])) is not None:
-                found.append(f'{path.name}: {key}: {problem}')
+            if not isinstance(text, str):
+                found.append((path.name, key, 'expected a string'))
+            elif (problem := i18n.markup_problem(text, en[key])) is not None:
+                found.append((path.name, key, problem))
     return found
 
 
 def test_the_translation_gate_reports_a_bad_delivered_file(tmp_path):
-    # Catches the gate below passing vacuously: at present there is no delivered translation
-    # for it to read, so it is exercised here against one.
     (tmp_path / 'en.json').write_text(json.dumps({'hint': _EN_LINK, 'plain': 'Hello'}), encoding='utf-8')
     (tmp_path / 'qqq.json').write_text(json.dumps({'hint': '<img src=x>'}), encoding='utf-8')
     (tmp_path / 'nl.json').write_text(json.dumps({
@@ -1036,16 +1083,54 @@ def test_the_translation_gate_reports_a_bad_delivered_file(tmp_path):
     }), encoding='utf-8')
     violations = _markup_violations(tmp_path)
     assert len(violations) == 2
-    assert violations[0].startswith('de.json: hint: it drops the link')
-    assert violations[1].startswith('nl.json: hint: it adds markup') and 'onclick' in violations[1]
+    assert violations[0][:2] == ('de.json', 'hint')
+    assert violations[0][2].startswith('it drops the link')
+    assert violations[1][:2] == ('nl.json', 'hint')
+    assert violations[1][2].startswith('it adds markup') and 'onclick' in violations[1][2]
     # A key removed from English is not a violation: the gate must not block that change.
-    assert not any('gone' in line for line in violations)
+    assert not any(key == 'gone' for _, key, _ in violations)
 
 
-def test_every_delivered_translation_passes_the_markup_check():
+def test_translation_gate_reports_each_unreadable_catalogue_or_message(tmp_path):
+    (tmp_path / 'en.json').write_text('{"hello": "Hello"}', encoding='utf-8')
+    for locale, contents in [('de', '{'), ('es', '[]'), ('fr', '{"hello": null}')]:
+        (tmp_path / f'{locale}.json').write_text(contents, encoding='utf-8')
+    assert _markup_violations(tmp_path) == [
+        ('de.json', 'catalogue', 'cannot read a JSON catalogue'),
+        ('es.json', 'catalogue', 'expected a JSON object'),
+        ('fr.json', 'hello', 'expected a string'),
+    ]
+
+
+def _translation_annotation(filename, key, reason):
+    """Emit exactly one Actions error command, even for multiline catalogue data."""
+    def escape(value):
+        return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+    path = escape(filename).replace(':', '%3A').replace(',', '%2C')
+    return (f'::error file=v2/i18n/{path},title=Translation refused::'
+            f'{escape(key)}: {escape(reason)}')
+
+
+def test_translation_annotation_escapes_actions_commands():
+    assert _translation_annotation('a,b:c.json', 'key%0A', 'reason\r\n::warning::x') == (
+        '::error file=v2/i18n/a%2Cb%3Ac.json,title=Translation refused::'
+        'key%250A: reason%0D%0A::warning::x'
+    )
+
+
+def test_every_delivered_translation_passes_the_markup_check(capsys):
     """The CI gate: a translation that would not be served fails the change that brings it."""
     violations = _markup_violations(_I18N_DIR)
-    assert not violations, 'translations that would not be served:\n' + '\n'.join(violations)
+    if violations and os.environ.get('GITHUB_ACTIONS') == 'true':
+        # Actions needs a complete line outside pytest's capture and progress dots.
+        with capsys.disabled():
+            print()
+            for violation in violations:
+                print(_translation_annotation(*violation))
+    assert not violations, 'translations that would not be served:\n' + '\n'.join(
+        ': '.join(violation) for violation in violations
+    )
 
 
 # The source is ours, but it is the ceiling every translation is held to, so it is held to an

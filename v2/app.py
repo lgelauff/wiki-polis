@@ -23,14 +23,12 @@ from html.parser import HTMLParser
 from typing import NoReturn
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urljoin
 
-import coolname
 from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
 from flask import (Flask, abort, current_app, g, jsonify,
                    has_request_context, redirect, request, send_from_directory, session, url_for)
-from flask_migrate import Migrate
 from flask_session import Session
 from flask_limiter import Limiter
 from flask_limiter.util import get_qualified_name, get_remote_address
@@ -42,34 +40,42 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm.attributes import set_committed_value
+from werkzeug.exceptions import ServiceUnavailable
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
-                ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
+                ArgumentSideState, ArgumentVote, AuditEvent, CommandReceipt, ConsultationCounts,
+                ConsultationRequest, ContentFlag, Conversation, ConversationLabel,
                 ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
-                Participation, PublishedReport, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                Participation, PublishedReport, PublishedReportPDF, RecognitionLink, Reminder,
+                ReminderDelivery, StatementPassSignal,
+                ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
-from services import similar_statements, statement_checks
-from services import moderation_log
-from services.featured_correction import (closed_reason, correct_featured_text, corrections,
-                                          match_key)
+from services import consultation_requests, explore_packs, similar_statements, statement_checks
+from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
+from services.featured_visibility import verified_approved, visible_featured
+from services.featured_correction import (
+    CorrectionDuplicate, CorrectionNoOriginal, approved_texts, correct_statement, corrections,
+    informed_seed_keys, match_key, with_latest,
+)
 from services.markdown_text import render_markdown
 from services.statement_numbers import display_statement_number
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
 import maintenance
+from web_sessions import PublicReadSessions
 from error_pages import maintenance_message, render_error_page
 from api.v1 import (
     create_api_v1_blueprint, error_response, http_exception_json, is_api_request,
     register_api_error_handlers,
 )
 from services.identity import (
-    create_voucher_participant, reconcile_participant_login,
+    create_voucher_participant, has_wikimedia_identity, reconcile_participant_login,
 )
 from services.access import (
     AccessRequired, check_access, conversation_gating_type, is_gated_conversation,
@@ -79,8 +85,9 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import meta_report, opinion_results, reporting_rules
+from services import meta_report, opinion_results, report_pdf, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
+from services.phase_returns import build_phase_returns
 from services import answer_views, statement_families
 from services.results_report import (ReportPublished, build_results_report, mark_own_answers,
                                      stored_report_takes_own_answers, utc_iso)
@@ -90,6 +97,8 @@ from services.invites import (
     add_conversation_invites, build_invitation_roster, claim_username_invites,
     invitations_in_effect, remove_conversation_invite,
 )
+from services.recognition import manage_links, read_link
+from services.contributions import mark_report_contributions, own_contributions
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
@@ -102,6 +111,7 @@ from services.explore import (ExploreGateway, ParticiapiSessionState,
                               FAMILY_MIN_DISTANCE, build_explore_state,
                               normalise_statements)
 from services.explore_votes import update_pass_signal
+from services.vote_choices import POLIS_VALUES
 from services.argument_mapping import build_argument_mapping_state
 from services.argument_commands import (
     set_argument_priority, skip_argument_contribution,
@@ -143,7 +153,7 @@ from services.admin_statements import (
     StatementModerationUpstreamFailed,
     ModerationPolicySaveFailed, ModerationPolicyUpstreamFailed,
     ModerationPolicyVerificationUnavailable,
-    SeedImportValidationFailed, SeedStatementValidationFailed,
+    SeedAdvice, SeedImportValidationFailed, SeedStatementValidationFailed,
     StatementMetaUpstreamFailed,
     add_seed_statement, build_statement_workspace, import_seed_statements,
     moderate_statement, resolved_moderation_policy, set_statement_meta,
@@ -157,10 +167,13 @@ from services.admin_featured import (
     set_featured_argument_visibility,
 )
 from services.admin_catalog import (
-    build_admin_catalog, build_admin_home, home_conversations_to_count,
+    build_admin_catalog, build_admin_home,
     create_conversation as create_admin_conversation, set_global_admin,
     DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
+from services.admin_activity import build_activity
+from services.admin_audit import build_audit
+from services.admin_tasks import build_tasks
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
@@ -181,9 +194,10 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
 from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunReminder,
-                                     UnknownReminderWiki, email_cap_from)
+                                     UnknownReminderWiki, email_cap_from, home_wiki_locked)
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
+from services import feature_preferences
 from services import reminder_mail_check, reminder_mail_state, reminder_settings
 from services.reminder_talk_check import (WINDOW_HOURS as TALK_CHECK_WINDOW_HOURS,
                                           default_client_for as talk_check_client_for,
@@ -192,7 +206,7 @@ from services.reminder_messages import MessageSettings
 from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
                                          run_staff_send,
                                          staff_state as staff_reminder_state)
-from services import reminder_participant_run, reminder_wikis
+from services import consultation_setup, reminder_participant_run, reminder_wikis, round_configuration
 # The command's run: for participants, so in dry run (#576 part c). It takes no sender.
 from services.reminder_participant_run import run as run_reminder_batch
 from services import updates_download
@@ -397,6 +411,7 @@ def _reset_session() -> None:
     copy of the session carries it. The session is never empty after this, so at logout
     Flask-Session keeps the stored session and its cookie instead of deleting them."""
     session.clear()
+    g.pop('participant', None)  # discard any identity resolved before logout or a switch
     g.pop(current_app.config['WTF_CSRF_FIELD_NAME'], None)  # this request's signed token
     generate_csrf()
 
@@ -407,7 +422,6 @@ def _start_voucher_session(participant) -> None:
     _reset_session()
     session['xid'] = participant.xid
     session['emailable'] = False
-    g.pop('participant', None)  # resolved earlier in this request, before the switch
 
 
 def _signed_in_voucher_account():
@@ -438,6 +452,56 @@ def _without_voucher_code(path: str) -> str:
         return path
     pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != 'v']
     return parts._replace(query=urlencode(pairs)).geturl()
+
+
+def _protect_voucher_account():
+    """Require an explicit logout before using a different identity (#514).
+
+    Run before dispatch, including on GETs that otherwise create a practice
+    guest or start OAuth. The code-entry API has its own confirmation step.
+    Unrelated public reads stay available on the same terms as signed out.
+    """
+    login = request.endpoint in {'login', 'oauth_callback', 'dev_login', 'dev_fake_login'}
+    if not login and request.blueprint != 'api_v1':
+        return None
+    if not session.get('xid') or session.get('username') or _is_demo_session():
+        return None
+    if request.endpoint in {
+        'api_v1.get_session', 'api_v1.openapi_spec', 'api_v1.get_messages',
+        'api_v1.view_recognition',  # An unlisted public credit never changes identity.
+        'api_v1.get_access_code_page', 'api_v1.enter_access_code_route',
+        # Own-account options (#677) never select a different identity.
+        'api_v1.get_feature_preferences', 'api_v1.put_feature_preferences',
+    }:
+        return None
+    account = _signed_in_voucher_account()
+    if account is None:
+        return None
+    if login:
+        # Never pass OAuth parameters, login tokens or voucher codes along.
+        target = _safe_redirect(request.args.get('next', ''), '/consultations')
+        return redirect('/switch-account?' + urlencode({'next': _without_voucher_code(target)}))
+    if request.endpoint == 'api_v1.get_conversation_lane' and request.args.get('space') != 'demo':
+        return None
+    slug = (request.view_args or {}).get('slug')
+    if slug and request.path.startswith('/api/v1/conversations/') and request.endpoint not in {
+        'api_v1.get_identity_reveal', 'api_v1.create_identity_reveal',
+        'api_v1.create_results_report_regeneration',
+    }:
+        conversation = Conversation.query.filter_by(slug=slug).first_or_404()
+        if conversation.id == account.conversation_id:
+            return None
+        if request.endpoint == 'api_v1.get_conversation_about' and (
+                conversation.closed_at or not is_gated_conversation(conversation)):
+            return None
+        if conversation.closed_at and request.endpoint in {
+            'api_v1.get_results_report', 'api_v1.get_results_report_version',
+            'api_v1.get_results_report_pdf',
+            'api_v1.get_moderation_log',
+        }:
+            return None
+    return error_response(
+        'logout_required', 'Log out of the single-consultation account to continue.', 403)
 
 
 def _voucher_identity_conflict(conv, target) -> str | None:
@@ -589,8 +653,17 @@ def _access_code_page_api_payload(slug: str) -> dict:
 
 def _enter_access_code_api_payload(slug: str, body: dict) -> dict:
     conv = _voucher_conversation(slug)
-    return _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
-                           linked=body.get('linked') is True)
+    try:
+        result = _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
+                                 linked=body.get('linked') is True)
+    except AccessCodeRefused as exc:
+        # Valid codes awaiting a switch confirmation can spend the rate limit
+        # without being wrong codes. Count only the generic invalid answer.
+        if exc.reason == 'invalid':
+            admin_dashboard.record_code_entry(conv.id, accepted=False)
+        raise
+    admin_dashboard.record_code_entry(conv.id, accepted=True)
+    return result
 
 
 def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -> dict:
@@ -730,21 +803,36 @@ _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
 
 # ── Phase 6 results ───────────────────────────────────────────────────────────
 
+class _UnsupportedReportCohort(ServiceUnavailable):
+    description = 'Participant exclusions cannot be applied consistently.'
+
+
 @dataclasses.dataclass(frozen=True)
 class Phase6ResultsFilter:
     """Moderation exclusions applied uniformly across all Phase 6 result surfaces.
 
     excluded_tids: Phase 6 Polis statement tids to suppress (statements hidden via
-      admin moderation after Phase 6 init, e.g. de-featured mid-round). Populated
-      from FeaturedStatement rows whose phase6_polis_statement_id has mod=-1 in the
-      Phase 6 Polis conversation.
+      admin moderation after Phase 6 init, e.g. de-featured mid-round), plus
+      the Phase 6 copies of hidden Explore statements. Each round numbers its
+      own statements. Explore-only reports use the same structure with Explore ids.
 
-    excluded_pids: Polis participant pids to suppress (banned participants). Empty
-      until issue #60 (ban participant) ships the admin UI; the field exists so
-      results can be recomputed with exclusions without a schema change.
+    excluded_pids: reserved snapshot field. A ban stops future participation and
+      retains every response. Polis ids are local to one round, and its opinion
+      groups cannot be recalculated for an arbitrary subset of voters (#660).
     """
     excluded_tids: frozenset  # frozenset[int]
     excluded_pids: frozenset  # frozenset[int]
+
+    def __post_init__(self):
+        # A filter must be safe before any aggregate, cache or preview can use it.
+        if self.excluded_pids:
+            raise _UnsupportedReportCohort()
+
+    @staticmethod
+    def check_cohort(snapshot) -> None:
+        """Check both rounds, including a round this viewer would not otherwise read."""
+        if not reporting_rules.supports_snapshot_cohort(snapshot):
+            raise _UnsupportedReportCohort()
 
     @classmethod
     def empty(cls) -> 'Phase6ResultsFilter':
@@ -760,9 +848,10 @@ class Phase6ResultsFilter:
     def from_snapshot(cls, data) -> 'Phase6ResultsFilter':
         if not isinstance(data, dict):
             return cls.empty()
+        cls.check_cohort(data)
         return cls(
             excluded_tids=frozenset(int(tid) for tid in data.get('excluded_tids', [])),
-            excluded_pids=frozenset(int(pid) for pid in data.get('excluded_pids', [])),
+            excluded_pids=frozenset(),
         )
 
 
@@ -928,14 +1017,13 @@ def _build_phase6_results(
     # for a short TTL (see _phase6_agg_cached). The per-participant overlay below
     # stays per-request, outside the cache.
     def _fetch_phase6_aggregate():
-        p6c = client.get_phase6_vote_counts(p6_zinvite, allowed_p6_tids, excluded_pids)
-        p6t = client.get_phase6_participant_count(p6_zinvite, excluded_pids)
+        p6c = client.get_round_vote_counts(p6_zinvite, allowed_p6_tids, excluded_pids)
+        p6t = client.get_round_participant_count(p6_zinvite, excluded_pids)
         pg_ok = p6c is not None
         p2c = p2t = None
         if p2_tids and pg_ok:
-            # Reuse get_phase6_vote_counts against the Phase 2 zinvite — same SQL works.
-            p2c = client.get_phase6_vote_counts(p2_zinvite, p2_tids, excluded_pids)
-            p2t = client.get_phase6_participant_count(p2_zinvite, excluded_pids)
+            p2c = client.get_round_vote_counts(p2_zinvite, p2_tids, excluded_pids)
+            p2t = client.get_round_participant_count(p2_zinvite, excluded_pids)
         pa = None
         try:
             pa = PolisParticipantClient(
@@ -1049,7 +1137,7 @@ def _build_phase6_results(
 
 def _build_explore_results(
     conv, results_filter: 'Phase6ResultsFilter | None' = None,
-    listed_tids: 'list[int] | None' = None,
+    listed_tids: 'list[int] | None' = None, *, all_approved: bool = False,
 ) -> dict | None:
     """The report's results from the Explore round alone (#598).
 
@@ -1058,7 +1146,8 @@ def _build_explore_results(
     rules) and no 'p6'. ``results_filter`` holds the Explore round's exclusions.
 
     Which statements: on a route with an informed vote, the confirmed featured statements
-    (a preview before that round). On a route without one, every approved Explore
+    (a preview before that round). Without one or when all selections are hidden
+    (all_approved in the preview, listed_tids after publication), every approved Explore
     statement except the meta statements (#760, owner decision), or ``listed_tids``, the
     list saved when the report was published. A row that is also a confirmed featured
     statement keeps its ``fs_id``, so its arguments go with it; the others have ``fs_id``
@@ -1076,7 +1165,7 @@ def _build_explore_results(
     zinvite = conv.polis_id
     excluded_pids = list(filt.excluded_pids)
     client = _polis_server_client()
-    if not _route_has_phase(conv, 'informed_voting'):
+    if all_approved or listed_tids is not None or not _route_has_phase(conv, 'informed_voting'):
         if not zinvite:
             return None
         texts = _explore_statement_texts(conv)
@@ -1097,8 +1186,8 @@ def _build_explore_results(
     tids = [tid for tid, _fs, _text in rows]
 
     def _fetch_explore_aggregate():
-        counts = client.get_phase6_vote_counts(zinvite, tids, excluded_pids)
-        total = (client.get_phase6_participant_count(zinvite, excluded_pids)
+        counts = client.get_round_vote_counts(zinvite, tids, excluded_pids)
+        total = (client.get_round_participant_count(zinvite, excluded_pids)
                  if counts is not None else None)
         return {'counts': counts, 'total': total}
 
@@ -1215,18 +1304,17 @@ def _attach_report_arguments(results: dict | None, *, per_side: int | None = _RE
         row['arguments'] = sides
 
 
-def _build_preview_results(conv, phases) -> dict | None:
-    """Preview the finished rounds and arguments available so far."""
-    initial_finished = _round_finished(conv, phases, 'submission')
+def _build_preview_results(conv, phases, initial_filter, informed_filter, all_hidden) -> dict | None:
+    """Preview using the same exclusions as the opinion group descriptions."""
     results = None
-    if _round_finished(conv, phases, 'informed_voting'):
+    if informed_filter is not None:
         results = _build_phase6_results(
-            conv, participation=None, results_filter=_current_phase6_results_filter(conv),
-            include_initial=initial_finished,
+            conv, participation=None, results_filter=informed_filter,
+            include_initial=initial_filter is not None,
         )
-    if results is None and initial_finished:
-        results = _build_explore_results(conv, _hidden_statements_filter(conv, conv.polis_id))
-    if _round_finished(conv, phases, 'argument_mapping'):
+    if results is None and initial_filter is not None:
+        results = _build_explore_results(conv, initial_filter, all_approved=all_hidden)
+    if not all_hidden and _round_finished(conv, phases, 'argument_mapping'):
         _attach_report_arguments(results)
     return results
 
@@ -1240,7 +1328,7 @@ def _read_hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFi
     except Exception:
         current_app.logger.exception('Could not build the report filter for %s', conv.slug)
         return None
-    if rows is None:
+    if not (isinstance(rows, tuple) and len(rows) == 3):
         return None
     return _hidden_filter_from_statement_rows(rows)
 
@@ -1255,30 +1343,66 @@ def _hidden_filter_from_statement_rows(rows) -> Phase6ResultsFilter:
 
 
 def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
-    """Best-effort moderation filter for existing preview and informed-round callers."""
-    return _read_hidden_statements_filter(conv, zinvite) or Phase6ResultsFilter.empty()
+    """Live reads keep the local preview in setups without a moderation database."""
+    filt = _read_hidden_statements_filter(conv, zinvite)
+    if filt is None and zinvite and current_app.config.get('POLIS_DATABASE_URL'):
+        abort(503, description='Statement moderation data is temporarily unavailable. Try again.')
+    return filt or Phase6ResultsFilter.empty()
 
 
-def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
-    """Build the current moderation filter for Phase 6 report surfaces."""
-    return _hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+def _all_featured_hidden(conv, explore: Phase6ResultsFilter | None) -> bool:
+    """Distinguish a hidden selection from no selection yet."""
+    if not explore or not explore.excluded_tids:
+        return False
+    selected = FeaturedStatement.query.filter_by(conversation_id=conv.id, confirmed_by_admin=True)
+    tids = {tid for tid, in selected.with_entities(FeaturedStatement.polis_statement_id)}
+    return bool(tids) and tids <= explore.excluded_tids
+
+
+def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
+    """Carry Explore moderation over by the saved mapping, never by id equality or text."""
+    if not explore.excluded_tids:
+        return informed
+    mappings = db.session.query(FeaturedStatement.phase6_polis_statement_id).filter(
+        FeaturedStatement.conversation_id == conv.id,
+        FeaturedStatement.polis_statement_id.in_(explore.excluded_tids),
+        FeaturedStatement.phase6_polis_statement_id.isnot(None),
+    )
+    return dataclasses.replace(
+        informed, excluded_tids=informed.excluded_tids.union(tid for tid, in mappings),
+    )
+
+
+def _current_phase6_results_filter(conv, explore=None) -> Phase6ResultsFilter:
+    if not conv.phase6_polis_conversation_id:
+        return Phase6ResultsFilter.empty()
+    return _combined_phase6_filter(
+        conv, explore or _hidden_statements_filter(conv, conv.polis_id),
+        _hidden_statements_filter(conv, conv.phase6_polis_conversation_id),
+    )
 
 
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
-    if not _route_has_phase(conv, 'informed_voting'):
-        filt = _read_hidden_statements_filter(conv, conv.polis_id)
-        texts = _explore_statement_texts(conv, cached=False) if filt is not None else None
-        if filt is None or texts is None:
-            abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
-        # The statements the report lists, saved with it (#760): moderation in Polis after
-        # publication leaves the published list as it was.
+    explore = _read_hidden_statements_filter(conv, conv.polis_id)
+    if explore is None:
+        abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
+    all_hidden = _all_featured_hidden(conv, explore)
+    if all_hidden or not _route_has_phase(conv, 'informed_voting'):
+        texts = _explore_statement_texts(conv, cached=False)
+        if texts is None:
+            abort(503, description='Explore statements are temporarily unavailable. Try publishing again.')
+        # Save the report's source, not a change to the consultation's phase route.
         conv.report_filter_snapshot = {
-            'round': 'submission', **filt.to_snapshot(),
-            'listed_tids': sorted(_listed_explore_tids(texts, filt)),
+            'round': 'submission', **explore.to_snapshot(),
+            'listed_tids': sorted(_listed_explore_tids(texts, explore)),
+            **({'all_featured_hidden': True} if all_hidden else {}),
         }
-        return filt
-    filt = _current_phase6_results_filter(conv)
-    conv.report_filter_snapshot = filt.to_snapshot()
+        return explore
+    informed = _read_hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+    if informed is None:
+        abort(503, description='Informed vote moderation data is temporarily unavailable. Try publishing again.')
+    filt = _combined_phase6_filter(conv, explore, informed)
+    conv.report_filter_snapshot = {**filt.to_snapshot(), 'explore_filter': explore.to_snapshot()}
     return filt
 
 
@@ -1312,13 +1436,14 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
         hidden = (_hidden_filter_from_statement_rows(rows) if rows is not None
                   else Phase6ResultsFilter.empty())
         texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
+        texts = with_latest(texts, corrections(db.session, conv.id))
         consensus = opinion_results.consensus(math, texts)
-        groups = opinion_results.opinion_groups(math, texts, intermediate=True)
+        groups, differences = opinion_results.intermediate_groups(math, texts)
         if consensus or groups:
             results = {
                 'consensus': consensus,
-                'groups': [{'label': group['label'], 'positions': group['positions']}
-                           for group in groups],
+                'groups': groups,
+                'breakingPoints': differences,
                 'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
             }
     return results, polis_stats
@@ -1329,19 +1454,19 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
 # independent toggles remain available in advanced mode.
 PHASE_SEQUENCE = [
     {'key': 'preparation',        'label': 'Preparation',        'flag': None,
-     'effect': 'setup only — participants cannot do anything yet'},
+     'effect': i18n.resolve('adminconv-effect-preparation')},
     {'key': 'submission',         'label': 'Explore',            'flag': 'phase_submission',
-     'effect': 'participants can submit statements and vote on them'},
+     'effect': i18n.resolve('adminconv-effect-submission')},
     {'key': 'featured_selection', 'label': 'Featured selection', 'flag': 'phase_personal_results',
-     'effect': 'participants can see their personal results while you curate featured statements'},
+     'effect': i18n.resolve('adminconv-effect-featured_selection')},
     {'key': 'argument_mapping',   'label': 'Arguments',          'flag': 'phase_argument_mapping',
-     'effect': 'participants can add and rate arguments on featured statements'},
+     'effect': i18n.resolve('adminconv-effect-argument_mapping')},
     {'key': 'cleanup',            'label': 'Cleanup',            'flag': 'phase_cleanup',
-     'effect': 'a quiet pause — participants are idle while you moderate the arguments before the informed vote'},
+     'effect': i18n.resolve('adminconv-effect-cleanup')},
     {'key': 'informed_voting',    'label': 'Informed vote',      'flag': 'phase_informed_voting',
-     'effect': 'participants vote again on featured statements (requires initialising Phase 6)'},
+     'effect': i18n.resolve('adminconv-effect-informed_voting')},
     {'key': 'public_results',     'label': 'Report',             'flag': 'phase_public_results',
-     'effect': 'participant activity has ended; review preliminary results before final publication'},
+     'effect': i18n.resolve('adminconv-effect-public_results')},
 ]
 _PHASE_BY_KEY = {stage['key']: stage for stage in PHASE_SEQUENCE}
 
@@ -1514,45 +1639,45 @@ def _advance_target_index(conv) -> int | None:
 # unmet and enforced server-side. Behavioural flags: runs_phase6_init, show_pause.
 PHASE_TRANSITIONS = {
     'submission': {'preconditions': [
-        {'id': 'seeds',       'label': 'Enough seed statements added (the voting loop isn’t empty)',
+        {'id': 'seeds',       'label': i18n.resolve('precond-seeds'),
          'recommendation': 'seed_statements'},
-        {'id': 'intro',       'label': 'Intro text / topic framing finalized'},
-        {'id': 'access',      'label': 'Access policy (public / invite-only) set correctly'},
-        {'id': 'modpolicy',   'label': 'Moderation policy decided and configured'},
-        {'id': 'mods',        'label': 'Moderators appointed for this conversation'},
-        {'id': 'live',        'label': 'I understand participants can submit and vote immediately'},
+        {'id': 'intro',       'label': i18n.resolve('precond-intro')},
+        {'id': 'access',      'label': i18n.resolve('precond-access')},
+        {'id': 'modpolicy',   'label': i18n.resolve('precond-modpolicy')},
+        {'id': 'mods',        'label': i18n.resolve('precond-mods')},
+        {'id': 'live',        'label': i18n.resolve('precond-live')},
     ]},
     'featured_selection': {'preconditions': [
-        {'id': 'no_submit',   'label': 'Participants no longer expect to submit new statements'},
-        {'id': 'no_agree',    'label': 'Participants no longer expect to express agreement (voting closes)'},
-        {'id': 'spectrum',    'label': 'The current statements cover the full spectrum of my theme'},
-        {'id': 'ready_curate', 'label': 'I’m ready to select featured statements as a representative set'},
+        {'id': 'no_submit',   'label': i18n.resolve('precond-no_submit')},
+        {'id': 'no_agree',    'label': i18n.resolve('precond-no_agree')},
+        {'id': 'spectrum',    'label': i18n.resolve('precond-spectrum')},
+        {'id': 'ready_curate', 'label': i18n.resolve('precond-ready_curate')},
     ]},
     'argument_mapping': {'preconditions': [
-        {'id': 'all_featured', 'label': 'I have selected all featured statements as a representative set',
+        {'id': 'all_featured', 'label': i18n.resolve('precond-all_featured'),
          'check': 'has_confirmed_featured'},
-        {'id': 'no_more_feat', 'label': 'I understand no further featured statements can be added later'},
-        {'id': 'no_more_stmt', 'label': 'I understand participants cannot add further statements later'},
-        {'id': 'args_visible', 'label': 'I understand featured statements become visible and participants add/rate arguments'},
+        {'id': 'no_more_feat', 'label': i18n.resolve('precond-no_more_feat')},
+        {'id': 'no_more_stmt', 'label': i18n.resolve('precond-no_more_stmt')},
+        {'id': 'args_visible', 'label': i18n.resolve('precond-args_visible')},
     ]},
     'cleanup': {'preconditions': [
-        {'id': 'args_collected', 'label': 'Argument mapping has run long enough — enough pro/con reasoning has been gathered'},
-        {'id': 'args_close',     'label': 'I understand participants can no longer add or rate arguments after this'},
-        {'id': 'ready_moderate', 'label': 'I’m ready to review and moderate the arguments before the informed vote'},
+        {'id': 'args_collected', 'label': i18n.resolve('precond-args_collected')},
+        {'id': 'args_close',     'label': i18n.resolve('precond-args_close')},
+        {'id': 'ready_moderate', 'label': i18n.resolve('precond-ready_moderate')},
     ]},
     'informed_voting': {'runs_phase6_init': True, 'show_pause': True, 'preconditions': [
-        {'id': 'args_modded', 'label': 'I’ve reviewed all arguments and removed those against moderation expectations',
+        {'id': 'args_modded', 'label': i18n.resolve('precond-args_modded'),
          'recommendation': 'arguments_per_featured'},
-        {'id': 'reinvite',    'label': 'I’m ready to invite participants back for the informed voting phase'},
-        {'id': 'newcomers',   'label': 'I understand participants who didn’t take part earlier can join this round'},
+        {'id': 'reinvite',    'label': i18n.resolve('precond-reinvite')},
+        {'id': 'newcomers',   'label': i18n.resolve('precond-newcomers')},
     ]},
     'public_results': {'preconditions': [
-        {'id': 'ran_long',    'label': 'The informed voting round has run long enough / had enough participation'},
-        {'id': 'public',      'label': 'I understand participant activity ends and preliminary results remain visible'},
-        {'id': 'no_identity', 'label': 'I understand results won’t expose individual identities (aggregate only)'},
-        {'id': 'disclosure',  'label': 'I understand identity disclosure does not start until final publication'},
-        {'id': 'inform',      'label': 'I’m ready to enter the organizer cleanup window'},
-        {'id': 'final',       'label': 'I understand publishing the final report is a separate irreversible action'},
+        {'id': 'ran_long',    'label': i18n.resolve('precond-ran_long')},
+        {'id': 'public',      'label': i18n.resolve('precond-public')},
+        {'id': 'no_identity', 'label': i18n.resolve('precond-no_identity')},
+        {'id': 'disclosure',  'label': i18n.resolve('precond-disclosure')},
+        {'id': 'inform',      'label': i18n.resolve('precond-inform')},
+        {'id': 'final',       'label': i18n.resolve('precond-final')},
     ]},
 }
 
@@ -1596,6 +1721,8 @@ def _recommendation_profile(conv) -> dict:
         tier = _DEFAULT_RECOMMENDATION_TIER
     profile = dict(_RECOMMENDATION_TIERS[tier])
     profile['tier'] = tier
+    if 'argument_target' in raw:
+        profile['arguments_per_featured'] = raw['argument_target']
     return profile
 
 
@@ -1827,6 +1954,9 @@ def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
                      outcome='blocked')
         return 'aborted'
     source, target = _apply_phase_transition(conv, ctx)
+    # Count refreshes run in one bounded batch after all due moves, never in the
+    # loop that opens and closes phases for other consultations.
+    consultation_counts.invalidate(conv.id)
     db.session.commit()
     record_audit('phase.schedule.fire', conv_id=conv.id,
                  target_type='phase', target_id=target,
@@ -1835,6 +1965,7 @@ def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
         current_app.logger.warning(
             'Scheduled phase transition fired for %s but vis_type sync failed',
             conv.slug)
+    _invalidate_phase6_results_cache(conv)
     return 'fired'
 
 
@@ -2160,7 +2291,7 @@ def _ratelimit_account_or_session_identity() -> str:
 
     Toolforge's forwarding headers are not a trustworthy per-visitor identity.
     Account xids cover Wikimedia and voucher sessions alike; before login, the
-    server-side session id (or a session-local nonce as a fallback) isolates
+    browser's CSRF secret (or a session ID as a fallback) isolates
     anonymous browsers without using an address.
     """
     xid = session.get('xid')
@@ -2173,7 +2304,10 @@ def _ratelimit_account_or_session_identity() -> str:
     if username:
         return f'account:username:{username}'
 
-    session_id = getattr(session, 'sid', None)
+    # A signed-out visitor has a signed browser cookie but no persistent
+    # server-side ID (#709). Hash its random secret as we do any other key.
+    session_id = (session.get(current_app.config['WTF_CSRF_FIELD_NAME'])
+                  or getattr(session, 'sid', None))
     if not session_id:
         session_id = session.get('_ratelimit_session_id')
     if not session_id:
@@ -2234,7 +2368,8 @@ def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem
     decorator put on the view itself. A blueprint-wide limit (``limiter.limit`` on a
     blueprint) would not show here, nor would a decorator's ``key_func``, ``scope``,
     ``deduct_when`` or ``methods``. On ``/api/v1`` only the access-code entry route
-    uses those: its failed-attempt budget and the shared site-wide ceiling. It calls
+    uses those for its failed-attempt budget and the shared site-wide ceiling.
+    The similarity-only limit has an exemption for the other draft checks. It calls
     ``limit_manager.decorated_limits``, which is not a documented API: on a
     Flask-Limiter upgrade, this is the one place to check and fix.
     """
@@ -2488,6 +2623,8 @@ def _generate_pseudonyms(count: int = 5) -> list[str]:
     ``PseudonymSuggestionsUnavailable`` instead of returning a short list; the log line
     carries counts only.
     """
+    import coolname  # Load the name dictionaries only when a join needs them.
+
     free: list[str] = []
     drawn: set[str] = set()
     tries = 0
@@ -2542,22 +2679,19 @@ def _can_moderate(conversation, participant: 'Participant | None' = None) -> boo
         return True
     if participant is None:
         participant = _current_participant()
-    if participant is None:
-        return False
-    return AdminRole.query.filter(
-        AdminRole.participant_id == participant.id,
-        AdminRole.conversation_id == conversation.id,
-    ).first() is not None
+    return _holds_conversation_role(conversation, participant)
 
 
-def _holds_conversation_role(conversation, participant: 'Participant | None') -> bool:
-    """An AdminRole (moderator or organizer) on this consultation; no site-admin shortcut."""
+def _holds_conversation_role(conversation, participant: 'Participant | None', *, role=None) -> bool:
+    """An AdminRole on this consultation, without a site-admin shortcut."""
     if participant is None:
         return False
-    return AdminRole.query.filter(
-        AdminRole.participant_id == participant.id,
-        AdminRole.conversation_id == conversation.id,
-    ).first() is not None
+    roles = AdminRole.query.filter_by(
+        participant_id=participant.id, conversation_id=conversation.id,
+    )
+    if role:
+        roles = roles.filter_by(role=role)
+    return roles.first() is not None
 
 
 def _can_organize(conversation, participant: 'Participant | None' = None) -> bool:
@@ -2565,13 +2699,7 @@ def _can_organize(conversation, participant: 'Participant | None' = None) -> boo
         return True
     if participant is None:
         participant = _current_participant()
-    if participant is None:
-        return False
-    return AdminRole.query.filter_by(
-        participant_id=participant.id,
-        conversation_id=conversation.id,
-        role='organizer',
-    ).first() is not None
+    return _holds_conversation_role(conversation, participant, role='organizer')
 
 
 def _conversation_role_label(conversation, participant: 'Participant | None' = None) -> str:
@@ -2675,21 +2803,27 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/',
     r'/demo',
     r'/consultations',
+    r'/switch-account',
     r'/help/statements',
     r'/help/arguments',
+    r'/help',
+    r'/help/(?:participation|phases|reports|organizing|moderating)',
     r'/privacy',
+    r'/recognition',
     r'/reminders',
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
     r'/c/[^/]+/v',
     r'/c/[^/]+/moderation-log',
+    r'/c/[^/]+/log',
     r'/c/[^/]+/outputs/[^/]+',
     r'/c/[^/]+/report',
     r'/c/[^/]+/reveal',
     r'/admin',
     r'/site-admin',
     r'/admin/conversations/\d+',
+    r'/admin/conversations/\d+/log',
     r'/admin/conversations/\d+/settings',
     r'/admin/conversations/\d+/settings/basics',
     r'/admin/conversations/\d+/settings/access',
@@ -2703,6 +2837,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/admin/conversations/\d+/participants',
     r'/admin/conversations/\d+/content',
     r'/admin/conversations/\d+/content/statements',
+    r'/admin/conversations/\d+/content/arguments',
     r'/admin/conversations/\d+/content/participants',
     r'/admin/conversations/\d+/flags',
     r'/admin/conversations/\d+/moderation',
@@ -2722,6 +2857,30 @@ def _is_canonical_spa_path(path: str) -> bool:
     return _SPA_ROUTE_RE.fullmatch(path) is not None
 
 
+def _contribution_actor() -> Participant:
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    if not has_wikimedia_identity(participant) or participant.conversation_id is not None:
+        abort(403)
+    return participant
+
+
+def _recognition_api_payload(slug=None, *, write=False, body=None, token=None):
+    checks = dict(polis=_polis_server_client(), subject=_progress_subject,
+                  secret=current_app.config['SECRET_KEY'].encode())
+    if slug is None:
+        return read_link(token, **checks)
+    return manage_links(_contribution_actor(), slug, write=write, body=body, **checks)
+
+
+def _own_contributions_api_payload() -> dict:
+    return own_contributions(
+        _contribution_actor(), polis=_polis_server_client(), subject=_progress_subject,
+        phases=_active_phases, link=_conversation_client_link,
+    )
+
+
 def _conversation_lane_api_payload(demo: bool) -> dict:
     """Build the privacy-safe browser projection for one conversation space."""
     session['space'] = 'demo' if demo else 'real'
@@ -2733,12 +2892,12 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         global_admin=_is_global_admin(participant),
         active_phases=_active_phases,
         output_items=_output_items,
-        reveal_context=_reveal_context,
+        reveal_context=_viewer_reveal_context,
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         joining_open=_joining_open,
     )
-    return lane.to_api(
+    payload = lane.to_api(
         conversation_link=_conversation_client_link,
         about_link=lambda slug: _path_conversation(slug, page='about'),
         explore_link=_conversation_client_link,
@@ -2748,6 +2907,9 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         reveal_link=lambda slug: _path_conversation(slug, page='reveal'),
         admin_link=_admin_client_link,
     )
+    if not demo and participant and has_wikimedia_identity(participant):
+        payload['ownRequest'] = consultation_requests.latest(participant)
+    return payload
 
 
 def _conversation_workspace_api_payload(slug: str) -> dict:
@@ -2819,7 +2981,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if can_moderate:
         links['manage'] = _path_admin_conversation(conv.id)
 
-    reveal = _reveal_context(conv, participation) if participation else None
+    reveal = _viewer_reveal_context(conv, participation) if participation else None
     return build_conversation_workspace(
         conversation=conv,
         participation=participation,
@@ -2886,6 +3048,10 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
 def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
+    # Read another consultation's public introduction exactly as a visitor.
+    if (participant is not None and participant.account_kind == ACCOUNT_KIND_VOUCHER
+            and participant.conversation_id != conv.id):
+        participant = None
     access = _conversation_access_decision(conv, participant)
     # A participant who lost access reads the introduction, phase and dates (#405 part c).
     readable = access.allowed or _access_lost_read_allowed(access, participant)
@@ -2937,6 +3103,7 @@ def _moderation_log_api_payload(slug: str) -> dict:
                 'statementId': row['statement_id'],
                 'statementText': row['statement_text'],
                 'statementCount': row['statement_count'],
+                **row.get('argument', {}),
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
@@ -2949,6 +3116,40 @@ def _moderation_log_api_payload(slug: str) -> dict:
             'about': _path_conversation(slug, page='about'),
         },
     }
+
+
+def _ranked_argument_output(conv: Conversation) -> dict:
+    """For a joined reader only. While rating, keep the personal shuffled deck.
+    Once published, link to the immutable report instead of rebuilding a live result.
+    """
+    if conv.closed_at:
+        return {'argumentReport': _path_conversation(conv.slug, page='report')}
+    if not _round_finished(conv, _report_phase_timeline(conv), 'argument_mapping'):
+        return {}
+    rounds = [conv.polis_id]
+    if conv.phase6_polis_conversation_id:
+        rounds.append(conv.phase6_polis_conversation_id)
+    hidden = _polis_server_client().get_hidden_statement_ids(rounds)
+    if hidden is None:
+        abort(503, description='Statement moderation data is temporarily unavailable.')
+    excluded = hidden.get(conv.phase6_polis_conversation_id, set())
+    selections = visible_featured(conv.id, hidden.get(conv.polis_id, set()))
+    changed = corrections(db.session, conv.id)
+    rows = []
+    for item in selections.order_by(FeaturedStatement.polis_statement_id):
+        if item.phase6_polis_statement_id in excluded:
+            continue
+        corrected = changed.get(item.polis_statement_id)
+        wording = corrected.latest if corrected else item.statement_text
+        if not wording:
+            wording = f'#{display_statement_number(item.polis_statement_id)}'
+        rows.append({'fs_id': item.id, 'statement': wording})
+    _attach_report_arguments({'statements': rows}, per_side=None)
+    return {'argumentMap': [
+        {'statement': row['statement'], 'for': row['arguments']['pro'],
+         'against': row['arguments']['con']}
+        for row in rows if any(row['arguments'].values())
+    ]}
 
 
 def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
@@ -2968,13 +3169,15 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     output = next(
         item for item in _output_items(conv) if item['key'] == output_key
     )
+    detail = {key: output[key] for key in (
+        'key', 'label', 'phase', 'status', 'ready', 'method', 'pending',
+    )}
+    if output_key == 'argument-map':
+        detail.update(_ranked_argument_output(conv))
     return {
         'slug': conv.slug,
         'title': conv.title,
-        'output': {
-            key: output[key]
-            for key in ('key', 'label', 'phase', 'status', 'ready', 'method', 'pending')
-        },
+        'output': detail,
         'links': {
             'self': url_for(
                 'api_v1.get_conversation_output', slug=slug, output_key=output_key,
@@ -2983,6 +3186,13 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
             'about': _path_conversation(slug, page='about'),
         },
     }
+
+
+def _viewer_reveal_context(conv, participation):
+    """Keep the general dates, but offer no reveal to guests or code accounts."""
+    if participation is not None and not has_wikimedia_identity(participation.participant):
+        return None
+    return _reveal_context(conv, participation)
 
 
 def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = False):
@@ -2998,13 +3208,15 @@ def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = Fa
     ).first()
     if participation is None:
         abort(409, description='Join this conversation before managing identity reveal.')
+    if not has_wikimedia_identity(participant):
+        abort(409, description='Identity reveal requires a Wikimedia account.')
     if not conv.closed_at:
         abort(409, description='Identity reveal is available only after closure.')
     return conv, participant, participation
 
 
 def _identity_reveal_dto(conv, participant, participation) -> dict:
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
 
     def utc_iso(value):
         aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -3042,6 +3254,22 @@ def _identity_reveal_api_payload(slug: str) -> dict:
     return _identity_reveal_dto(
         *_identity_reveal_api_context(slug, allow_access_lost_read=True),
     )
+
+
+def _feature_preferences_actor() -> Participant:
+    """Any account, including an access code or practice guest, may set its own UI choices."""
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    return participant
+
+
+def _feature_preferences_api_payload() -> dict:
+    return feature_preferences.read(_feature_preferences_actor())
+
+
+def _set_feature_preference_api_payload(feature: str, enabled: bool) -> dict:
+    return feature_preferences.set_preference(_feature_preferences_actor(), feature, enabled)
 
 
 # ── A person's own reminder settings (#576 part b) ────────────────────────────
@@ -3120,7 +3348,6 @@ def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     result = reveal_identity_command(
         conversation=conv,
         participation=participation,
-        wikimedia_username=participant.mw_username,
     )
     return (
         _identity_reveal_dto(conv, participant, result.participation),
@@ -3315,18 +3542,25 @@ def _remember_explore_answer(conv: Conversation, statement_id: int) -> None:
 
 
 def _explore_state_payload(conv: Conversation, participant: Participant,
-                           participation: Participation, gateway: ExploreGateway) -> dict:
+                           participation: Participation, gateway: ExploreGateway,
+                           *, include_answers: bool = False) -> dict:
     statements, upstream_participant = gateway.read(conv.polis_id)
     config = conv.argument_vote_data or {}
+    grouped = feature_preferences.is_enabled(participant, feature_preferences.GROUP_REWORDINGS)
     projection = build_explore_state(
         statements_payload=statements,
+        corrected=corrections(db.session, conv.id),
         participant_payload=upstream_participant,
         ordering_key=f'{participant.xid}:{conv.id}',
         new_statement_unlock_at=int(config.get('new_stmt_unlock_at', 10)),
         new_statement_max=int(config.get('new_stmt_max', 3)),
         new_statements_used=len(participation.new_stmt_ids or []),
-        families=_statement_family_roots(conv.id),
+        families=_statement_family_roots(conv.id, in_creation_order=grouped),
+        group_rewordings=grouped,
         recent_answers=_explore_recent_answers(conv),
+        read_own_votes=(
+            (lambda tids: _own_explore_votes(conv, participant, tids)) if include_answers else None
+        ),
         new_statements_closed=bool(conv.new_statements_closed),
     )
     links = {
@@ -3356,15 +3590,23 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
     }
 
 
-def _explore_api_payload(slug: str) -> dict:
+def _explore_api_payload(slug: str, include_answers: bool = False) -> dict:
     conv, participant, participation = _require_explore_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, states = _explore_gateway(conv, participant)
     try:
-        return _explore_state_payload(conv, participant, participation, gateway)
+        return _explore_state_payload(
+            conv, participant, participation, gateway, include_answers=include_answers,
+        )
     finally:
         _save_explore_gateway_state(conv, gateway, states)
+
+
+def _pack_review_available() -> bool:
+    # Without a trusted binding there is no safe way to read a person's answers.
+    return bool(current_app.config.get('PARTICIAPI_SUB_SECRET')
+                and current_app.config.get('POLIS_DATABASE_URL'))
 
 
 def _explore_vote_api_payload(
@@ -3374,12 +3616,18 @@ def _explore_vote_api_payload(
     require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
-        statements, _ = gateway.read(conv.polis_id)
+        # Serialize this participant's votes before reading the upstream count.
+        # Otherwise two tabs can both see eight answers and miss the tenth.
+        Participation.query.filter_by(id=participation.id).with_for_update().one()
+        statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
+        voted = {int(tid) for tid in upstream.get('votes', [])}
+        authored = ({int(tid) for tid in upstream.get('statements', [])}
+                    | explore_packs.own_statement_ids(participation))
+        first_answer = statement_id not in voted | authored
         if statement_id not in known_ids:
             abort(404, description='Statement not found in this conversation.')
-        polis_values = {'agree': -1, 'pass': 0, 'disagree': 1}
-        gateway.vote(conv.polis_id, statement_id, polis_values[choice])
+        gateway.vote(conv.polis_id, statement_id, POLIS_VALUES[choice])
         stored_pass_reason = update_pass_signal(
             participant_id=participant.id,
             conversation_id=conv.id,
@@ -3387,10 +3635,18 @@ def _explore_vote_api_payload(
             choice=choice,
             pass_reason=pass_reason,
         )
+        pack = None
+        if first_answer:
+            pack = explore_packs.complete(
+                participation, previous=len(voted - authored),
+                remaining=len(known_ids - voted - authored - {statement_id}),
+            )
         _touch_last_engagement(participation)
         db.session.commit()
-        _remember_explore_answer(conv, statement_id)
+        if first_answer:
+            _remember_explore_answer(conv, statement_id)
         return {
+            **({'pack': {**pack, 'reviewable': _pack_review_available()}} if pack else {}),
             'statementId': statement_id,
             'choice': choice,
             'passReason': stored_pass_reason,
@@ -3526,6 +3782,14 @@ def _own_informed_votes(
         return None
 
 
+def _featured_hidden_tids(conv):
+    """Never serve or change featured cards on a failed moderation lookup."""
+    hidden = _polis_server_client().get_hidden_statement_ids([conv.polis_id])
+    if hidden is None:
+        abort(503, description='Statement moderation data is temporarily unavailable. Try again.')
+    return hidden.get(conv.polis_id, set())
+
+
 def _informed_voting_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
@@ -3539,6 +3803,7 @@ def _informed_voting_api_payload(slug: str) -> dict:
             conversation_id=conv.id,
             participation=participation,
             participant_payload=participant_payload,
+            hidden_tids=_featured_hidden_tids(conv),
             read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
         )
         links = {
@@ -3569,20 +3834,17 @@ def _informed_vote_api_payload(
 ) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(slug)
     require_practice_consent(conv, participation)
-    featured = FeaturedStatement.query.filter_by(
+    featured = visible_featured(conv.id, _featured_hidden_tids(conv)).filter_by(
         id=featured_statement_id,
-        conversation_id=conv.id,
-        confirmed_by_admin=True,
     ).first()
     if featured is None or featured.phase6_polis_statement_id is None:
         abort(404, description='Featured statement is not available in this round.')
     gateway, key, states = _phase6_gateway(conv, participant)
     try:
-        polis_values = {'agree': -1, 'pass': 0, 'disagree': 1}
         gateway.vote(
             conv.phase6_polis_conversation_id,
             featured.phase6_polis_statement_id,
-            polis_values[choice],
+            POLIS_VALUES[choice],
         )
         _touch_last_engagement(participation)
         db.session.commit()
@@ -3599,7 +3861,7 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _report_phase_timeline(conv: Conversation, extra_events=()) -> list[dict]:
+def _report_phase_timeline(conv: Conversation, extra_events=(), *, include_schedule=False) -> list[dict]:
     """The report's Process timeline (#599): each route phase's dates, from the audit log.
 
     ``extra_events`` are ``(ts, operation, target_id, detail)`` rows replayed after the
@@ -3619,6 +3881,7 @@ def _report_phase_timeline(conv: Conversation, extra_events=()) -> list[dict]:
     )
     return build_phase_timeline(
         conversation=conv, route=_phase_sequence_for(conv), events=[*events, *extra_events],
+        include_schedule=include_schedule,
     )
 
 
@@ -3655,7 +3918,7 @@ def _preliminary_results_available(conv, phases):
             and _round_finished(conv, phases, 'informed_voting'))
 
 
-def _report_opinion_groups(zinvite, *, preview=False, filt=None):
+def _report_opinion_groups(conv, zinvite, *, preview=False, filt=None):
     if not zinvite or (filt and filt.excluded_pids):
         return []
     client = _polis_server_client()
@@ -3665,7 +3928,15 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     texts = opinion_results.visible_statement_texts(
         client, zinvite, excluded_tids=filt.excluded_tids if filt else (),
     )
-    return opinion_results.opinion_groups(math, texts, preview=preview)
+    corrected = corrections(db.session, conv.id)
+    if corrected and zinvite == conv.phase6_polis_conversation_id:
+        # The two rounds use independent statement ids.
+        corrected = {
+            row.phase6_polis_statement_id: corrected[row.polis_statement_id]
+            for row in FeaturedStatement.query.filter_by(conversation_id=conv.id)
+            if row.polis_statement_id in corrected and row.phase6_polis_statement_id is not None
+        }
+    return opinion_results.opinion_groups(math, with_latest(texts, corrected), preview=preview)
 
 
 # A failed or slow read of an answer table is remembered for a short time, so that with
@@ -3793,7 +4064,7 @@ def _report_contributions(conv) -> dict:
     # The saved filter numbers the Explore round when it was saved for that round, and
     # the informed round otherwise.
     explore_round = snapshot.get('round') == 'submission'
-    explore_pids = saved.excluded_pids if explore_round else frozenset()
+    explore = _explore_report_filter(snapshot) or Phase6ResultsFilter.empty()
     informed = Phase6ResultsFilter.empty() if explore_round else saved
     client = _polis_server_client()
 
@@ -3808,7 +4079,7 @@ def _report_contributions(conv) -> dict:
                 and int(row['tid']) not in excluded_tids]
 
     def _responses(zinvite, tids, excluded_pids):
-        counts = client.get_phase6_vote_counts(zinvite, tids, sorted(excluded_pids))
+        counts = client.get_round_vote_counts(zinvite, tids, sorted(excluded_pids))
         return sum(row['n_voters'] for row in counts.values()) if isinstance(counts, dict) else None
 
     def _read():
@@ -3821,13 +4092,15 @@ def _report_contributions(conv) -> dict:
                 'published': sum(1 for row in [*approved, *pending] if not row.get('is_meta')),
                 'unpublished': sum(1 for row in hidden if not row.get('is_meta')),
             }
-            initial = _responses(conv.polis_id, _published_tids(rows), explore_pids)
-        p6 = conv.phase6_polis_conversation_id
+            initial = _responses(conv.polis_id, _published_tids(rows, explore.excluded_tids),
+                                 explore.excluded_pids)
+        p6 = None if explore_round else conv.phase6_polis_conversation_id
         p6_rows = _statement_rows(p6)
         arguments = (
             db.session.query(db.func.count(Argument.id))
             .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
-            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False))
+            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False),
+                    FeaturedStatement.polis_statement_id.notin_(explore.excluded_tids))
             .scalar()
         )
         return {
@@ -3841,7 +4114,8 @@ def _report_contributions(conv) -> dict:
             },
         }
     return _phase6_agg_cached(
-        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id), _read,
+        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id,
+         explore, informed, explore_round), _read,
         cacheable=lambda value: value['statements'] is not None,
     )
 
@@ -3867,7 +4141,7 @@ def _report_statement_families(conv, *, excluded_tids=frozenset(), excluded_pids
         parents = _parent_map(conv.id)
         pids = sorted(excluded_pids)
         tids = sorted(published)
-        counts = client.get_phase6_vote_counts(conv.polis_id, tids, pids) if tids else {}
+        counts = client.get_round_vote_counts(conv.polis_id, tids, pids) if tids else {}
         # Pairs are read only among statements that have a published edit or parent.
         linked = sorted({tid for tid in tids if parents.get(tid) is not None}
                         | {parent for parent in parents.values() if parent in published})
@@ -3988,9 +4262,14 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
         if rows is None:
             return None
         statements = meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
+        corrected = corrections(db.session, conv.id)
+        for item in statements:
+            revision = corrected.get(item['tid'])
+            if revision:
+                item.update(text=revision.latest, originalStatement=revision.original)
         if not statements:
             return {'statements': statements, 'counts': {}, 'math': None, 'math_failed': False}
-        counts = client.get_phase6_vote_counts(
+        counts = client.get_round_vote_counts(
             zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
         )
         if counts is None:
@@ -4046,16 +4325,15 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool
 
 
 def _explore_report_filter(snapshot) -> Phase6ResultsFilter | None:
-    """The Explore filter saved at publication, or None when the snapshot is not Explore's.
-
-    Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a route
-    with informed voting the snapshot is the informed round's filter, whose pids number a
-    different Polis conversation, so none of it applies to the Explore counts. No Explore
-    participant exclusion is saved there (nothing excludes Explore participants until bans,
-    #60), so those counts leave no one out.
+    """Explore and informed statement and participant ids belong to distinct rounds.
+    Older informed snapshots did not save the Explore filter.
     """
-    if isinstance(snapshot, dict) and snapshot.get('round') == 'submission':
+    if not isinstance(snapshot, dict):
+        return None
+    if snapshot.get('round') == 'submission':
         return Phase6ResultsFilter.from_snapshot(snapshot)
+    if 'explore_filter' in snapshot:
+        return Phase6ResultsFilter.from_snapshot(snapshot['explore_filter'])
     return None
 
 
@@ -4091,38 +4369,50 @@ def _snapshot_meta_report(conv) -> None:
     }
 
 
-def _results_report_api_payload(slug: str) -> dict:
+def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    participant = _current_participant()
+    if anonymous and not conv.closed_at:
+        abort(409, description='The anonymous report is available after publication.')
+    participant = None if anonymous else _current_participant()
+    # Staff checks fall back to the signed-in user for None. Resolve the audience
+    # once so the anonymous download cannot inherit staff links or extra counts.
+    can_organize = not anonymous and _can_organize(conv, participant)
+    site_admin = not anonymous and _is_global_admin()
     if conv.closed_at:
+        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
         participation = _results_participation(conv, participant)
         # The report as stored at publication or at the last regeneration (#759); a report
         # published before reports were stored, or whose copy could not be made, is
         # computed live as before.
         stored = _current_published_report(conv)
         if stored is not None:
-            return _stored_report_payload(conv, stored, participant, participation)
+            return _stored_report_payload(
+                conv, stored, participant, participation,
+                can_organize=can_organize, site_admin=site_admin, anonymous=anonymous,
+            )
     phases = _report_phase_timeline(conv)
     if not conv.closed_at:
         _check_conversation_access(conv, participant, allow_access_lost_read=True)
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
-        can_organize=_can_organize(conv, participant), phases=phases,
-        self_link=url_for('api_v1.get_results_report', slug=slug),
+        can_organize=can_organize, phases=phases,
+        self_link=url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None),
         conversation_link=_path_conversation(slug),
         identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
     )
     if conv.closed_at:
         # Computed live: published before reports were stored, or the copy failed (#759).
         payload['frozen'] = False
+        if participation is not None:
+            mark_report_contributions(payload, participation)
         # Organizers and site admins are told so on the page (owner, #759).
-        if _can_organize(conv, participant):
+        if can_organize:
             payload['organizes'] = True
-        if _is_global_admin():
+        if site_admin:
             payload['links']['regenerate'] = url_for(
                 'api_v1.create_results_report_regeneration', slug=slug)
     return payload
@@ -4147,16 +4437,15 @@ def _build_published_report_copies(conv) -> tuple[dict, dict]:
     return json.loads(json.dumps(full)), json.loads(json.dumps(public))
 
 
-def _published_report_versions(conv) -> list:
-    """Every stored version of the published report (#759), newest (the published one) first."""
+def _published_report_versions(conv):
+    """Stored versions for this consultation, newest first."""
     return (PublishedReport.query.filter_by(conversation_id=conv.id)
-            .order_by(PublishedReport.id.desc()).all())
+            .order_by(PublishedReport.id.desc()))
 
 
 def _current_published_report(conv):
     """The newest stored version: the published report (#759); None when none is stored."""
-    return (PublishedReport.query.filter_by(conversation_id=conv.id)
-            .order_by(PublishedReport.id.desc()).first())
+    return _published_report_versions(conv).first()
 
 
 def _drop_report_reads_cache(conv) -> None:
@@ -4190,15 +4479,103 @@ def _store_published_report(conv, *, regenerated: bool) -> None:
     _drop_report_reads_cache(conv)
     full, public = _build_published_report_copies(conv)
     now = datetime.now(timezone.utc)
-    db.session.add(PublishedReport(
+    stored = PublishedReport(
         conversation_id=conv.id, full_payload=full, public_payload=public, built_at=now,
         # A regeneration shows its date as the publication date (owner, #759).
         regenerated_at=now if regenerated else None,
-    ))
+    )
+    db.session.add(stored)
+    db.session.flush()
+    version_id = stored.id
     db.session.commit()
+    # Rendering is optional. Its failure must never roll back a publication or
+    # regeneration, or cause a second version to be created on retry.
+    if current_app.config['REPORT_PDF_MODE'] == 'inline':
+        _try_store_report_pdf(version_id)
 
 
-def _stored_report_payload(conv, stored: PublishedReport, participant, participation) -> dict:
+def _check_stored_cohort(stored: PublishedReport) -> int:
+    """Check both copies of this version before serving either (#660).
+
+    Older public copies withheld the count. Read only that number from the
+    corresponding full copy, without changing either stored document.
+    """
+    if (not isinstance(stored.full_payload, dict) or not isinstance(stored.public_payload, dict)
+            or not reporting_rules.supports_stored_cohort(
+                stored.full_payload.get('moderation'), stored.public_payload.get('moderation'))):
+        raise _UnsupportedReportCohort()
+    return 0
+
+
+def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
+    removed = _check_stored_cohort(stored)
+    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    payload['moderation']['excludedParticipants'] = removed
+    return payload
+
+
+def _report_pdfs_enabled() -> bool:
+    return current_app.config['REPORT_PDF_MODE'] in ('inline', 'job')
+
+
+def _has_report_pdf(version_id: int) -> bool:
+    return db.session.query(PublishedReportPDF.report_id).filter_by(
+        report_id=version_id).first() is not None
+
+
+def _try_store_report_pdf(version_id: int) -> bool:
+    """Insert once. A failed or interrupted attempt leaves the version eligible for retry."""
+    try:
+        if _has_report_pdf(version_id):
+            return True
+        stored = db.session.get(PublishedReport, version_id)
+        conv = db.session.get(Conversation, stored.conversation_id)
+        origin = _public_base_url()
+        if not origin or not conv.closed_at:
+            raise ValueError('A public HTTPS origin and a closed consultation are required')
+        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+        public = _stored_report_copy(stored, full_view=False)
+        # Older snapshots can carry the reveal window's public state. The file
+        # has no viewer and its only external link is the canonical version URL.
+        public['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
+        public['links'] = {}
+        if stored.regenerated_at:
+            public['regeneratedAt'] = utc_iso(stored.regenerated_at)
+        locale = conv.language if i18n.has_locale(conv.language) else i18n.SOURCE_LOCALE
+        online = f"{origin}{_path_conversation(conv.slug, page='report')}?version={version_id}&anon=1"
+        built_at = utc_iso(stored.built_at)
+        # Release the connection during the potentially slow render.
+        db.session.rollback()
+        content = report_pdf.render(
+            public, built_at=built_at, online=online, locale=locale,
+            catalogue=i18n.all_messages(locale), python=current_app.config['REPORT_PDF_PYTHON'],
+            node=current_app.config['REPORT_PDF_NODE'])
+        db.session.add(PublishedReportPDF(report_id=version_id, content=content))
+        db.session.commit()
+        return True
+    except IntegrityError:
+        # A concurrent worker may have won the unique insert. Never replace its bytes.
+        db.session.rollback()
+        if _has_report_pdf(version_id):
+            return True
+        reason = 'IntegrityError'
+    except Exception as exc:
+        db.session.rollback()
+        # Errors may contain report text or binary SQL parameters. Log neither.
+        reason = type(exc).__name__
+    current_app.logger.error('PDF unavailable for report version %s (%s)', version_id, reason)
+    return False
+
+
+def _add_report_pdf_link(links: dict, slug: str, version_id: int):
+    if _report_pdfs_enabled() and _has_report_pdf(version_id):
+        links['pdf'] = url_for('api_v1.get_results_report_pdf', slug=slug, version_id=version_id)
+
+
+def _stored_report_payload(
+    conv, stored: PublishedReport, participant, participation, *,
+    can_organize: bool, site_admin: bool, anonymous: bool,
+) -> dict:
     """The stored final report (#759) for this reader.
 
     Organizers and site admins read the organizers' copy, participants the same copy
@@ -4208,12 +4585,12 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
     answer-pair tables' own-responses floor (B3-P30), pseudonym, reveal state and links.
     """
     slug = conv.slug
-    can_organize = _can_organize(conv, participant)
     full_view = participation is not None or can_organize
-    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    payload = _stored_report_copy(stored, full_view=full_view)
     if not can_organize:
         payload.pop('metaStatementsByGroup', None)
     if participation is not None:
+        mark_report_contributions(payload, participation, built_at=stored.built_at)
         if 'answerPairs' in payload and not _gave_enough_responses_for_tables(conv, participant):
             del payload['answerPairs']
         if stored_report_takes_own_answers(payload):
@@ -4225,27 +4602,33 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
             )
             if marked.get('personal_lens_available'):
                 mark_own_answers(payload, {row['fs_id']: row for row in marked['statements']})
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     payload['viewer'] = {
         'participating': participation is not None,
         'pseudonym': participation.pseudonym if participation else None,
         'revealState': reveal['state'] if reveal else None,
     }
     links = {
-        'self': url_for('api_v1.get_results_report', slug=slug),
+        'self': url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None),
         'conversation': _path_conversation(slug),
         'about': _path_conversation(slug, page='about'),
     }
     if reveal:
         links['identityReveal'] = _path_conversation(slug, page='reveal')
-    if _is_global_admin():
+    if site_admin:
         links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
-        # The archive (#759): site admins only, newest first, the published one left out.
-        payload['earlierVersions'] = [
-            {'id': row.id, 'builtAt': utc_iso(row.built_at),
-             'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
-            for row in _published_report_versions(conv) if row.id != stored.id
-        ]
+    # Every reader can open earlier versions (#766). Don't load their report bodies.
+    earlier = (_published_report_versions(conv)
+               .with_entities(PublishedReport.id, PublishedReport.built_at)
+               .filter(PublishedReport.id < stored.id))
+    report_path = _path_conversation(slug, page='report')
+    suffix = '&anon=1' if anonymous else ''
+    payload['earlierVersions'] = [
+        {'id': row.id, 'builtAt': utc_iso(row.built_at),
+         'link': f"{report_path}?version={row.id}{suffix}"}
+        for row in earlier
+    ]
+    _add_report_pdf_link(links, slug, stored.id)
     payload['links'] = links
     payload['frozen'] = True
     if stored.regenerated_at is not None:
@@ -4253,29 +4636,45 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
     return payload
 
 
-def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
-    """One stored version of the published report (#759), for site admins only.
-
-    The organizers' copy as it was built, read as a site admin who did not join reads it:
-    no own answers, no pseudonym. ``version`` says when it was built and whether it is the
-    published one; an earlier version is never served to anyone else.
-    """
-    if not _is_global_admin():
-        _refuse_admin()
+def _published_version(slug: str, version_id: int):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    row = PublishedReport.query.filter_by(id=version_id, conversation_id=conv.id).first_or_404()
-    current = _current_published_report(conv)
-    payload = copy.deepcopy(row.full_payload)
+    if not conv.closed_at or version_id > 2**63 - 1:
+        abort(404)
+    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+    return conv, _published_report_versions(conv).filter_by(id=version_id).first_or_404()
+
+
+def _results_report_pdf(slug: str, version_id: int) -> tuple[bytes, str]:
+    """A read never generates files, and no role can select another audience's copy."""
+    if not _report_pdfs_enabled():
+        abort(404)
+    _, stored = _published_version(slug, version_id)
+    _check_stored_cohort(stored)
+    pdf = PublishedReportPDF.query.filter_by(report_id=stored.id).first_or_404()
+    return pdf.content, f'report-{stored.built_at:%Y-%m-%d}-v{stored.id}.pdf'
+
+
+def _results_report_version_api_payload(slug: str, version_id: int, anonymous: bool = False) -> dict:
+    """Read a dated snapshot without adding any of the reader's own data (#766).
+
+    Participants, including moderators, see the public snapshot here. Only organizers
+    of this consultation and site admins may open its organizers' copy.
+    """
+    conv, row = _published_version(slug, version_id)
+    current_id = _published_report_versions(conv).with_entities(PublishedReport.id).limit(1).scalar()
+    payload = _stored_report_copy(row, full_view=not anonymous and _can_organize(conv))
     payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
     payload['links'] = {
-        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
-        'conversation': _path_conversation(slug, page='report'),
+        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id,
+                        anon=1 if anonymous else None),
+        'conversation': _path_conversation(slug, page='report') + ('?anon=1' if anonymous else ''),
         'about': _path_conversation(slug, page='about'),
     }
+    _add_report_pdf_link(payload['links'], slug, row.id)
     payload['frozen'] = True
     if row.regenerated_at is not None:
         payload['regeneratedAt'] = utc_iso(row.regenerated_at)
-    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current.id}
+    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current_id}
     return payload
 
 
@@ -4293,6 +4692,7 @@ def _regenerate_results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     if not conv.closed_at:
         abort(409, description='The report is not published.')
+    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
     _invalidate_phase6_results_cache(conv)
     try:
         _snapshot_report_filter(conv)
@@ -4311,6 +4711,7 @@ def _regenerate_results_report_api_payload(slug: str) -> dict:
 def _build_results_report_payload(
     conv, *, participant, participation, can_organize: bool, phases: list[dict],
     self_link: str, conversation_link: str, identity_reveal_link: str | None,
+    participant_view: bool = False,
 ) -> dict:
     """The results report as ``_results_report_api_payload`` serves it, access checked.
 
@@ -4318,7 +4719,9 @@ def _build_results_report_payload(
     would leave it, with no participation and as an organizer.
     """
     slug = conv.slug
-    informed_in_route = _route_has_phase(conv, 'informed_voting')
+    snapshot = conv.report_filter_snapshot
+    all_hidden = bool(conv.closed_at and isinstance(snapshot, dict) and snapshot.get('all_featured_hidden'))
+    informed_in_route = not all_hidden and _route_has_phase(conv, 'informed_voting')
     full_view = participation is not None or can_organize
     matched_rounds = None
     groups = []
@@ -4340,7 +4743,7 @@ def _build_results_report_payload(
                 conv.polis_id, conv.phase6_polis_conversation_id,
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
-            groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+            groups = _report_opinion_groups(conv, conv.phase6_polis_conversation_id, filt=result_filter)
         # The cross table of two statements: full view only, and only in a consultation
         # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
         pairs_offered = bool(
@@ -4381,17 +4784,17 @@ def _build_results_report_payload(
             answer_pairs = _answer_pairs(conv, results, result_filter)
     # Every visible argument, for the full final report only (#729): participant text, so
     # not in the public report. A copy of the rows, never the ones a builder may cache.
-    if conv.closed_at and full_view and results and _route_has_phase(conv, 'argument_mapping'):
+    if (conv.closed_at and full_view and results and not all_hidden
+            and _route_has_phase(conv, 'argument_mapping')):
         results = {**results, 'statements': [dict(row) for row in results.get('statements', [])]}
         _attach_report_arguments(results, per_side=None)
     meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
         # only, and only after close (#322, owner 2026-12-10).
-        snapshot = conv.report_filter_snapshot
         explore_filter = _explore_report_filter(snapshot)
         excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
-        by_group = can_organize
+        by_group = can_organize and not participant_view
         saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
         inputs = None
         if saved is not None:
@@ -4425,7 +4828,7 @@ def _build_results_report_payload(
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
     )
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     return build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -4443,7 +4846,7 @@ def _build_results_report_payload(
         answer_changes=answer_changes,
         paired_shifts=paired_shifts,
         contributions=_report_contributions(conv) if conv.closed_at else None,
-        phases=phases,
+        phases=_report_visible_phases(phases, all_hidden),
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
@@ -4451,15 +4854,49 @@ def _build_results_report_payload(
     )
 
 
-def _intermediate_results_api_payload(slug: str) -> dict:
+def _require_intermediate_results_context(slug: str):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     _check_conversation_access(conv, participant, allow_access_lost_read=True)
-    _require_results_participation(conv, participant)
+    participation = _require_results_participation(conv, participant)
     if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
         abort(409, description='Intermediate results are available from the end of Explore until close.')
+    return conv, participant, participation
+
+
+def _explore_pack_api_payload(slug: str, number: int, compare: bool) -> dict:
+    # #568 supersedes #505's original live results. The only path to a tally
+    # requires the same ended round and joined reader as Intermediate results.
+    if compare:
+        conv, participant, participation = _require_intermediate_results_context(slug)
+    else:
+        conv, participant, participation = _require_explore_api_context(
+            slug, allow_banned_read=True, allow_access_lost_read=True,
+        )
+    pack = explore_packs.completed_pack(participation, number)
+    if pack is None:
+        abort(404, description='Pack not found.')
+    client = _polis_server_client()
+    rows = client.get_own_explore_pack(
+        conv.polis_id, _progress_subject(participant, conv), **pack,
+    )
+    if rows is None:
+        abort(503, description='Your answers are temporarily unavailable.')
+    counts = None
+    if compare:
+        tids = [row['tid'] for row in rows if not row['is_meta']]
+        counts = client.get_round_vote_counts(conv.polis_id, tids)
+        if counts is None:
+            abort(503, description='Results are temporarily unavailable.')
+    review = explore_packs.review(rows, corrections(db.session, conv.id), counts=counts)
+    explore_packs.opened(participation, number, compare=compare)
+    return review
+
+
+def _intermediate_results_api_payload(slug: str) -> dict:
+    conv, _, participation = _require_intermediate_results_context(slug)
     results, polis_stats = _load_intermediate_results(conv)
-    return build_intermediate_results(
+    data = build_intermediate_results(
         conversation=conv,
         results=results,
         polis_stats=polis_stats,
@@ -4467,6 +4904,9 @@ def _intermediate_results_api_payload(slug: str) -> dict:
         conversation_link=_path_conversation(slug),
         about_link=_path_conversation(slug, page='about'),
     )
+    if _pack_review_available():
+        data['packs'] = explore_packs.completed_numbers(participation)
+    return data
 
 
 def _argument_mapping_api_payload(slug: str) -> dict:
@@ -4526,6 +4966,7 @@ def _submit_argument_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     result = submit_argument_command(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         featured_statement_id=featured_statement_id,
@@ -4555,6 +4996,7 @@ def _skip_argument_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     skip_argument_contribution(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         featured_statement_id=featured_statement_id,
@@ -4575,6 +5017,7 @@ def _set_argument_priority_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     _vote, selected_count, budget = set_argument_priority(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         argument_id=argument_id,
@@ -4669,7 +5112,11 @@ def _statement_check_api_payload(slug: str, criterion: str, text: str,
             'suggestion': None,
             'existing': None if match is None else {'text': match.text},
         }
-    finding = statement_checks.run(criterion, text_value, conv.language)
+    try:
+        finding = statement_checks.run(criterion, text_value, conv.language)
+    except Exception as exc:  # noqa: BLE001 - optional advice, never log exception text
+        current_app.logger.warning('statement check unavailable: %s', type(exc).__name__)
+        finding = statement_checks.Finding(False)
     if finding is None:
         abort(404)
     return {
@@ -4702,32 +5149,43 @@ def _similar_statement(conv: Conversation, text: str,
     """The closest existing statement to a draft (#561), or None. Best effort: anything
     that fails answers "nothing noticed", never an error, so Submit is never held up."""
     try:
-        # The stats database only: the Particiapi fallback has no moderation and lists
-        # rejected statements as approved, which would show them here.
-        result = _polis_server_client().get_statements(conv.polis_id)
-        if result is None:
+        threshold = _similarity_setting(
+            'STATEMENT_DUPLICATE_MIN_SIMILARITY' if derived_from is None
+            else 'STATEMENT_SIBLING_MIN_SIMILARITY',
+        )
+        if not threshold:
             return None
-        # Rejected (hidden) statements are never compared, so never shown (B9-7).
-        pending, approved, _hidden = result
-        rows = [*approved, *pending]
-        if derived_from is None:
-            threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
-            wanted = None
-        else:
-            threshold = _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')
-            wanted = {
-                row.polis_statement_id for row in StatementProvenance.query.filter_by(
-                    conversation_id=conv.id, derived_from_tid=derived_from,
-                )
-            }
-        candidates = []
-        for row in rows:
-            tid = row.get('tid')
-            if not isinstance(tid, int) or isinstance(tid, bool):
-                continue
-            if wanted is None or tid in wanted:
-                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
-        return similar_statements.closest(text, candidates, threshold)
+        sibling_tids = None
+        if derived_from is not None:
+            # Only the newest IDs are needed. Do not load provenance objects
+            # or send an unbounded list to the statistics database (#694).
+            sibling_tids = [
+                tid for (tid,) in db.session.query(StatementProvenance.polis_statement_id)
+                .filter_by(conversation_id=conv.id, derived_from_tid=derived_from)
+                .order_by(StatementProvenance.polis_statement_id.desc())
+                .limit(similar_statements.MAX_CANDIDATES)
+            ]
+            if not sibling_tids:
+                return None
+        # The stats database only: the Particiapi fallback has no moderation
+        # and could show a rejected statement here.
+        candidates = _polis_server_client().get_similarity_candidates(conv.polis_id, sibling_tids)
+        if not candidates:
+            return None
+        # Resolve one latest revision per eligible id (#757). Keep the moderation filter,
+        # sibling scope, cap and newest-first ordering from the stats query (#694).
+        candidates = candidates[:similar_statements.MAX_CANDIDATES]
+        latest = db.session.query(db.func.max(StatementRevision.id)).filter(
+            StatementRevision.conversation_id == conv.id,
+            StatementRevision.polis_statement_id.in_([item.tid for item in candidates]),
+        ).group_by(StatementRevision.polis_statement_id)
+        corrected = dict(db.session.query(
+            StatementRevision.polis_statement_id, StatementRevision.new_text,
+        ).filter(StatementRevision.id.in_(latest)).all())
+        return similar_statements.closest(text, (
+            similar_statements.Candidate(item.tid, corrected.get(item.tid, item.text))
+            for item in candidates
+        ), threshold)
     except Exception as exc:  # noqa: BLE001 - advice only
         # The error's type only: a traceback could carry the draft or statement text.
         current_app.logger.warning('similar-statement check unavailable: %s', type(exc).__name__)
@@ -4759,7 +5217,7 @@ def _statement_api_payload(
             text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
         except PolisParticipantError as exc:
             raise StatementPreparationUnavailable() from exc
-        parent_text = text_by_id.get(derived_from)
+        parent_text = with_latest(text_by_id, corrections(db.session, conv.id)).get(derived_from)
         if parent_text is None:
             raise UnknownParentStatement(derived_from)
         if derived_from in meta_ids:
@@ -4910,8 +5368,8 @@ def _log_paused_statement_checks(conv: 'Conversation', statement_id: int, text: 
     try:
         names = statement_checks.would_notice(text, conv.language)
     except Exception:  # noqa: BLE001 - advice only; the statement is already saved
-        current_app.logger.exception('paused statement checks failed: conversation_id=%s',
-                                     conv.id)
+        # Exception messages can contain the text a rule was inspecting.
+        current_app.logger.warning('paused statement checks failed: conversation_id=%s', conv.id)
         return
     current_app.logger.info(
         'paused statement checks: conversation_id=%s statement_id=%s would_notice=%s',
@@ -5041,7 +5499,8 @@ def _set_admin_participant_access_api_payload(
     try:
         result = set_participant_access(
             conversation=conv,
-            participant_id=participant_id,
+            roster_key=participant_id,
+            by_account=_can_organize(conv),
             banned=body['banned'],
             summary=body.get('summary'),
             actor=_current_participant(),
@@ -5057,7 +5516,7 @@ def _set_admin_participant_access_api_payload(
         return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
     return {
-        'participantId': result.participant_id,
+        'participantId': result.roster_key,
         'banned': result.banned,
         'changed': result.changed,
         'changedAt': utc_iso(result.changed_at),
@@ -5252,21 +5711,67 @@ def _managed_polis_creation() -> bool:
     ))
 
 
+def _require_admin_labels():
+    if not _is_global_admin():
+        _refuse_admin()
+    return admin_labels.LabelCommands(getattr(_current_participant(), 'id', None), record_audit)
+
+
+def _review_consultation_request(request_id, body):
+    if not _is_global_admin():
+        _refuse_admin()
+    return consultation_requests.review(request_id, body, record_audit)
+
+
 def _admin_catalog_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
-    return build_admin_catalog(
-        conversations=Conversation.query.order_by(Conversation.created_at.desc()).all(),
+    conversations = Conversation.query.order_by(Conversation.created_at.desc()).all()
+    actor_id = getattr(_current_participant(), 'id', None)
+    snapshots = consultation_counts.snapshots_by_id([conv.id for conv in conversations])
+    payload = build_admin_catalog(
+        conversations=conversations,
+        details=admin_dashboard.dashboard_details(
+            conversations, actor_id=actor_id, phases=_active_phases, snapshots=snapshots),
+        labels=admin_labels.all_labels(),
+        labels_by_id=admin_labels.visible_labels(
+            conversations, site_admin=True, phases=_active_phases, snapshots=snapshots),
         global_admins=Participant.query.filter_by(is_global_admin=True).order_by(
             Participant.mw_username,
         ).all(),
         configured_admins=ADMIN_USERS,
-        actor_id=getattr(_current_participant(), 'id', None),
+        actor_id=actor_id,
         phase_routes=PHASE_ROUTES,
         managed_creation=_managed_polis_creation(),
         self_link=url_for('api_v1.get_admin_catalog'),
         conversation_link=_admin_client_link,
     )
+    payload['organizerRequests'] = consultation_requests.queue()
+    return payload
+
+
+def _set_dashboard_listing(conv_id: int, listing: str) -> dict:
+    participant = _current_participant()
+    if participant is None or participant.is_demo or not _is_global_admin(participant):
+        _refuse_admin()
+    admin_dashboard.set_listing(participant.id, conv_id, listing)
+    return _admin_catalog_api_payload()
+
+
+def _admin_tasks(conversations, organizer_ids):
+    return build_tasks(
+        conversations, organizer_ids=organizer_ids,
+        stage=lambda conv: _current_stage_key(conv) if _is_linear_phase_state(conv) else None,
+        pending_counts=lambda ids: _polis_server_client().get_pending_statement_counts(ids),
+    )
+
+
+def _site_tasks_api_payload() -> dict:
+    """Fetch live work separately so the catalog, switcher and writes stay local."""
+    if not _is_global_admin():
+        _refuse_admin()
+    conversations = Conversation.query.all()
+    return _admin_tasks(conversations, {conv.id for conv in conversations})
 
 
 def _admin_home_api_payload() -> dict:
@@ -5292,32 +5797,29 @@ def _admin_home_api_payload() -> dict:
              .filter_by(participant_id=participant.id).all()) if participant else []
     if not roles and not site_admin:
         abort(403)
-    conversation_ids = {role.conversation_id for role in roles}
-    open_flags = dict(
-        db.session.query(ContentFlag.conversation_id, db.func.count(ContentFlag.id))
-        .filter(ContentFlag.conversation_id.in_(conversation_ids), ContentFlag.status == 'open')
-        .group_by(ContentFlag.conversation_id).all()
-    ) if conversation_ids else {}
-    # Pending statements live in Polis: one bulk query for every live consultation, none
-    # at all when there is none. Unavailable (no Polis DB, or the query failed) is no
-    # count, never an error on the page.
-    live = home_conversations_to_count(roles)
-    pending_statements = {}
-    if live:
-        counts = _polis_server_client().get_pending_statement_counts(
-            [conv.polis_id for conv in live])
-        if counts is not None:
-            pending_statements = {
-                conv.id: counts[conv.polis_id] for conv in live if conv.polis_id in counts
-            }
+    tasks = _admin_tasks(
+        (role.conversation for role in roles),
+        {role.conversation_id for role in roles if role.role == 'organizer' or site_admin},
+    )
     return build_admin_home(
         roles=roles,
-        open_flags=open_flags,
-        pending_statements=pending_statements,
+        labels_by_id=admin_labels.visible_labels(
+            (role.conversation for role in roles), site_admin=site_admin, phases=_active_phases),
+        tasks=tasks,
         site_admin=site_admin,
         self_link=url_for('api_v1.get_admin_home'),
         conversation_link=_admin_client_link,
         site_admin_link=_path_site_admin(),
+    )
+
+
+def _admin_configuration_api_payload(conv_id: int) -> dict:
+    conv = _require_organizer_for_conv(conv_id)
+    return round_configuration.portable_configuration(
+        conv, tier=_recommendation_profile(conv)['tier'],
+        buckets=_polis_server_client().get_statements(conv.polis_id),
+        copied_tids={row.polis_statement_id for row in
+                     CopiedStatement.query.filter_by(conversation_id=conv.id)},
     )
 
 
@@ -5336,6 +5838,11 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
 
     # Duplicating (#408): the source and, when asked, its seed statements are read before
     # anything is created, so a source that cannot be read leaves nothing half-made.
+    approval = body.get('approval')
+    proposal = consultation_requests.pending(approval['requestId']) if approval else None
+    template = body.get('round')
+    if template and template['seedStatements'] and not managed:
+        abort(400, description='Importing seed statements requires a new managed voting conversation.')
     duplicate = body.get('duplicate')
     source = statements = None
     if duplicate is not None:
@@ -5358,6 +5865,15 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
                 raise DuplicateSeedStatementsUnavailable()
     copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
               if source is not None else {})
+    if template:
+        copied['short_title'] = template['shortTitle'].strip() or None
+        copied['recommended_quantities'] = {'tier': template['recommendationTier']}
+    copied.update(consultation_setup.setup_changes(body))
+    if 'argumentTarget' in body:
+        current = copied.get('recommended_quantities') or {}
+        copied['recommended_quantities'] = consultation_setup.quantities(
+            current.get('tier', _DEFAULT_RECOMMENDATION_TIER), current, body,
+        )
     moderation_policy = copied.get('statement_moderation_policy', 'moderate')
 
     def new_conversation(polis_id):
@@ -5375,6 +5891,11 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             setattr(conversation, field, value)
         if conversation.access_policy == 'demo':
             apply_demo_access_settings(conversation)
+        if proposal is not None:
+            consultation_requests.approve(
+                proposal, conversation, grant=approval['grantOrganizer'],
+                actor_id=getattr(_current_participant(), 'id', None),
+            )
         return conversation
 
     result = create_admin_conversation(
@@ -5404,6 +5925,18 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             'catalog': url_for('api_v1.get_admin_catalog'),
         },
     }
+    if proposal is not None:
+        record_audit('consultation_request.approve', conv_id=conversation.id,
+                     target_type='request', target_id=proposal.id, granted=approval['grantOrganizer'])
+        if approval['grantOrganizer']:
+            record_audit('role.grant', conv_id=conversation.id, target_type='participant',
+                         target_id=proposal.participant_id, role='organizer')
+    if template:
+        payload['importedSeeds'] = round_configuration.import_seeds(
+            conversation, template['seedStatements'],
+            add_seeds_each=_polis_server_client().add_seeds_each,
+            upstream_errors=(PolisServerError,), audit=record_audit,
+        )
     if source is not None:
         payload['duplicate'] = _finish_duplicate(
             source=source, target=conversation, duplicate=duplicate, statements=statements,
@@ -5662,8 +6195,8 @@ def _reminder_bot_client_for():
     return lambda wiki, channel: make_client(wiki, settings.credentials_for(channel))
 
 
-def _reminder_message_settings() -> 'MessageSettings | None':
-    """Proto's public address for the links in a reminder, or None when it is not known.
+def _public_base_url() -> str | None:
+    """Proto's public address for permanent links in reports and reminders.
 
     Taken from the configured OAuth callback address, never from the request, so a
     link in a real message cannot follow a Host header. Only an https address with a
@@ -5672,8 +6205,16 @@ def _reminder_message_settings() -> 'MessageSettings | None':
     address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
     if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
         return None
+    return f'{address.scheme}://{address.netloc}'
+
+
+def _reminder_message_settings() -> 'MessageSettings | None':
+    origin = _public_base_url()
+    if not origin:
+        return None
     return MessageSettings(
-        base_url=f'{address.scheme}://{address.netloc}',
+        base_url=origin,
+        operator_username=current_app.config['REMINDERS_OPERATOR_USERNAME'],
         unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
 
 
@@ -5683,7 +6224,7 @@ def _staff_reminder_state_api_payload(conv_id: int) -> dict:
     state = staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
                                  phase_key=_current_stage_key(conv),
                                  active_phases=_active_phases)
-    state['sendAvailable'] = (_reminder_bot_logins_set()
+    state['sendAvailable'] = (state['automatedSendApproved'] and _reminder_bot_logins_set()
                               and _reminder_message_settings() is not None)
     return state
 
@@ -5832,7 +6373,8 @@ def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.
         left=lambda conversation, participants: updates_download.statements_left(
             conversation, participants, subject=_progress_subject,
             progress=polis.get_statement_progress_for_participants,
-            voted=polis.get_voted_statements_for_participants))
+            voted=polis.get_voted_statements_for_participants,
+            hidden=polis.get_hidden_statement_ids))
     db.session.add(AuditEvent(
         actor_participant_id=actor.id, conversation_id=conv.id,
         operation='updates.download', target_type='updates_download', target_id=file,
@@ -5881,11 +6423,10 @@ def _admin_role_roster_api_payload(conv_id: int) -> dict:
 
 
 _PUBLICATION_READINESS = (
-    ('cleanup_reviewed_results', 'Reviewed preliminary results'),
-    ('cleanup_moderated_flagged',
-     'Moderated any remaining flagged informed-voting statements'),
-    ('cleanup_reviewed_exclusions', 'Reviewed participant exclusions'),
-    ('cleanup_report_intro', 'Written or reviewed the report introduction text'),
+    ('cleanup_reviewed_results', i18n.resolve('adminconv-cleanup-li1')),
+    ('cleanup_moderated_flagged', i18n.resolve('adminconv-cleanup-li2')),
+    ('cleanup_reviewed_exclusions', i18n.resolve('adminconv-cleanup-li3')),
+    ('cleanup_report_intro', i18n.resolve('adminconv-cleanup-li4')),
 )
 _PUBLICATION_READINESS_IDS = {key for key, _label in _PUBLICATION_READINESS}
 
@@ -5901,7 +6442,16 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
     polis_stats = client.get_polis_stats(conv.polis_id)
-    phases = _report_phase_timeline(conv) if conv.phase6_polis_conversation_id else []
+    can_organize = _can_organize(conv, participant)
+    # Share the report timeline query with the informed-round summary. Do not
+    # perform any return-rate work for moderators, short routes or tiny cohorts.
+    read_returns = bool(
+        can_organize and current_app.config.get('POLIS_DATABASE_URL')
+        and _route_has_phase(conv, 'argument_mapping') and polis_stats
+        and polis_stats['n_participants'] >= reporting_rules.min_total()
+    )
+    phases = (_report_phase_timeline(conv, include_schedule=read_returns)
+              if conv.phase6_polis_conversation_id or read_returns else [])
     informed_finished = _round_finished(conv, phases, 'informed_voting')
     initial_finished = _round_finished(conv, phases, 'submission')
     phase6_visible = bool(conv.phase6_polis_conversation_id) and (
@@ -5914,10 +6464,19 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     stats_unavailable = bool(current_app.config.get('POLIS_DATABASE_URL')) and (
         polis_stats is None or (phase6_visible and phase6_stats is None)
     )
-    phase6_results = (
-        _build_phase6_results(conv, participation=None, include_initial=initial_finished)
-        if informed_finished else None
-    )
+    # The Overview names the largest shift. Apply the report's filter here too,
+    # leaving out the summary on a failed read without blocking the console.
+    phase6_results = None
+    if informed_finished and not (conv.report_filter_snapshot or {}).get('all_featured_hidden'):
+        try:
+            result_filter = (Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
+                             if conv.closed_at else _current_phase6_results_filter(conv))
+        except ServiceUnavailable:
+            stats_unavailable = True
+        else:
+            phase6_results = _build_phase6_results(
+                conv, participation=None, include_initial=initial_finished, results_filter=result_filter,
+            )
     phase_groups = _phase_stat_groups(conv, polis_stats, phase6_stats)
     confirmed_featured_count = FeaturedStatement.query.filter_by(
         conversation_id=conv.id, confirmed_by_admin=True,
@@ -5955,8 +6514,24 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         }
     else:
         informed_summary = None
+    returns = []
+    if read_returns and not stats_unavailable:
+        snapshot = conv.report_filter_snapshot if conv.closed_at else None
+        explore = _explore_report_filter(snapshot)
+        informed = (Phase6ResultsFilter.from_snapshot(snapshot)
+                    if isinstance(snapshot, dict) and snapshot.get('round') != 'submission'
+                    else (phase6_results or {}).get('filter'))
+        returns = build_phase_returns(
+            conversation=conv, phases=phases, client=client,
+            subject=((lambda xid: _conversation_subject(xid, conv))
+                     if current_app.config.get('PARTICIAPI_SUB_SECRET') else None),
+            explore_exclusions=explore.excluded_pids if explore else (),
+            informed_exclusions=informed.excluded_pids if informed else (),
+        )
     return build_admin_lifecycle(
         conversation=conv,
+        labels=admin_labels.visible_labels(
+            [conv], site_admin=_is_global_admin(participant), phases=_active_phases)[conv.id],
         role_label=_conversation_role_label(conv, participant),
         phase_sequence=sequence,
         current_stage_index=_current_stage_index(conv),
@@ -5979,7 +6554,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             ] + ([{
                 # Publishing early from Featured selection: the guided move's check (#738).
                 'id': 'all_featured',
-                'label': 'I have selected all featured statements as a representative set',
+                'label': i18n.resolve('precond-all_featured'),
                 'met': confirmed_featured_count > 0,
                 'note': None,
             }] if early_from_featured else []) + [{
@@ -6027,13 +6602,14 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
                 } for tile in group['tiles']],
             } for group in phase_groups],
             'informedVoting': informed_summary,
+            **({'returns': returns} if returns else {}),
         },
         counts={
             'participants': Participation.query.filter_by(conversation_id=conv.id).count(),
             'openFlags': ContentFlag.query.filter_by(conversation_id=conv.id, status='open').count(),
             'featuredStatements': confirmed_featured_count,
         },
-        can_organize=_can_organize(conv, participant),
+        can_organize=can_organize,
         can_administer=_is_global_admin(participant),
         links={
             'self': url_for('api_v1.get_admin_conversation_lifecycle', conversation_id=conv.id),
@@ -6043,6 +6619,31 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             'settings': _admin_client_link(conv.id, 'settings'),
             'termination': _admin_client_link(conv.id, 'termination'),
         },
+    )
+
+
+def _admin_audit_api_payload(conv_id: int, category, actor, page) -> dict:
+    conv = _require_organizer_for_conv(conv_id)
+    viewer = _current_participant()
+    # Site-wide privileges alone do not open the private moderation log.
+    organizer = _holds_conversation_role(conv, viewer, role='organizer')
+    return build_audit(conv, organizer=organizer, category=category, actor=actor, page=page,
+                       phase_keys=_PHASE_BY_KEY, route_keys=PHASE_ROUTES)
+
+
+def _admin_activity_api_payload(conv_id: int) -> dict:
+    """Load history only on the Overview, never on every admin page (#768)."""
+    conv = _require_organizer_for_conv(conv_id)
+    client = _polis_server_client()
+    informed_visible = bool(conv.phase6_polis_conversation_id) and (
+        conv.phase_informed_voting or _round_finished(
+            conv, _report_phase_timeline(conv), 'informed_voting')
+    )
+    return build_activity(
+        conv, phase_keys=_PHASE_BY_KEY, explore=client.get_daily_activity(conv.polis_id),
+        informed=(client.get_daily_activity(conv.phase6_polis_conversation_id)
+                  if informed_visible else None),
+        informed_visible=informed_visible,
     )
 
 
@@ -6097,6 +6698,7 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
     can_edit = _can_organize(conv)
     return build_admin_settings(
+        home_wiki_locked=home_wiki_locked(conv_id, datetime.now(timezone.utc)),
         conversation=conv,
         recommendation_tiers=_RECOMMENDATION_TIERS,
         recommendation_profile=_recommendation_profile(conv),
@@ -6157,6 +6759,9 @@ def _load_statement_buckets(conv: Conversation):
             result = PolisParticipantClient(
                 current_app.config['PARTICIAPI_BASE'],
             ).get_statements(conv.polis_id)
+            if result is not None:
+                # The fallback does not know moderation. It cannot authorize a correction.
+                result = tuple([{**row, 'unverified': True} for row in bucket] for bucket in result)
         except PolisParticipantError:
             result = None
     return result
@@ -6181,6 +6786,9 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
     result, strict_moderation = _load_admin_statement_sources(conv)
     pending, approved, hidden = result or ([], [], [])
+    verified = not any(row.get('unverified') for row in approved)
+    if verified and result:
+        approved = verified_approved(result)
     all_tids = [row['tid'] for row in pending + approved + hidden]
     featured_tids = {
         row.polis_statement_id
@@ -6192,6 +6800,8 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
             'pending': pending, 'approved': approved, 'hidden': hidden,
         },
         featured_tids=featured_tids,
+        corrected=corrections(db.session, conv.id),
+        can_correct=bool(result and verified and _can_organize(conv, _current_participant())),
         provenance_by_tid=_provenance_map(conv.id, all_tids),
         moderation_policy=resolved_moderation_policy(
             conversation=conv, upstream_strict=strict_moderation,
@@ -6265,6 +6875,8 @@ def _moderate_admin_statement_api_payload(
     conv_id: int, statement_id: int, body: dict,
 ) -> dict:
     conv = _require_mod_for_conv(conv_id)
+    # Serialize moderation with the approval check on a spelling correction.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     result, _strict = _load_admin_statement_sources(conv)
     if result is None:
         raise StatementModerationUpstreamFailed()
@@ -6358,7 +6970,8 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
     result = import_seed_statements(
         conversation=conv,
         candidates=body['statements'],
-        existing_buckets=existing,
+        review=body.get('review', False),
+        existing_buckets=existing, corrected=corrections(db.session, conv.id),
         strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
         max_rows=MAX_ROWS,
@@ -6368,6 +6981,8 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
             'statement.seed_import', conv_id=conv.id, **detail,
         ),
     )
+    if isinstance(result, SeedAdvice):
+        return {'advice': result.findings}
     return {
         'outcome': {
             'imported': result.imported,
@@ -6393,7 +7008,10 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         text=body['text'],
         derived_from_id=body['derivedFromId'],
-        statement_text_map=_statement_text_map,
+        review=body.get('review', False),
+        statement_text_map=lambda polis_id: with_latest(
+            _statement_text_map(polis_id), corrections(db.session, conv.id),
+        ),
         add_seed=_polis_server_client().add_seed,
         record_provenance=record_statement_provenance,
         audit=lambda statement_id, derived_from_id: record_audit(
@@ -6422,6 +7040,8 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
             target_type='statement', target_id=statement_id, meta=True,
         ),
     )
+    if isinstance(result, SeedAdvice):
+        return {'advice': result.findings}
     return {
         'statementId': result.statement_id,
         'derivedFromId': result.derived_from_id,
@@ -6471,9 +7091,16 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
             statement_text_by_tid.update(_statement_text_map(conv.polis_id))
         except PolisParticipantError:
             pass
+    approved = {}
+    if confirmed and _can_organize(conv, _current_participant()):
+        try:
+            approved = approved_texts(_polis_server_client().get_statements(conv.polis_id))
+        except (CorrectionNoOriginal, PolisServerError):
+            pass  # The list remains usable without the correction controls.
     return build_featured_workspace(
         conversation=conv,
         confirmed=confirmed,
+        hidden_tids=_featured_hidden_tids(conv) if confirmed else set(),
         candidates=candidates,
         provenance_by_tid=_provenance_map(
             conv.id, list(confirmed_tids) + candidate_tids,
@@ -6486,9 +7113,8 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         lifecycle_link=_admin_client_link(conv.id),
         agreement_floor=_featured_agreement_floor(),
         agreement_mark_share=_featured_agreement_mark_share(),
-        # Correcting a text (#600): organizers and site admins, between the rounds.
-        correction_closed=(closed_reason(conv) if _can_organize(conv, _current_participant())
-                           else 'not_organizer'),
+        corrected=corrections(db.session, conv.id),
+        correctable_tids=set(approved),
     )
 
 
@@ -6552,42 +7178,40 @@ def _select_admin_featured_api_payload(
     }
 
 
-def _correct_admin_featured_text_api_payload(conv_id: int, featured_id: int, text: str) -> dict:
-    """Correct a featured statement's text between the voting rounds (#600). Organizers
-    and site admins only (owner B10-4). The conversation row is locked, so a phase change
-    cannot land between the window check and the write."""
+def _correct_admin_statement_text_api_payload(
+    conv_id: int, text: str, *, statement_id: int | None, featured_id: int | None,
+) -> dict:
+    """One correction command for the Statements page and the featured shortcut (#757)."""
     conv = _require_organizer_for_conv(conv_id)
     conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
-    selection = FeaturedStatement.query.filter_by(
-        id=featured_id, conversation_id=conv.id,
-    ).first_or_404()
+    selections = FeaturedStatement.query.filter_by(conversation_id=conv.id).with_for_update()
+    if featured_id is not None:
+        selection = selections.filter_by(id=featured_id).first_or_404()
+        statement_id = selection.polis_statement_id
+    else:
+        selection = selections.filter_by(polis_statement_id=statement_id).first()
+
+    # Particiapi presents every row as approved. Only the moderation source is authoritative.
+    try:
+        approved = approved_texts(_polis_server_client().get_statements(conv.polis_id))
+    except PolisServerError as exc:
+        raise CorrectionNoOriginal() from exc
     actor = _current_participant()
-
-    def live_text():
-        try:
-            return _statement_text_map(conv.polis_id).get(selection.polis_statement_id)
-        except PolisParticipantError:
-            return None
-
-    changed = correct_featured_text(
-        conversation=conv, selection=selection, text=text,
+    changed = correct_statement(
+        conversation=conv, statement_id=statement_id, selection=selection, text=text,
         actor_participant_id=actor.id if actor else None,
-        session=db.session, live_text=live_text,
+        session=db.session, approved=approved,
         audit=lambda: record_audit(
-            'featured.correct', conv_id=conv.id, target_type='featured',
-            target_id=selection.id, statement_id=selection.polis_statement_id,
+            moderation_log.CORRECTION, conv_id=conv.id, target_type='statement',
+            target_id=statement_id, statement_id=statement_id,
         ),
     )
     return {
-        'featuredId': selection.id,
-        'statementId': selection.polis_statement_id,
-        'text': selection.statement_text,
+        'featuredId': selection.id if selection else None,
+        'statementId': statement_id,
+        'text': text,
         'changed': changed,
-        'links': {
-            'featured': url_for(
-                'api_v1.get_admin_featured_statements', conversation_id=conv.id,
-            ),
-        },
+        'links': {'featured': url_for('api_v1.get_admin_featured_statements', conversation_id=conv.id)},
     }
 
 
@@ -6624,24 +7248,33 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
     }
 
 
-def _require_admin_featured_argument(conv_id: int, argument_id: int):
+def _require_admin_featured_argument(
+    conv_id: int, argument_id: int, *, duplicate_of: int | None = None,
+):
     conv = _require_mod_for_conv(conv_id)
-    argument = (
-        Argument.query.join(FeaturedStatement)
-        .filter(
-            Argument.id == argument_id,
-            FeaturedStatement.conversation_id == conv.id,
-        ).first()
-    )
+    # Lock both rows in a consistent order so two simultaneous decisions to
+    # keep opposite copies cannot make both disappear (#232).
+    ids = [argument_id] if duplicate_of is None else [argument_id, duplicate_of]
+    rows = (Argument.query.join(FeaturedStatement)
+            .filter(Argument.id.in_(ids), FeaturedStatement.conversation_id == conv.id)
+            .order_by(Argument.id).populate_existing().with_for_update().all())
+    arguments = {item.id: item for item in rows}
+    argument = arguments.get(argument_id)
     if argument is None:
         raise ArgumentNotInFeaturedWorkspace()
+    if duplicate_of is not None:
+        kept = arguments.get(duplicate_of)
+        if (kept is None or kept.hidden or kept is argument or kept.side != argument.side
+                or kept.featured_statement_id != argument.featured_statement_id):
+            raise ArgumentNotInFeaturedWorkspace()
     return conv, argument
 
 
 def _set_admin_featured_argument_api_payload(
     conv_id: int, argument_id: int, body: dict,
 ) -> dict:
-    conv, argument = _require_admin_featured_argument(conv_id, argument_id)
+    duplicate_of = body.get('duplicateOf')
+    conv, argument = _require_admin_featured_argument(conv_id, argument_id, duplicate_of=duplicate_of)
     changed = set_featured_argument_visibility(
         argument=argument,
         hidden=body['hidden'],
@@ -6649,6 +7282,7 @@ def _set_admin_featured_argument_api_payload(
         audit=lambda target_id, hidden: record_audit(
             'argument.moderate', conv_id=conv.id,
             target_type='argument', target_id=target_id, hidden=hidden,
+            **({'duplicate_of': duplicate_of} if duplicate_of is not None else {}),
         ),
     )
     return {
@@ -6718,6 +7352,9 @@ def _delete_admin_conversation_api_payload(conv_id: int) -> dict:
 
 def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
+    if (body.get('homeWiki', conv.reminder_wiki) != conv.reminder_wiki
+            and home_wiki_locked(conv_id, datetime.now(timezone.utc))):
+        abort(409, description='The home wiki cannot change while reminders are queued.')
     access_policy = body['accessPolicy']
     if access_policy is None:
         # The field set without the legacy alias: a demo item stays demo (a gate on it is
@@ -6745,6 +7382,7 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
         eligibility_policies=_eligibility_policies,
         eligibility_configured=_eligibility_configured(),
         short_title=body.get('shortTitle'),
+        setup=body,
     )
     return {
         'changed': result.changed,
@@ -6788,6 +7426,12 @@ def _update_admin_recommendation_tier_api_payload(
     }
 
 
+def _refresh_phase_counts(conv):
+    """Refresh only after the phase transaction has succeeded."""
+    _invalidate_phase6_results_cache(conv)
+    consultation_counts.refresh_counts(conv.id, polis=_polis_server_client(), subject=_progress_subject)
+
+
 def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str],
                                  expected_source: str | None = None):
     return advance_conversation_phase(
@@ -6800,7 +7444,7 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str],
         sync_phase6=_sync_phase6_featured,
         apply_transition=_apply_phase_transition,
         sync_visibility=_sync_vis_type,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
         audit=record_audit,
         logger=current_app.logger,
         expected_source=expected_source,
@@ -6920,7 +7564,7 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
         clear_schedule=_clear_scheduled_transition,
         session=db.session, audit=record_audit,
         sync_visibility=_sync_vis_type,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
     )
     return {
         'changed': result.changed,
@@ -6942,7 +7586,7 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         phase6_required=_route_has_phase(conv, 'informed_voting'),
         publish=_publish_final_report,
         session=db.session,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
         audit=record_audit,
         requested_route=body.get('phaseRoute'),
         early_route=_early_close_route(conv),
@@ -6964,6 +7608,7 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
 
 def _admin_report_preview_api_payload(
     conv_id: int, route: str | None = None, mode: str | None = None,
+    view: str | None = None,
 ) -> dict:
     """The report preview for organizers and site admins: any phase, before publication.
 
@@ -6991,8 +7636,15 @@ def _admin_report_preview_api_payload(
     exactly as Publish would publish it now, built by ``_final_report_preview`` and
     marked ``notPublished``. Without a ``route`` it is offered only where Publish is.
     """
-    if mode not in (None, 'final'):
+    if view not in (None, 'participant') or mode not in (None, 'final'):
         abort(400, description='Unknown preview mode.')
+    # The participant comparison can show exact figures in every phase. This
+    # permission is separate from the organizers' publication preview (#738).
+    if view == 'participant':
+        if not _is_global_admin():
+            _refuse_admin()
+        if route is not None:
+            abort(400, description='The participant view uses the current consultation.')
     # Refused before the 404, so only a site admin learns which ids exist.
     conv = Conversation.query.get(conv_id)
     if not (_can_organize(conv) if conv is not None else _is_global_admin()):
@@ -7003,7 +7655,9 @@ def _admin_report_preview_api_payload(
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
     if route is not None and route != _early_close_route(conv):
         abort(409, description='This route is not available for publishing early.')
-    if mode == 'final':
+    if view == 'participant':
+        payload, results_available = _participant_report_preview(conv, final=mode == 'final')
+    elif mode == 'final':
         if route is None and not (conv.active and _in_cleanup_window(conv)):
             abort(409, description='The report cannot be published now.')
         payload, results_available = _final_report_preview(conv, route)
@@ -7023,11 +7677,44 @@ def _admin_report_preview_api_payload(
         phase=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
         results_available=results_available,
         **({'mode': 'final'} if mode == 'final' else {}),
+        **({'view': view} if view else {}),
     )
     return payload
 
 
-def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
+def _participant_report_preview(conv, *, final: bool) -> tuple[dict, bool]:
+    """Use the participant report builders without assuming a reader's identity."""
+    if final:
+        # Without an informed round, a consultation ending today would use Explore.
+        route = None
+        if _route_has_phase(conv, 'informed_voting') and not conv.phase6_polis_conversation_id:
+            route = ('no_informed_vote' if conv.phase_argument_mapping or conv.phase_cleanup
+                     else 'short_results')
+        payload, available = _final_report_preview(conv, route, participant_view=True)
+        payload['participantVisibility'] = 'publication'
+        return payload, available
+
+    phases = _report_phase_timeline(conv)
+    payload = _build_results_report_payload(
+        conv, participant=None, participation=None, can_organize=True,
+        participant_view=True, phases=phases,
+        self_link=url_for('api_v1.get_admin_conversation_report_preview',
+                          conversation_id=conv.id, view='participant'),
+        conversation_link=_admin_client_link(conv.id), identity_reveal_link=None,
+    )
+    if _preliminary_results_available(conv, phases):
+        visibility = 'visible'
+    elif _route_has_phase(conv, 'informed_voting'):
+        visibility = 'after_informed'
+    else:
+        visibility = 'skipped'
+    payload['participantVisibility'] = visibility
+    return payload, payload['resultsAvailable']
+
+
+def _final_report_preview(
+    conv, route: str | None, *, participant_view: bool = False,
+) -> tuple[dict, bool]:
     """The report as Publish would publish it now, on ``route`` when publishing early.
 
     The publish steps (``_shorten_route_to_report``, ``_publish_final_report``) run on the
@@ -7055,10 +7742,12 @@ def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
         reveal = _reveal_context(conv, None)
         payload = _build_results_report_payload(
             conv, participant=None, participation=None, can_organize=True,
-            phases=_report_phase_timeline(conv, extra_events=events),
+            participant_view=participant_view, phases=_report_phase_timeline(conv, extra_events=events),
             self_link=url_for(
                 'api_v1.get_admin_conversation_report_preview',
-                conversation_id=conv.id, mode='final', **({'route': route} if route else {}),
+                conversation_id=conv.id, mode='final',
+                view='participant' if participant_view else None,
+                route=None if participant_view else route,
             ),
             # The back link returns to the admin console, where it was opened.
             conversation_link=_admin_client_link(conv.id),
@@ -7072,9 +7761,20 @@ def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
     return payload, payload['resultsAvailable']
 
 
+def _report_visible_phases(phases, all_hidden):
+    if not all_hidden:
+        return phases
+    return [phase for phase in phases if phase['key'] not in {'argument_mapping', 'informed_voting'}]
+
+
 def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     phases = _report_phase_timeline(conv)
-    results = _build_preview_results(conv, phases)
+    initial_filter = (_hidden_statements_filter(conv, conv.polis_id)
+                      if _round_finished(conv, phases, 'submission') else None)
+    all_hidden = _all_featured_hidden(conv, initial_filter)
+    informed_filter = (_current_phase6_results_filter(conv, initial_filter)
+                       if not all_hidden and _round_finished(conv, phases, 'informed_voting') else None)
+    results = _build_preview_results(conv, phases, initial_filter, informed_filter, all_hidden)
     if results:
         # The builder orders an open process's rows by id; the report orders them by shift.
         _sort_by_shift(results['statements'])
@@ -7086,10 +7786,9 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     # participants the groups are withheld, as in the published report.
     initial_groups = []
     meta_statements = meta_by_group = None
-    if _round_finished(conv, phases, 'submission'):
-        initial_filter = _hidden_statements_filter(conv, conv.polis_id)
+    if initial_filter is not None:
         initial_groups = _report_opinion_groups(
-            conv.polis_id, preview=True, filt=initial_filter,
+            conv, conv.polis_id, preview=True, filt=initial_filter,
         )
         # This route is for organizers and site admins only (checked above), so the
         # per-group table of the meta statements is part of the preview (#322; owner,
@@ -7098,10 +7797,9 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
             conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
         )
     informed_groups = []
-    if _round_finished(conv, phases, 'informed_voting'):
-        informed_filter = _current_phase6_results_filter(conv)
+    if informed_filter is not None:
         informed_groups = _report_opinion_groups(
-            conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
+            conv, conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
         )
     payload = build_results_report(
         conversation=conv,
@@ -7119,9 +7817,9 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
         full_view=True,
         opinion_groups=informed_groups,
         initial_opinion_groups=initial_groups,
-        phases=phases,
+        phases=_report_visible_phases(phases, all_hidden),
         preview=True,
-        informed_in_route=_route_has_phase(conv, 'informed_voting'),
+        informed_in_route=not all_hidden and _route_has_phase(conv, 'informed_voting'),
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
     )
@@ -7260,7 +7958,6 @@ def _conversation_access_decision(conversation, participant):
         current = _signed_in_voucher_account()
         if current is not None and participant is not None and current.id == participant.id:
             _reset_session()
-            g.pop('participant', None)
             _leave_logout_notice('revoked')
     return decision
 
@@ -7422,8 +8119,7 @@ def _build_featured_data(conv, participation, can_mod=False):
     Moderators see hidden arguments (marked); participants never see them.
     Order is deterministically randomised per participant.
     """
-    fss = (FeaturedStatement.query
-           .filter_by(conversation_id=conv.id, confirmed_by_admin=True)
+    fss = (visible_featured(conv.id, _featured_hidden_tids(conv))
            .options(joinedload(FeaturedStatement.arguments)
                     .joinedload(Argument.votes))
            .order_by(FeaturedStatement.created_at)
@@ -7537,7 +8233,18 @@ def _seed_statement_lock_reason(conv: Conversation) -> str | None:
 def _delete_local_conversation(conv: Conversation) -> None:
     """Delete local rows owned by a conversation after external deletion guards pass."""
     conv_id = conv.id
-    ContentFlag.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
+    # SQLite deployments without FK enforcement can reuse deleted IDs. Clean
+    # child rows before their parent keys disappear, just as on MariaDB.
+    participation_ids = db.select(Participation.id).where(Participation.conversation_id == conv_id)
+    report_ids = db.select(PublishedReport.id).where(PublishedReport.conversation_id == conv_id)
+    RecognitionLink.query.filter(RecognitionLink.participation_id.in_(participation_ids)).delete(
+        synchronize_session=False)
+    PublishedReportPDF.query.filter(PublishedReportPDF.report_id.in_(report_ids)).delete(
+        synchronize_session=False)
+    ConsultationRequest.query.filter_by(conversation_id=conv_id).update(
+        {'conversation_id': None}, synchronize_session=False)
+    for model in (ConsultationCounts, ConversationLabel, CommandReceipt, StatementPassSignal, ContentFlag):
+        model.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
     featured_ids = [
         row[0] for row in db.session.query(FeaturedStatement.id)
         .filter_by(conversation_id=conv_id)
@@ -7580,7 +8287,6 @@ def _delete_local_conversation(conv: Conversation) -> None:
             StatementProvenance.id.in_(provenance_ids)
         ).delete(synchronize_session=False)
 
-    participation_ids = db.session.query(Participation.id).filter_by(conversation_id=conv_id)
     ReminderOptIn.query.filter(ReminderOptIn.participation_id.in_(participation_ids)).delete(
         synchronize_session=False)
     reminder_ids = db.session.query(Reminder.id).filter_by(conversation_id=conv_id)
@@ -7601,7 +8307,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
 def _admin_flag_queue_model(conv: Conversation):
     return build_admin_flag_queue(
         conversation=conv,
-        read_statement_texts=lambda: _statement_text_map(conv.polis_id),
+        read_statement_texts=lambda: with_latest(
+            _statement_text_map(conv.polis_id), corrections(db.session, conv.id),
+        ),
         statement_read_errors=(PolisParticipantError,),
         category_labels=_FLAG_CATEGORY_LABELS,
     )
@@ -7689,13 +8397,20 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             Participant.id.in_(actor_ids or [-1]),
         ).all()
     }
-    texts = (_moderation_log_statement_texts(conv, staff=staff)
-             if any(event.operation in (moderation_log.STATEMENT_DECISION,
-                                        moderation_log.CORRECTION) for event in events)
-             else {})
-    corrected_by_tid = (corrections(db.session, conv.id)
-                        if any(event.operation == moderation_log.CORRECTION for event in events)
-                        else {})
+    operations = {event.operation for event in events}
+    statements = operations & {moderation_log.STATEMENT_DECISION, moderation_log.CORRECTION}
+    arguments = moderation_log.ARGUMENT_DECISION in operations
+    texts = _moderation_log_statement_texts(conv, staff=staff) if statements else {}
+    if texts:
+        texts = with_latest(texts, corrections(db.session, conv.id))
+
+    argument_texts = {}
+    if arguments:
+        approved = (texts if statements and not staff
+                    else _moderation_log_statement_texts(conv, staff=False))
+        informed = (_read_hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+                    if conv.phase6_polis_conversation_id else Phase6ResultsFilter.empty())
+        argument_texts = moderation_log.argument_texts(conv.id, approved, informed)
 
     rows = []
     for event in events:
@@ -7718,29 +8433,22 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             target_id = int(event.target_id)
         except (TypeError, ValueError):
             target_id = None
-        if event.operation == moderation_log.STATEMENT_DECISION:
-            row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
+        row['action'] = moderation_log.action(event)
+        if event.operation in (moderation_log.STATEMENT_DECISION, moderation_log.CORRECTION):
+            if event.operation == moderation_log.CORRECTION:
+                target_id = moderation_log.corrected_statement(event)
             row['statement_id'] = target_id
             row['statement_text'] = texts.get(target_id)
-        elif event.operation == moderation_log.CORRECTION:
-            # Who corrected which statement, and when (owner B10-6). The text is shown by
-            # the same rule as a decision row's; the old and new wording are in the report.
-            row['action'] = moderation_log.CORRECTION_ACTION
-            row['statement_id'] = moderation_log.corrected_statement(event)
-            # The corrected wording, where this reader may see the statement at all.
-            if texts.get(row['statement_id']) is not None:
-                corrected = corrected_by_tid.get(row['statement_id'])
-                row['statement_text'] = corrected.latest if corrected else texts[row['statement_id']]
         elif event.operation == moderation_log.POLICY_CHANGE:
-            row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
-        elif event.operation == moderation_log.REPORT_REGENERATION:
-            # Who regenerated the published report, and when (#759): no participant, no
-            # statement.
-            row['action'] = moderation_log.REPORT_REGENERATION_ACTION
-        else:
-            row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
+        elif event.operation in moderation_log.BAN_OPERATIONS:
             row['pseudonym'] = pseudonyms.get(target_id) or None
+        elif event.operation in (moderation_log.ARGUMENT_DECISION, moderation_log.ARGUMENT_DELETE):
+            row['argument'] = {
+                'argumentId': target_id,
+                'argumentText': (argument_texts.get(target_id)
+                                 if event.operation == moderation_log.ARGUMENT_DECISION else None),
+            }
         rows.append(row)
     return rows
 
@@ -7759,7 +8467,7 @@ def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[
     if buckets is None:
         return {}
     pending, approved, hidden = buckets
-    shown = [*pending, *approved, *hidden] if staff else approved
+    shown = [*pending, *approved, *hidden] if staff else verified_approved(buckets)
     texts = {}
     for statement in shown:
         try:
@@ -7842,14 +8550,13 @@ def _init_phase6(conv) -> tuple[bool, str]:
 
 
 def _norm(text) -> str:
-    """Case/space-insensitive key for matching statement text across systems. A featured
-    correction refuses a text with the key of another featured statement (#600)."""
+    """Case/space-insensitive key shared with the correction history (#757)."""
     return match_key(text)
 
 
 def _sync_phase6_featured(conv) -> tuple[bool, str]:
     """Reconcile an ALREADY-initialised Phase 6 round with the CURRENT confirmed
-    featured set, preserving votes (#175). Statements are matched by text:
+    featured set, preserving votes (#175). Match the stored id, then its wording history (#757):
 
     - featured but missing from round 6        → add_seed_return_id (new)
     - featured but hidden in round 6           → moderate(+1) to restore
@@ -7872,20 +8579,15 @@ def _sync_phase6_featured(conv) -> tuple[bool, str]:
     client = _polis_server_client()
     featured = (FeaturedStatement.query
                 .filter_by(conversation_id=conv.id, confirmed_by_admin=True).all())
-    featured_by_text = {_norm(fs.statement_text): fs
-                        for fs in featured if _norm(fs.statement_text)}
-    n_texts = sum(1 for fs in featured if _norm(fs.statement_text))
-    if len(featured_by_text) < n_texts:                # last-write-wins collapsed duplicates
-        current_app.logger.warning(
-            'Round 6 re-sync: %d featured statements collapsed to %d distinct texts '
-            '(duplicates) for conv %s — some may be skipped.', n_texts,
-            len(featured_by_text), conv.slug)
-
     rows = client.get_statements(round6)   # None if stats DB unconfigured OR the read failed
 
     added = restored = removed = 0
     try:
         if rows is not None:
+            try:
+                featured_by_text = informed_seed_keys(db.session, conv.id, featured, rows)
+            except CorrectionDuplicate:
+                return False, 'Ambiguous informed-vote wording. No statements were changed.'
             pending, approved, hidden = rows
             live_tid   = {_norm(s['txt']): s['tid'] for s in approved + pending}
             hidden_tid = {_norm(s['txt']): s['tid'] for s in hidden}
@@ -7916,6 +8618,15 @@ def _sync_phase6_featured(conv) -> tuple[bool, str]:
             # Stats DB genuinely not configured — add side only (cannot read round 6 to
             # hide removed statements). Only seed featured statements with no local
             # mapping (i.e. genuinely new ones); warn about the limitation.
+            # A corrected re-selection might already have a hidden seed and responses.
+            # Never create a second one without checking the earlier wordings.
+            unmapped = {fs.polis_statement_id for fs in featured
+                        if fs.phase6_polis_statement_id is None}
+            if unmapped and StatementRevision.query.filter(
+                StatementRevision.conversation_id == conv.id,
+                StatementRevision.polis_statement_id.in_(unmapped),
+            ).first() is not None:
+                return False, 'The stats database is needed to verify earlier statement wording.'
             for fs in featured:
                 if fs.phase6_polis_statement_id is None and _norm(fs.statement_text):
                     fs.phase6_polis_statement_id = client.add_seed_return_id(
@@ -8100,13 +8811,14 @@ def _provenance_map(conv_id, tids):
     return {r.polis_statement_id: r for r in rows}
 
 
-def _parent_map(conv_id):
+def _parent_map(conv_id, *, in_creation_order=False):
     """{tid: derived_from_tid} for the whole conversation, in one two-column query."""
     rows = (db.session.query(StatementProvenance.polis_statement_id,
                              StatementProvenance.derived_from_tid)
-            .filter(StatementProvenance.conversation_id == conv_id)
-            .all())
-    return {tid: parent for tid, parent in rows}
+            .filter(StatementProvenance.conversation_id == conv_id))
+    if in_creation_order:
+        rows = rows.order_by(StatementProvenance.created_at, StatementProvenance.id)
+    return dict(rows.all())
 
 
 def _family_roots(by_tid):
@@ -8161,14 +8873,17 @@ def _lineage_group(conv_id, tid):
     return chain
 
 
-def _statement_family_roots(conv_id):
+def _statement_family_roots(conv_id, *, in_creation_order=False):
     """{statement_id: family_root} for one conversation, from one provenance query (#504).
 
     Every statement that has a provenance row; the walk is the same cycle-safe one as
     :func:`_lineage_group`, over the map it reads for the conversation. Statements with no
     row are their own root and simply stay out of the map.
     """
-    return _family_roots(_parent_map(conv_id))
+    parents = _parent_map(conv_id, in_creation_order=in_creation_order)
+    roots = _family_roots(parents)
+    # The walk can visit a parent before its own turn. Restore creation order for #506.
+    return {tid: roots[tid] for tid in parents} if in_creation_order else roots
 
 
 def _register_branded_error_pages(app) -> None:
@@ -8205,7 +8920,7 @@ def _register_branded_error_pages(app) -> None:
         return render_error_page(code), code, headers
 
 
-def create_app(test_config: dict | None = None) -> Flask:
+def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Flask:
     app = Flask(__name__)
 
     # ── Dev DB isolation ──────────────────────────────────────────────────────
@@ -8263,7 +8978,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     # under exhaustion. SQLite (dev/tests) keeps the default pool — pool_size /
     # max_overflow are for QueuePool and don't apply to its thread-local connections.
     # Reconcile processes x (pool_size + max_overflow) with ToolsDB max_user_connections.
-    _engine_options = {'pool_recycle': 280, 'pool_pre_ping': True}
+    # A failed Flask-Session retry logs the SQLAlchemy exception. Its bound
+    # parameters can include the entire serialized session.
+    _engine_options = {'pool_recycle': 280, 'pool_pre_ping': True, 'hide_parameters': True}
     if not str(app.config.get('SQLALCHEMY_DATABASE_URI', '')).startswith('sqlite'):
         _engine_options['pool_size']    = int(os.environ.get('TOOLSDB_POOL_SIZE', '10'))
         _engine_options['max_overflow'] = int(os.environ.get('TOOLSDB_MAX_OVERFLOW', '10'))
@@ -8282,6 +8999,10 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.config['OAUTH_CLIENT_ID']     = _read_secret('oauth-client-id')
     app.config['OAUTH_CLIENT_SECRET'] = _read_secret('oauth-client-secret')
+    # Optional isolated report renderer. Unknown modes leave it disabled.
+    app.config['REPORT_PDF_MODE'] = os.environ.get('REPORT_PDF_MODE', 'off')
+    app.config['REPORT_PDF_PYTHON'] = os.environ.get('REPORT_PDF_PYTHON', 'python3')
+    app.config['REPORT_PDF_NODE'] = os.environ.get('REPORT_PDF_NODE', 'node')
     app.config['OAUTH_REDIRECT_URI']  = _read_secret('oauth-redirect-uri')
     app.config['PARTICIAPI_BASE']     = (_read_secret('particiapi-base-url')
                                          or os.environ.get('PARTICIAPI_BASE_URL', 'http://localhost:8000'))
@@ -8338,6 +9059,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     # The daily batch (#577): an emergency stop read at every run, and the wiki-mail
     # cap per day. Wikimedia allows an unflagged bot 20 a day, 5 until autoconfirmed.
     app.config['REMINDERS_PAUSED'] = _truthy(os.environ.get('REMINDERS_PAUSED', ''))
+    app.config['REMINDERS_OPERATOR_USERNAME'] = os.environ.get('REMINDERS_OPERATOR_USERNAME', '')
     app.config['REMINDERS_EMAIL_DAILY_CAP'] = email_cap_from(
         os.environ.get('REMINDERS_EMAIL_DAILY_CAP', ''))
     # "Unanswered items" (#602): the reminder goes to people with more than this many
@@ -8453,9 +9175,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     i18n.log_refusals(app.logger)
 
     db.init_app(app)
-    Migrate(app, db)
+    # No HTTP route runs a migration. Keep Alembic out of the WSGI import path.
+    if not web_only:
+        from flask_migrate import Migrate
+        Migrate(app, db)
     Session(app)
     csrf.init_app(app)
+    app.session_interface = PublicReadSessions(app)
     limiter.init_app(app)
 
     def _alembic_revisions():
@@ -8467,6 +9193,32 @@ def create_app(test_config: dict | None = None) -> Flask:
             current_rev = MigrationContext.configure(_conn).get_current_revision()
         head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
         return alembic_cfg, current_rev, head_rev
+
+    @app.cli.command('render-report-pdfs')
+    @click.option('--version', type=click.IntRange(min=1), help='Retry just this version ID.')
+    @click.option('--limit', type=click.IntRange(1, 100), default=10, show_default=True)
+    def render_report_pdfs(version, limit):
+        """Fill missing public PDFs from the stored snapshots. Never regenerate reports."""
+        if not _report_pdfs_enabled():
+            raise click.ClickException('Set REPORT_PDF_MODE to job or inline after the preflight.')
+        pending = (db.session.query(PublishedReport.id)
+                   .join(Conversation, Conversation.id == PublishedReport.conversation_id)
+                   .outerjoin(PublishedReportPDF, PublishedReportPDF.report_id == PublishedReport.id)
+                   .filter(Conversation.closed_at.isnot(None), PublishedReportPDF.report_id.is_(None)))
+        if version is not None:
+            pending = pending.filter(PublishedReport.id == version)
+        attempted = PublishedReport.pdf_last_attempt_at
+        ids = [row.id for row in pending.order_by(
+            attempted.isnot(None), attempted, PublishedReport.id).limit(limit)]
+        if ids:
+            # Rotate even if a renderer hangs or the worker is interrupted.
+            PublishedReport.query.filter(PublishedReport.id.in_(ids)).update(
+                {attempted: datetime.now(timezone.utc)}, synchronize_session=False)
+            db.session.commit()
+        failed = [vid for vid in ids if not _try_store_report_pdf(vid)]
+        click.echo(f'{len(ids) - len(failed)} PDF(s) stored.')
+        if failed:
+            raise click.ClickException('Failed report versions: ' + ', '.join(map(str, failed)))
 
     @app.cli.command('init-db')
     def init_db_cmd():
@@ -8618,6 +9370,55 @@ def create_app(test_config: dict | None = None) -> Flask:
         return ''.join(ch if ch.isprintable() and ch != '\\'
                        else ch.encode('unicode_escape').decode('ascii')
                        for ch in text)
+
+    @app.cli.command('reminder-wiki')
+    @click.argument('wiki', type=click.Choice(reminder_wikis.known_wikis()))
+    @click.argument('action', type=click.Choice(['approve', 'revoke']))
+    @click.option('--by', required=True, help='Wikimedia username of the site admin.')
+    def reminder_wiki_cmd(wiki, action, by):
+        """Confirm or withdraw the reviewed sending approval for a wiki. Sends nothing."""
+        actor = Participant.query.filter_by(
+            mw_username=by, account_kind=ACCOUNT_KIND_WIKIMEDIA, is_demo=False,
+        ).one_or_none()
+        if not can_send_reminders(actor, None, admin_usernames=ADMIN_USERS):
+            raise click.ClickException('--by must name a site admin.')
+        try:
+            reminder_wikis.set_approval(wiki, enabled=action == 'approve', actor_id=actor.id)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f'{wiki}: ' + ('approved' if reminder_wikis.is_approved(wiki) else 'disabled'))
+
+    @app.cli.command('identity-continuity')
+    @click.pass_context
+    def identity_continuity_cmd(ctx):
+        """Check existing legacy and proposed subject bindings. Counts only, no writes."""
+        from services.identity_continuity import continuity_inventory
+
+        if not app.config.get('PARTICIAPI_SUB_SECRET'):
+            raise click.ClickException('Trusted subject binding is not configured.')
+        try:
+            counts = continuity_inventory(
+                polis=_polis_server_client(), derive=_derive_xid, subject=_conversation_subject)
+        except Exception:
+            # Even driver and validation exceptions can contain bound identifiers.
+            raise click.ClickException('Continuity check unavailable. No counts returned.') from None
+        click.echo(json.dumps(counts, sort_keys=True))
+        if counts['blockers']:
+            ctx.exit(1)
+
+    @app.cli.command('identity-inventory')
+    @click.option('--days', type=click.IntRange(1, 36500), required=True,
+                  help='Count links for consultations closed at least this many days ago.')
+    def identity_inventory_cmd(days):
+        """Dry run only. Count local identity records without reading credentials or changing data."""
+        from sqlalchemy.exc import SQLAlchemyError
+        from services.identity_inventory import identity_inventory
+
+        try:
+            counts = identity_inventory(days=days, now=datetime.now(timezone.utc))
+        except SQLAlchemyError:
+            raise click.ClickException('Identity inventory unavailable. No counts returned.') from None
+        click.echo(json.dumps(counts, sort_keys=True))
 
     @app.cli.command('markdown-check')
     def markdown_check_cmd():
@@ -8793,6 +9594,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                            f'code expects {head_rev}).')
                 return
         result = _process_due_scheduled_transitions()
+        consultation_counts.refresh_due_counts(polis=_polis_server_client(), subject=_progress_subject)
         click.echo(
             'Scheduled transitions: '
             f'{result["fired"]} fired, {result["aborted"]} aborted, '
@@ -9070,6 +9872,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             return body, status
         return render_error_page(503), 503, headers
 
+    app.before_request(_protect_voucher_account)
+
     @app.before_request
     def _serve_canonical_spa_request():
         # HEAD is answered exactly like GET (#636): Werkzeug drops the body and keeps the
@@ -9167,6 +9971,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             for user in current_app.config.get('DEV_TEST_USERS', [])
         ],
         resolve_git_version=lambda: _GIT_VERSION,
+        submit_consultation_request=lambda body: consultation_requests.submit(
+            _current_participant(), body, record_audit,
+        ),
+        review_consultation_request=_review_consultation_request,
+        resolve_own_contributions=_own_contributions_api_payload,
+        resolve_recognition=_recognition_api_payload,
         resolve_conversation_lane=_conversation_lane_api_payload,
         resolve_conversation_workspace=_conversation_workspace_api_payload,
         resolve_conversation_about=_conversation_about_api_payload,
@@ -9174,6 +9984,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_conversation_output=_conversation_output_api_payload,
         resolve_identity_reveal=_identity_reveal_api_payload,
         reveal_identity=_reveal_identity_api_payload,
+        resolve_feature_preferences=_feature_preferences_api_payload,
+        set_feature_preference=_set_feature_preference_api_payload,
         resolve_reminder_settings=_reminder_settings_api_payload,
         set_reminder_settings=_set_reminder_settings_api_payload,
         check_reminder_mail=_reminder_mail_check_api_payload,
@@ -9186,6 +9998,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
+        open_explore_pack=_explore_pack_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
         resolve_informed_voting=_informed_voting_api_payload,
         submit_informed_vote=_informed_vote_api_payload,
@@ -9193,8 +10006,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_results_report=_results_report_api_payload,
         regenerate_results_report=_regenerate_results_report_api_payload,
         resolve_results_report_version=_results_report_version_api_payload,
+        resolve_results_report_pdf=_results_report_pdf,
         resolve_admin_catalog=_admin_catalog_api_payload,
+        require_admin_labels=_require_admin_labels,
+        set_dashboard_listing=_set_dashboard_listing,
         resolve_admin_home=_admin_home_api_payload,
+        resolve_site_tasks=_site_tasks_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,
         grant_global_admin=_grant_global_admin_api_payload,
         set_global_admin=_set_global_admin_api_payload,
@@ -9224,6 +10041,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
+        resolve_admin_activity=_admin_activity_api_payload,
+        resolve_admin_configuration=_admin_configuration_api_payload,
+        resolve_admin_audit=_admin_audit_api_payload,
         resolve_admin_settings=_admin_settings_api_payload,
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,
@@ -9241,7 +10061,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
         remove_admin_featured=_remove_admin_featured_api_payload,
-        correct_admin_featured_text=_correct_admin_featured_text_api_payload,
+        correct_admin_statement_text=_correct_admin_statement_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,
@@ -9588,7 +10408,22 @@ def _register_routes(app: Flask) -> None:
         return jsonify(result), status_code
 
 
-app = create_app()
+def __getattr__(name):
+    """Keep `from app import app` and Flask CLI discovery without creating a
+    second, CLI-enabled application when WSGI imports the factory (#536).
+    """
+    if name != 'app':
+        raise AttributeError(name)
+    globals()['app'] = default = create_app()
+    return default
+
+
+# The Toolforge Python webservice loads this file itself, as a module named
+# ``uwsgi_file_<path>``, and reads ``app`` from the module's dict. That never calls
+# ``__getattr__``, so the web application is created here, as the root wsgi.py does.
+if __name__.startswith('uwsgi_file_'):
+    app = create_app(web_only=True)
 
 if __name__ == '__main__':
+    app = create_app()
     app.run(host='127.0.0.1', debug=app.debug)

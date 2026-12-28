@@ -377,8 +377,10 @@ export function EligibilityPolicyField({value, onChange, errors = {}, labelClass
       {chosen && <PolicyRules policy={chosen} />}
       {value.eventId !== '' && <>
         <label className={labelClassName}>{msg('admin-label-elig-label')}<input value={value.label} maxLength={255}
-          {...(errors.label ? {'aria-invalid': true, 'aria-describedby': `${ids}-label-error`} : {})}
+          aria-invalid={errors.label ? true : undefined}
+          aria-describedby={errors.label ? `${ids}-label-help ${ids}-label-error` : `${ids}-label-help`}
           onChange={(event) => onChange({...value, label: event.target.value})} /></label>
+        <p className="access-field-note" id={`${ids}-label-help`}>{msg('admin-access-policy-label-help')}</p>
         {errors.label && <p className="access-field-error" id={`${ids}-label-error`}>{errors.label.join(' ')}</p>}
       </>}
     </div>

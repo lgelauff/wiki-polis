@@ -1,5 +1,11 @@
 # Phase 6 vote-sign: verify, then repair
 
+> **Legacy service procedure.** After a [jobs cutover](webservice-jobs.md)
+> the stop and restart sequence below cannot be used. Deleting the serving job
+> would make the deploy preflight fail, and a restart cannot recreate it.
+> Before starting a repair, arrange a tested offline recovery procedure with the
+> operator. Keep writes blocked through verification.
+
 Phase 6 informed votes were written to Polis with the **opposite sign** to every other vote — an
 Agree stored as a disagree. This covers verifying that on your own data, then repairing it.
 

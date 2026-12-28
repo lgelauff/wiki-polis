@@ -1,48 +1,44 @@
-"""Which audit events the public moderation log lists (#549 part a).
+"""One definition for the moderation log, its count on About and the audit view.
 
-One rule for the log page and for the count on About, so the two never disagree.
-
-Listed: bans and unbans; a moderator's decision on one statement; as one line, an
-organizer's change of the moderation setting that approved waiting statements at once; and
-an organizer's correction of a featured statement's text (#600; who, which, when); a site
-admin's regeneration of the published report (#759; who and when).
-Never listed: the decision taken when a statement is created. Its audit row names the
-statement's author as the acting account, so listing it would say who wrote what.
+Never list creation decisions or reports of inappropriate content. Their actors
+are the authors or reporters rather than the moderators.
 """
 
-from db import AuditEvent
+from db import Argument, AuditEvent, FeaturedStatement, db
 
 BAN_OPERATIONS = ('participant.ban', 'participant.unban')
 STATEMENT_DECISION = 'statement.moderate'
+ARGUMENT_DECISION = 'argument.moderate'
+ARGUMENT_DELETE = 'argument.delete'
 POLICY_CHANGE = 'statement.moderation_policy.set'
 CORRECTION = 'featured.correct'
 REPORT_REGENERATION = 'report.regenerate'
 QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION,
-                      REPORT_REGENERATION)
+                      REPORT_REGENERATION, ARGUMENT_DECISION, ARGUMENT_DELETE)
 
-# The API's action names; `decision` is the moderation value written with the event.
 STATEMENT_ACTIONS = {1: 'StatementApproved', -1: 'StatementRejected', 0: 'StatementWaiting'}
-POLICY_ACTION = 'StatementsApprovedBySetting'
-CORRECTION_ACTION = 'StatementCorrected'
-REPORT_REGENERATION_ACTION = 'ReportRegenerated'
 
 
-def listed(event: AuditEvent) -> bool:
-    """Whether one queried event is a row of the log."""
+def action(event: AuditEvent) -> str | None:
+    """The public action name, or None for a row that is not published."""
     detail = event.detail or {}
-    if event.operation in BAN_OPERATIONS:
-        return True
     if event.outcome != 'ok':
-        return False
-    if event.operation == POLICY_CHANGE:
-        return _count(detail.get('reconciled_statements')) > 0
+        return None
+    if event.operation in BAN_OPERATIONS:
+        return 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
+    if event.operation == POLICY_CHANGE and approved_by_setting(event):
+        return 'StatementsApprovedBySetting'
     if event.operation == STATEMENT_DECISION:
-        return detail.get('decision') in STATEMENT_ACTIONS
-    if event.operation == CORRECTION:
-        return corrected_statement(event) is not None
+        return STATEMENT_ACTIONS.get(detail.get('decision'))
+    if event.operation == CORRECTION and corrected_statement(event) is not None:
+        return 'StatementCorrected'
     if event.operation == REPORT_REGENERATION:
-        return True
-    return False
+        return 'ReportRegenerated'
+    if event.operation == ARGUMENT_DECISION and isinstance(detail.get('hidden'), bool):
+        return 'ArgumentHidden' if detail['hidden'] else 'ArgumentRestored'
+    if event.operation == ARGUMENT_DELETE:
+        return 'ArgumentDeleted'
+    return None
 
 
 def listed_events(conversation_id: int) -> list[AuditEvent]:
@@ -52,22 +48,15 @@ def listed_events(conversation_id: int) -> list[AuditEvent]:
                       AuditEvent.operation.in_(QUERIED_OPERATIONS))
               .order_by(AuditEvent.ts.desc(), AuditEvent.id.desc())
               .all())
-    return [event for event in events if listed(event)]
+    return [event for event in events if action(event)]
 
 
 def listed_count(conversation_id: int) -> int:
     return len(listed_events(conversation_id))
 
 
-def _count(value) -> int:
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError):
-        return 0
-
-
 def corrected_statement(event: AuditEvent) -> int | None:
-    """The number of the featured statement a correction changed (#600)."""
+    """The number of the statement a correction changed (#757)."""
     try:
         return int((event.detail or {}).get('statement_id'))
     except (TypeError, ValueError):
@@ -75,4 +64,29 @@ def corrected_statement(event: AuditEvent) -> int | None:
 
 
 def approved_by_setting(event: AuditEvent) -> int:
-    return _count((event.detail or {}).get('reconciled_statements'))
+    try:
+        return max(0, int((event.detail or {}).get('reconciled_statements')))
+    except (TypeError, ValueError):
+        return 0
+
+
+def argument_texts(conversation_id, approved, informed):
+    """Only live, visible arguments of confirmed, approved statements.
+
+    As with the report, a hidden parent in either round hides its arguments.
+    Missing moderation data withholds text without losing the log.
+    """
+    if not approved or informed is None:
+        return {}
+    rows = (db.session.query(Argument.id, Argument.body)
+            .join(FeaturedStatement)
+            .filter(FeaturedStatement.conversation_id == conversation_id,
+                    FeaturedStatement.confirmed_by_admin.is_(True),
+                    FeaturedStatement.polis_statement_id.in_(approved),
+                    Argument.hidden.is_(False)))
+    if informed.excluded_tids:
+        rows = rows.filter(db.or_(
+            FeaturedStatement.phase6_polis_statement_id.is_(None),
+            FeaturedStatement.phase6_polis_statement_id.notin_(informed.excluded_tids),
+        ))
+    return dict(rows.all())

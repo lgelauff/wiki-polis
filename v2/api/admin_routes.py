@@ -12,6 +12,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from db import REMINDER_CHANNELS, SHORT_TITLE_MAX
 
+from services.admin_audit import InvalidAuditFilter
 from services.invites import (
     InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
 )
@@ -46,12 +47,16 @@ from services.admin_featured import (
     FeaturedSourceUnavailable, FeaturedStatementIsMeta, FeaturedStatementNotFound,
     LastFeaturedSelectionProtected,
 )
+from services.admin_dashboard import LISTINGS
+from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, StaleLabelSelection, all_labels
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
     ConversationSlugConflict, DUPLICATE_STATEMENT_CHOICES, DuplicateSeedStatementsUnavailable,
     GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
+from services.round_configuration import IncompatibleConfiguration, valid_round
+from services.consultation_setup import SETUP_FIELDS, valid_setup
 from services.admin_settings import (
     AccessSettingsLocked, DemoSwitchForbidden, InvalidAccessSettings,
 )
@@ -105,7 +110,10 @@ def register_admin_routes(
     error_response: Callable,
     limiter,
     resolve_admin_catalog: Callable[[], dict],
+    require_admin_labels: Callable,
+    set_dashboard_listing: Callable[[int, str], dict],
     resolve_admin_home: Callable[[], dict],
+    resolve_site_tasks: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
     set_global_admin: Callable[[int, dict], dict],
@@ -135,6 +143,9 @@ def register_admin_routes(
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
+    resolve_admin_activity: Callable[[int], dict],
+    resolve_admin_configuration: Callable[[int], dict],
+    resolve_admin_audit: Callable[[int, str | None, str | None, str | None], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
@@ -152,7 +163,7 @@ def register_admin_routes(
     resolve_admin_featured: Callable[[int], dict],
     select_admin_featured: Callable[[int, int, dict], dict],
     remove_admin_featured: Callable[[int, int], dict],
-    correct_admin_featured_text: Callable[[int, int, str], dict],
+    correct_admin_statement_text: Callable[..., dict],
     set_admin_featured_argument: Callable[[int, int, dict], dict],
     delete_admin_featured_argument: Callable[[int, int], dict],
     advance_admin_phase: Callable[[int, dict], dict],
@@ -162,7 +173,7 @@ def register_admin_routes(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
-    resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
+    resolve_admin_report_preview: Callable[[int, str | None, str | None, str | None], dict],
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
     _no_store = no_store
@@ -196,6 +207,56 @@ def register_admin_routes(
     def get_admin_catalog():
         return _no_store(jsonify({'data': resolve_admin_catalog()}))
 
+    @bp.get('/admin/labels')
+    def get_admin_labels():
+        require_admin_labels()
+        return _no_store(jsonify({'data': {'labels': all_labels()}}))
+
+    def _label_change(command, status=200):
+        # Check the role before reading the body or looking up any label or conversation.
+        commands = require_admin_labels()
+        try:
+            label_id = command(commands)
+        except InvalidLabel:
+            return error_response('validation_failed', 'Check the label fields.', 400)
+        except DuplicateLabel:
+            return error_response('duplicate_label', 'That name is already in use.', 409)
+        except StaleLabelSelection:
+            return error_response('stale_labels', 'Labels changed. Refresh and retry.', 409)
+        except SharingUnconfirmed:
+            return error_response('confirm_sharing', 'Confirm sharing this label.', 409)
+        return _no_store(jsonify({'data': {'labelId': label_id, 'catalog': resolve_admin_catalog()}})), status
+
+    @bp.post('/admin/labels')
+    def post_admin_label():
+        return _label_change(lambda commands: commands.save(request.get_json(silent=True)), 201)
+
+    @bp.put('/admin/labels/<int:label_id>')
+    def put_admin_label(label_id: int):
+        return _label_change(lambda commands: commands.save(request.get_json(silent=True), label_id))
+
+    @bp.delete('/admin/labels/<int:label_id>')
+    def delete_admin_label(label_id: int):
+        return _label_change(lambda commands: commands.delete(label_id))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/labels')
+    def put_admin_conversation_labels(conversation_id: int):
+        return _label_change(lambda commands: commands.replace(
+            conversation_id, request.get_json(silent=True)))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/listing')
+    def put_dashboard_listing(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'listing'}
+                or body['listing'] not in LISTINGS):
+            return error_response('validation_failed', 'Choose how to list this consultation.', 400)
+        return _no_store(jsonify({'data': set_dashboard_listing(conversation_id, body['listing'])}))
+
+    @bp.get('/admin/tasks')
+    @limiter.limit('30 per minute')
+    def get_site_tasks():
+        return _no_store(jsonify({'data': resolve_site_tasks()}))
+
     @bp.get('/admin/home')
     def get_admin_home():
         return _no_store(jsonify({'data': resolve_admin_home()}))
@@ -208,7 +269,20 @@ def register_admin_routes(
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
-        if (not isinstance(body, dict) or set(body) - {'duplicate'} != required
+        if (not isinstance(body, dict)
+                or not {'homeWiki', 'homeLanguage'} <= set(body)
+                or set(body) - SETUP_FIELDS - {'duplicate', 'round', 'approval'} != required
+                or ('approval' in body and (
+                    not isinstance(body['approval'], dict)
+                    or set(body['approval']) != {'requestId', 'grantOrganizer'}
+                    or type(body['approval']['requestId']) is not int
+                    or body['approval']['requestId'] < 1
+                    or type(body['approval']['grantOrganizer']) is not bool
+                    or 'round' in body or 'duplicate' in body or body.get('accessPolicy') == 'demo'
+                ))
+                or ('round' in body and ('duplicate' in body or not valid_round(body['round'])
+                                         or not SETUP_FIELDS <= set(body)))
+                or not valid_setup(body)
                 or ('duplicate' in body and not _valid_duplicate(body['duplicate']))
                 or not isinstance(body.get('slug'), str)
                 or not isinstance(body.get('title'), str)
@@ -219,7 +293,7 @@ def register_admin_routes(
                 ))
                 or len(body['eligibilityEventId']) > 80
                 or len(body['eligibilityLabel']) > 255
-                or body.get('accessPolicy') not in {'public', 'invite_only', 'demo'}
+                or body.get('accessPolicy') not in ('public', 'invite_only', 'demo')
                 or (body.get('polisId') is not None
                     and not isinstance(body['polisId'], str))):
             return error_response(
@@ -649,6 +723,23 @@ def register_admin_routes(
             'data': resolve_admin_roles(conversation_id),
         }))
 
+    @bp.get('/admin/conversations/<int:conversation_id>/audit')
+    @limiter.limit('60 per minute')
+    def get_admin_audit(conversation_id: int):
+        try:
+            data = resolve_admin_audit(
+                conversation_id, request.args.get('category'), request.args.get('actor'),
+                request.args.get('page'),
+            )
+        except InvalidAuditFilter:
+            return error_response('invalid_filter', 'Invalid log filter or page.', 400)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/activity')
+    @limiter.limit('60 per minute')
+    def get_admin_activity(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_admin_activity(conversation_id)}))
+
     @bp.get('/admin/conversations/<int:conversation_id>')
     def get_admin_conversation_lifecycle(conversation_id: int):
         return _no_store(jsonify({
@@ -661,12 +752,29 @@ def register_admin_routes(
         try:
             data = resolve_admin_report_preview(
                 conversation_id, request.args.get('route'), request.args.get('mode'),
+                request.args.get('view'),
             )
         except ReportPublished as exc:
             # The published report replaces the preview; the console page goes there.
             return error_response(
                 'conversation_closed', 'The report is already published.', 409,
                 details={'report': exc.report_link},
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/configuration')
+    def get_admin_configuration(conversation_id: int):
+        try:
+            data = resolve_admin_configuration(conversation_id)
+        except IncompatibleConfiguration:
+            return error_response(
+                'incompatible_configuration',
+                'The saved setup exceeds the limits of the portable format.', 422,
+            )
+        except DuplicateSeedStatementsUnavailable:
+            return error_response(
+                'seed_statements_unavailable',
+                'The seed statements could not be verified.', 503,
             )
         return _no_store(jsonify({'data': data}))
 
@@ -691,7 +799,8 @@ def register_admin_routes(
         fields = {}
         # ``shortTitle`` (#688) is optional, so a client from before it is not refused.
         if (not isinstance(body, dict)
-                or set(body) - {'shortTitle'} not in (
+                or not valid_setup(body)
+                or set(body) - SETUP_FIELDS - {'shortTitle'} not in (
                     legacy_expected, access_expected, access_without_legacy_alias,
                 )):
             return error_response(
@@ -903,7 +1012,8 @@ def register_admin_routes(
     @limiter.limit('5 per minute')
     def post_admin_statement_import(conversation_id: int):
         body = request.get_json(silent=True)
-        if (not isinstance(body, dict) or set(body) != {'statements'}
+        if (not isinstance(body, dict) or not {'statements'} <= set(body) <= {'statements', 'review'}
+                or not isinstance(body.get('review', False), bool)
                 or not isinstance(body['statements'], list)):
             return error_response(
                 'validation_failed', 'Provide a statements array.', 400,
@@ -928,7 +1038,8 @@ def register_admin_routes(
         body = request.get_json(silent=True)
         # isMeta is optional, so a page loaded before this release can still add seeds.
         if (not isinstance(body, dict)
-                or not {'text', 'derivedFromId'} <= set(body) <= {'text', 'derivedFromId', 'isMeta'}
+                or not {'text', 'derivedFromId'} <= set(body) <= {'text', 'derivedFromId', 'isMeta', 'review'}
+                or not isinstance(body.get('review', False), bool)
                 or not isinstance(body.get('isMeta', False), bool)
                 or not isinstance(body['text'], str)
                 or (body['derivedFromId'] is not None
@@ -952,7 +1063,7 @@ def register_admin_routes(
             )
         except SeedStatementUpstreamFailed as exc:
             return error_response('upstream_unavailable', exc.message, 502)
-        return _no_store(jsonify({'data': data})), 201
+        return _no_store(jsonify({'data': data})), 200 if 'advice' in data else 201
 
     @bp.put('/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/meta')
     def put_admin_statement_meta(conversation_id: int, statement_id: int):
@@ -1047,8 +1158,10 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.put('/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text')
-    def put_admin_featured_text(conversation_id: int, featured_id: int):
-        # Correct a typo in a featured statement between the voting rounds (#600).
+    @bp.put('/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/text')
+    def put_admin_statement_text(conversation_id: int, featured_id: int | None = None,
+                                 statement_id: int | None = None):
+        # Both routes correct only an approved statement in this consultation (#757).
         body = request.get_json(silent=True)
         text = clean_text(body['text']) if (
             isinstance(body, dict) and set(body) == {'text'} and isinstance(body['text'], str)
@@ -1058,17 +1171,18 @@ def register_admin_routes(
                 'validation_failed', 'Statement text must contain 1 to 280 characters.', 400,
             )
         try:
-            data = correct_admin_featured_text(conversation_id, featured_id, text)
+            data = correct_admin_statement_text(
+                conversation_id, text, statement_id=statement_id, featured_id=featured_id,
+            )
         except CorrectionClosed as exc:
             return error_response(
                 'correction_closed',
-                'A featured statement can be corrected only between the voting rounds, '
-                'before the informed vote starts.', 409, details={'reason': exc.reason},
+                'Only approved statements can be corrected.', 409, details={'reason': exc.reason},
             )
         except CorrectionDuplicate:
             return error_response(
                 'duplicate_statement',
-                'Another featured statement already has this text.', 409,
+                'Another statement already has this text.', 409,
             )
         except CorrectionNoOriginal:
             return error_response(
@@ -1080,10 +1194,17 @@ def register_admin_routes(
     @bp.put('/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>')
     def put_admin_featured_argument(conversation_id: int, argument_id: int):
         body = request.get_json(silent=True)
-        if (not isinstance(body, dict) or set(body) != {'hidden'}
-                or not isinstance(body['hidden'], bool)):
+        if (not isinstance(body, dict) or set(body) - {'hidden', 'duplicateOf'}
+                or not isinstance(body.get('hidden'), bool)):
             return error_response(
                 'validation_failed', 'Provide the desired hidden state.', 400,
+            )
+        if 'duplicateOf' in body and not (
+            body['hidden'] and type(body['duplicateOf']) is int
+            and 0 < body['duplicateOf'] <= 2**31 - 1 and body['duplicateOf'] != argument_id
+        ):
+            return error_response(
+                'validation_failed', 'A duplicate must name another argument to keep.', 400,
             )
         try:
             data = set_admin_featured_argument(

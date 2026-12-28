@@ -740,6 +740,9 @@ def test_the_two_withdraw_screens_do_not_link_a_code_to_a_pseudonym(app, room):
     accounts = {row['pseudonym']: row['participantId'] for row in _roster(organizer, room)}
     roster_before = organizer.get(_url(room, 'participants')).get_data()
     counts_before = organizer.get(_url(room)).get_data()
+    audit = _url(room, 'audit')
+    log_before = organizer.get(audit).get_json()['data']
+    access_before = organizer.get(audit + '?category=access').get_json()['data']
 
     # Direction 1: a code is withdrawn by typing it. Nothing about any participant moves,
     # and withdrawing by pseudonym answers the same for its account as for the other one.
@@ -757,6 +760,12 @@ def test_the_two_withdraw_screens_do_not_link_a_code_to_a_pseudonym(app, room):
     assert organizer.get(_url(room, 'participants')).get_data() == roster_before
     assert organizer.get(_url(room)).get_data() == counts_before
     assert _withdraw_code(organizer, room, CODES[1]).get_data() == by_code.get_data()
+
+    # The internal audit records only successful changes, so even the presence
+    # or absence of a log entry could link the two screens. No rows, filters or
+    # CSV download should distinguish which withdrawal changed the account.
+    assert organizer.get(audit).get_json()['data'] == log_before
+    assert organizer.get(audit + '?category=access').get_json()['data'] == access_before
 
     # Neither screen's answers hold what the other one knows.
     for row in _roster(organizer, room):

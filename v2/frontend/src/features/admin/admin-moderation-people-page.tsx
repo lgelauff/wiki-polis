@@ -7,7 +7,7 @@ import {
   adminSettingsQuery,
 } from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
-import {AdminComing} from './admin-coming';
+import {CodeMembershipNotice, Membership} from './admin-membership';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
 import {PersonAccessControl} from './admin-person-access';
@@ -40,6 +40,7 @@ export function AdminModerationPeoplePage({conversationId, csrfToken}: {
         <AdminTabStrip label={msg('admin-shell-moderation')}
           tabs={moderationTabs(conversationId, msg)} current="people" />
 
+        {settings.conversation.gatingType === 'voucher' && <CodeMembershipNotice conversationId={conversationId} />}
         {data.participants.length ? (
           <ul className="admin-rows">
             {data.participants.map((participant) => (
@@ -49,6 +50,7 @@ export function AdminModerationPeoplePage({conversationId, csrfToken}: {
                       name they take part under (owner decision, 2026-10-08), and the roster
                       does not carry a username to a moderator-only viewer at all. */}
                   {participant.pseudonym}
+                  <Membership participant={participant} />
                   <span className="admin-row__suffix">
                     {' · '}
                     {participant.access.banned
@@ -77,10 +79,6 @@ export function AdminModerationPeoplePage({conversationId, csrfToken}: {
         ) : (
           <p className="admin-empty">{msg('participants-empty')}</p>
         )}
-
-        {/* The moderator/organizer split, progress, batch label and joined day need fields
-            the roster does not return yet (#473). */}
-        <AdminComing what="the moderator and organizer roles per person, and when they joined" issue={664} />
       </div>
     </AdminShell>
   );

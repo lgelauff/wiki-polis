@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from db import AdminRole, AuditEvent, FeaturedStatement, db
+from db import AdminRole, AuditEvent, FeaturedStatement, StatementRevision, db
 from polis_admin import POLIS_NOT_CONFIGURED_MESSAGE, PolisServerError
 from tests.conftest import login
 
@@ -287,7 +287,7 @@ def test_moderation_rejects_unknown_statement_and_upstream_failure(
     assert unavailable.get_json()['error']['code'] == 'upstream_unavailable'
 
 
-def test_last_featured_statement_is_protected_during_argument_mapping(
+def test_last_featured_statement_can_be_hidden_during_argument_mapping(
     admin_client, conversation,
 ):
     conversation.phase_argument_mapping = True
@@ -308,9 +308,9 @@ def test_last_featured_statement_is_protected_during_argument_mapping(
             json={'status': 'hidden'},
         )
 
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'last_featured_statement_protected'
-    server.moderate.assert_not_called()
+    assert response.status_code == 200
+    server.moderate.assert_called_once_with(conversation.polis_id, 11, -1)
+    assert FeaturedStatement.query.one().confirmed_by_admin
 
 
 def test_seed_import_sanitizes_deduplicates_and_reports_counts(
@@ -343,6 +343,30 @@ def test_seed_import_sanitizes_deduplicates_and_reports_counts(
         operation='statement.seed_import', conversation_id=conversation.id,
     ).one()
     assert event.detail['imported'] == 2
+
+
+def test_import_and_derivation_use_the_corrected_wording(admin_client, conversation):
+    server, participant = _upstream()
+    server.add_seed.return_value = (42, True)
+    db.session.add(StatementRevision(conversation_id=conversation.id, polis_statement_id=12,
+                                     old_text='Approved seed', new_text='Latest wording'))
+    db.session.commit()
+    base = f'/api/v1/admin/conversations/{conversation.id}'
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient', return_value=participant),
+        patch('app.record_statement_provenance', return_value=object()) as provenance,
+    ):
+        response = admin_client.post(base + '/statement-imports',
+                                     json={'statements': ['Approved seed', 'Latest wording']})
+        assert response.get_json()['data']['outcome']['skippedExisting'] == 2
+        server.bulk_add_seeds.assert_not_called()
+        response = admin_client.post(base + '/statements',
+                                     json={'text': 'Variant', 'derivedFromId': 12})
+        assert response.status_code == 201
+    provenance.assert_called_once_with(
+        conversation.id, 42, 12, parent_text='Latest wording', new_text='Variant',
+    )
 
 
 def test_single_seed_supports_plain_and_correction_provenance(
@@ -618,4 +642,106 @@ def test_seed_import_rejects_invalid_batch_before_upstream_write(
 
     assert response.status_code == 400
     assert '280 characters' in response.get_json()['error']['message']
+    server.bulk_add_seeds.assert_not_called()
+
+
+def test_wait_starts_at_submission_or_latest_return_to_queue(admin_client, conversation):
+    from datetime import datetime
+
+    rows = _statement_rows()
+    rows[0][0]['created'] = 1785312000000
+    rows[0].append({'tid': 9, 'created': 1785312000000, 'txt': 'Returned'})
+    rows[1][0]['created'] = 1785312000000
+    for hour, decision in ((13, 0), (14, -1), (15, 0)):
+        db.session.add(AuditEvent(
+            conversation_id=conversation.id, operation='statement.moderate',
+            target_id='9', target_type='statement', detail={'decision': decision},
+            ts=datetime(2026, 8, 11, hour, 10, 59),
+        ))
+    db.session.commit()
+    with patch('app._load_admin_statement_sources', return_value=(rows, True)):
+        response = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/statements')
+    statements = response.get_json()['data']['statements']
+    assert statements['pending'][0]['waitingSince'] == '2026-07-29T08:00:00Z'
+    assert statements['pending'][1]['waitingSince'] == '2026-08-11T15:10:00Z'
+    assert 'waitingSince' not in statements['approved'][0]
+
+
+def test_seed_advice_leaves_the_choice_to_the_author(admin_client, conversation, caplog):
+    server, _ = _upstream()
+    server.add_seed.return_value = (42, True)
+    path = f'/api/v1/admin/conversations/{conversation.id}/statements'
+    body = {'text': 'This proposal is obviously absurd.', 'derivedFromId': None}
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.post(path, json={**body, 'review': True})
+        assert response.status_code == 200 and response.cache_control.no_store
+        assert response.json['data'] == {'advice': [{'row': 1, 'checks': ['neutrality']}]}
+        assert body['text'] not in caplog.text
+        assert not AuditEvent.query.count()
+        server.add_seed.assert_not_called()
+        assert admin_client.post(path, json={**body, 'review': False}).status_code == 201
+        server.add_seed.assert_called_once_with(conversation.polis_id, body['text'])
+
+
+def test_import_advice_keeps_input_rows_and_writes_nothing_until_confirmed(admin_client, conversation):
+    server, participant = _upstream()
+    server.bulk_add_seeds.return_value = (2, [], 0)
+    path = f'/api/v1/admin/conversations/{conversation.id}/statement-imports'
+    body = {'statements': ['Approved seed', 'Dogs bark.', 'dogs bark.', '=Should editors help?']}
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient', return_value=participant),
+    ):
+        response = admin_client.post(path, json={**body, 'review': True})
+        assert response.status_code == 200
+        assert response.json['data'] == {'advice': [{'row': 4, 'checks': ['form']}]}
+        assert not AuditEvent.query.count()
+        server.bulk_add_seeds.assert_not_called()
+        added = admin_client.post(path, json={**body, 'review': False})
+        assert added.json['data']['outcome']['imported'] == 2
+        server.bulk_add_seeds.assert_called_once_with(
+            conversation.polis_id, ['Dogs bark.', 'Should editors help?'],
+        )
+
+
+def test_seed_advice_is_best_effort_and_language_scoped(admin_client, conversation, caplog):
+    server, _ = _upstream()
+    server.add_seed.return_value = (42, True)
+    path = f'/api/v1/admin/conversations/{conversation.id}/statements'
+    body = {'text': 'Should editors help?', 'derivedFromId': None, 'review': True}
+    with (patch('app._polis_server_client', return_value=server),
+          patch('services.admin_statements.advise', side_effect=ValueError(body['text'])) as advisor):
+        conversation.language = 'fr'
+        db.session.commit()
+        assert admin_client.post(path, json=body).status_code == 201
+        advisor.assert_not_called()
+        conversation.language = 'en-GB'
+        db.session.commit()
+        assert admin_client.post(path, json=body).status_code == 201
+        advisor.assert_called_once_with(body['text'])
+        assert body['text'] not in caplog.text
+        assert admin_client.post(path, json={**body, 'review': 1}).status_code == 400
+        assert server.add_seed.call_count == 2
+
+
+def test_bulk_calibration_preserves_the_three_exceptions_and_points_to_actual_problems(
+    admin_client, conversation,
+):
+    """Authored analogues of the five first-pass flags in #314."""
+    server, participant = _upstream()
+    path = f'/api/v1/admin/conversations/{conversation.id}/statement-imports'
+    statements = [
+        'Any library the city builds should offer study rooms.',
+        'The council should apply the same fees to every borrower.',
+        'Students benefit even if they never visit the building.',
+        'The city takes donations without returning any.',
+        'Libraries should publish what visitors request and where coverage is thin.',
+    ]
+    with (patch('app._polis_server_client', return_value=server),
+          patch('app.PolisParticipantClient', return_value=participant)):
+        response = admin_client.post(path, json={'statements': statements, 'review': True})
+    assert response.status_code == 200 and response.cache_control.no_store
+    assert response.json['data']['advice'] == [
+        {'row': 4, 'checks': ['scope']}, {'row': 5, 'checks': ['atomicity']},
+    ]
     server.bulk_add_seeds.assert_not_called()

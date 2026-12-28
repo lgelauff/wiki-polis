@@ -58,6 +58,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all labels */
+        get: operations["getAdminLabels"];
+        put?: never;
+        /** Create a label, optionally applying it */
+        post: operations["postAdminLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/labels/{labelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a label */
+        put: operations["putAdminLabel"];
+        post?: never;
+        /** Remove a label from all consultations and delete it */
+        delete: operations["deleteAdminLabel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace manual labels on a consultation */
+        put: operations["putAdminConversationLabels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Follow, hide or restore a consultation on the caller's own dashboard */
+        put: operations["putDashboardListing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current moderation and phase tasks for the site admin dashboard */
+        get: operations["getSiteTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/home": {
         parameters: {
             query?: never;
@@ -68,6 +161,42 @@ export interface paths {
         /** Return the consultations the caller holds a role in, for the Admin home */
         get: operations["getAdminHome"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consultation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a consultation as a Wikimedia user */
+        post: operations["postConsultationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/consultation-requests/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Review or unblock a request */
+        put: operations["putConsultationRequest"];
         post?: never;
         delete?: never;
         options?: never;
@@ -316,6 +445,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/recognition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readRecognition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contributions/{slug}/recognition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getRecognition"];
+        put: operations["updateRecognition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller’s private counts for consultations they joined, excluding practice */
+        get: operations["getOwnContributions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations": {
         parameters: {
             query?: never;
@@ -394,6 +574,24 @@ export interface paths {
         /** Return one participant-visible conversation output */
         get: operations["getConversationOutput"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/feature-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read defaults and explicit choices for this account's optional features */
+        get: operations["getFeaturePreferences"];
+        /** Set one optional feature for the current account */
+        put: operations["putFeaturePreferences"];
         post?: never;
         delete?: never;
         options?: never;
@@ -531,6 +729,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/explore/packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a completed Explore pack and record the first opening */
+        post: operations["openExplorePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/explore": {
         parameters: {
             query?: never;
@@ -616,7 +831,7 @@ export interface paths {
         put?: never;
         /**
          * Rebuild the stored published report from today's data (site admins only)
-         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). The earlier version is kept as an archive, for site admins only. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
+         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). All readers can open the dated earlier versions. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
          */
         post: operations["createResultsReportRegeneration"];
         delete?: never;
@@ -633,10 +848,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Return one stored version of the published report (site admins only)
-         * @description The organizers' copy of one version as it was built (#759), read as a site admin who did not join. version.current tells the published version from an earlier, archived one; earlier versions are never served to anyone else.
+         * Return one dated version of a published report
+         * @description Public after close (#766). Organizers of this consultation and site admins get the organizers' copy. Everyone else, including participants and moderators, gets the public snapshot. Neither includes personal answers, a pseudonym or identity-reveal state. version.current identifies the latest version.
          */
         get: operations["getResultsReportVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/results/versions/{versionId}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the stored public PDF of this dated report
+         * @description The same anonymous snapshot for every reader after publication. This read never renders a PDF. The link is absent until the file is available.
+         */
+        get: operations["getResultsReportPdf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -834,7 +1069,7 @@ export interface paths {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };
@@ -842,7 +1077,7 @@ export interface paths {
         put?: never;
         /**
          * One check on a draft statement at the Check step (#559 part a)
-         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. The framing and topic checks support English, Dutch and French. The contact check removes recognized names together with contact details where supported. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.
          */
         post: operations["checkStatementDraft"];
         delete?: never;
@@ -896,6 +1131,7 @@ export interface paths {
             header?: never;
             path: {
                 conversationId: number;
+                /** @description Use the key returned by this conversation’s participant roster for the current viewer. */
                 participantId: number;
             };
             cookie?: never;
@@ -1105,6 +1341,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Consultation log for organizers and site admins */
+        get: operations["getAdminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Cumulative daily totals and management events for the organizer Overview */
+        get: operations["getAdminActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -1200,6 +1474,25 @@ export interface paths {
         };
         /** Return canivote's eligibility policies an organizer may choose from */
         get: operations["getAdminEligibilityPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Export a portable setup for a fresh consultation */
+        get: operations["getAdminConfiguration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1428,6 +1721,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/statements/{statementId}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct spelling or grammar in an approved statement (#757)
+         * @description Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.
+         */
+        put: operations["putAdminStatementText"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/featured-selections/{featuredId}/text": {
         parameters: {
             query?: never;
@@ -1440,8 +1756,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Correct a typo in a featured statement between the voting rounds (#600)
-         * @description Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. A text equal (ignoring case and surrounding space) to another featured statement's is refused with 409 duplicate_statement. 503 verification_unavailable when the first correction cannot read the statement's round-1 text. The round-1 text in the voting service is never written. Each correction is kept with who and when.
+         * Correct spelling or grammar in an approved featured statement (#757)
+         * @description Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.
          */
         put: operations["putAdminFeaturedText"];
         post?: never;
@@ -1646,10 +1962,95 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ConsultationLabel: {
+            id: number;
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description: string;
+        };
+        AutomaticLabels: {
+            phases: ("submission" | "argument_mapping" | "informed_voting")[];
+            /** @description Highest threshold per group, null below ten. No snapshot means counts unavailable. */
+            sizes: {
+                /** @enum {integer|null} */
+                participants: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | null;
+                /** @enum {integer|null} */
+                statements: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | null;
+                /** @enum {integer|null} */
+                responses: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | 2500 | 10000 | null;
+                /** Format: date-time */
+                takenAt: string;
+            } | null;
+        };
+        AdminLabelsResponse: {
+            data: {
+                labels: components["schemas"]["ConsultationLabel"][];
+            };
+        };
+        AdminLabelCreate: {
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description?: string;
+            /** @description Apply the new label in the same transaction. */
+            conversationId?: number;
+        };
+        AdminLabelUpdate: {
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description?: string;
+            /** @description Required and true when making a site-admin label shared. */
+            shareConfirmed?: boolean;
+        };
+        AdminLabelSet: {
+            labelIds: number[];
+            expectedLabelIds: number[];
+        };
+        AdminLabelChangeResponse: {
+            data: {
+                /** @description Id on creation or update. */
+                labelId: number | null;
+                catalog: components["schemas"]["AdminCatalog"];
+            };
+        };
+        /** @enum {string} */
+        DashboardListing: "normal" | "following" | "hidden";
+        DashboardDetails: {
+            /** @description Private to this account. Null for a configured site admin without a local account. */
+            listing: components["schemas"]["DashboardListing"] | null;
+            phases: string[];
+            organizers: string[];
+            joined: number;
+            respondents: number | null;
+            responses: number | null;
+            /** Format: date */
+            lastActionDate: string | null;
+            /** @description Lifetime issued and used codes. Accepted and invalid entries are counted from deployment onwards. */
+            codeUse: {
+                issued: number;
+                used: number;
+                accepted: number;
+                invalid: number;
+            } | null;
+        };
         AdminCatalogResponse: {
             data: components["schemas"]["AdminCatalog"];
         };
         AdminCatalog: {
+            organizerRequests?: components["schemas"]["OrganizerRequestRow"][];
+            wikiOptions?: {
+                id: string;
+                approved: boolean;
+            }[];
+            labels: components["schemas"]["ConsultationLabel"][];
             conversations: {
                 id: number;
                 slug: string;
@@ -1666,6 +2067,9 @@ export interface components {
                     participant: string;
                     manage: string;
                 };
+                labels: components["schemas"]["ConsultationLabel"][];
+                automaticLabels: components["schemas"]["AutomaticLabels"];
+                dashboard: components["schemas"]["DashboardDetails"];
             }[];
             /** @description Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed. */
             configuredAdmins: string[];
@@ -1690,6 +2094,24 @@ export interface components {
                 self: string;
             };
         };
+        SiteTasksResponse: {
+            data: {
+                [key: string]: components["schemas"]["AdminTasks"];
+            };
+        };
+        /**
+         * @description A workflow step to review. Only featured selection is shown to moderator-only readers.
+         * @enum {string}
+         */
+        AdminNextAction: "featured" | "readiness" | "report";
+        AdminTasks: {
+            openFlags: number;
+            /** @description Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked). */
+            pendingStatements: number | null;
+            nextAction?: components["schemas"]["AdminNextAction"];
+            /** Format: date-time */
+            scheduledAt?: string;
+        };
         AdminHomeResponse: {
             data: components["schemas"]["AdminHome"];
         };
@@ -1704,16 +2126,83 @@ export interface components {
                 openFlags: number;
                 /** @description Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked). */
                 pendingStatements: number | null;
+                nextAction?: components["schemas"]["AdminNextAction"];
+                /** Format: date-time */
+                scheduledAt?: string;
                 links: {
                     overview: string;
                 };
+                labels: components["schemas"]["ConsultationLabel"][];
+                automaticLabels: components["schemas"]["AutomaticLabels"];
             }[];
             links: {
                 self: string;
                 siteAdminDashboard: string | null;
             };
         };
+        RoundTemplate: {
+            /** @enum {integer} */
+            version: 1;
+            shortTitle: string;
+            /** @enum {string} */
+            recommendationTier: "simple" | "medium" | "complex";
+            seedStatements: {
+                text: string;
+                meta: boolean;
+            }[];
+        };
+        RoundConfiguration: {
+            slug: string;
+            title: string;
+            homeLanguage: string;
+            homeWiki: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
+            phaseRoute: string;
+            argumentTarget: number | null;
+            round: components["schemas"]["RoundTemplate"];
+        };
+        RoundConfigurationResponse: {
+            data: components["schemas"]["RoundConfiguration"];
+        };
+        OrganizerRequestSubmission: {
+            title: string;
+            purpose: string;
+        };
+        OrganizerRequestReview: {
+            /** @enum {string} */
+            action: "block" | "decline" | "unblock";
+            reason: string;
+        };
+        OrganizerRequestStatus: {
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined" | "blocked";
+            title: string;
+            reason: string | null;
+        };
+        OrganizerRequestResponse: {
+            data: components["schemas"]["OrganizerRequestStatus"];
+        };
+        OrganizerRequestRow: {
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined" | "blocked";
+            title: string;
+            reason: string | null;
+            purpose: string;
+            id: number;
+            username: string;
+        };
         AdminConversationCreateRequest: {
+            approval?: {
+                requestId: number;
+                grantOrganizer: boolean;
+            };
+            round?: components["schemas"]["RoundTemplate"];
+            homeLanguage: string;
+            homeWiki: string;
+            argumentTarget?: number | null;
             slug: string;
             title: string;
             /** @description Markdown (#631). */
@@ -1741,6 +2230,10 @@ export interface components {
         };
         AdminConversationCreateResponse: {
             data: {
+                importedSeeds?: {
+                    copied: number;
+                    failed: number;
+                };
                 conversation: {
                     id: number;
                     slug: string;
@@ -1828,6 +2321,28 @@ export interface components {
             title: string;
             settings: components["schemas"]["ReminderSettings"];
         };
+        FeaturePreferenceRequest: {
+            /** @enum {string} */
+            feature: "writingTips" | "groupRewordings" | "statementChecks" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
+            enabled: boolean;
+        };
+        FeaturePreference: {
+            default: boolean;
+            /** @description Null means the account follows the feature default. */
+            choice: boolean | null;
+        };
+        FeaturePreferencesResponse: {
+            data: {
+                writingTips: components["schemas"]["FeaturePreference"];
+                groupRewordings: components["schemas"]["FeaturePreference"];
+                statementChecks: components["schemas"]["FeaturePreference"];
+                nextStatementTip: components["schemas"]["FeaturePreference"];
+                rewordTip: components["schemas"]["FeaturePreference"];
+                proposeTip: components["schemas"]["FeaturePreference"];
+                argumentsTip: components["schemas"]["FeaturePreference"];
+                reportTip: components["schemas"]["FeaturePreference"];
+            };
+        };
         ReminderSettingsResponse: {
             data: {
                 /** @description The consultations the caller joined, by title; practice consultations are left out */
@@ -1909,7 +2424,7 @@ export interface components {
                     /** @enum {string} */
                     channel: "email" | "talk";
                     /** @enum {string} */
-                    status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+                    status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed" | "delayed_not_emailable";
                     /** @enum {string|null} */
                     reason: "not_emailable" | "refused" | "nobots" | "throttled" | "blocked" | "lagged" | "outcome_unknown" | "api_error" | null;
                     errorCode: string | null;
@@ -2063,7 +2578,22 @@ export interface components {
                 };
             };
         };
+        /**
+         * @description If true, check English drafts before writing. Return advice instead of writing when a check notices something. Resubmit with false to accept the original wording.
+         * @default false
+         */
+        AdminSeedReview: boolean;
+        AdminSeedAdviceResponse: {
+            data: {
+                advice: {
+                    /** @description One-based index in the submitted statements. Always one for a single seed. */
+                    row: number;
+                    checks: ("form" | "atomicity" | "neutrality" | "concreteness" | "scope")[];
+                }[];
+            };
+        };
         AdminSeedStatementRequest: {
+            review?: components["schemas"]["AdminSeedReview"];
             /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromId: number | null;
@@ -2083,6 +2613,7 @@ export interface components {
             };
         };
         AdminStatementImportRequest: {
+            review?: components["schemas"]["AdminSeedReview"];
             statements: string[];
         };
         AdminStatementImportResponse: {
@@ -2131,7 +2662,7 @@ export interface components {
         };
         AdminFeaturedTextResponse: {
             data: {
-                featuredId: number;
+                featuredId: number | null;
                 statementId: number;
                 text: string;
                 changed: boolean;
@@ -2142,6 +2673,8 @@ export interface components {
         };
         AdminFeaturedArgumentRequest: {
             hidden: boolean;
+            /** @description Only when hiding a duplicate. The argument kept must still be visible on the same side of the same statement. Text, authorship and ratings stay with each argument. */
+            duplicateOf?: number;
         };
         AdminFeaturedArgumentResponse: {
             data: {
@@ -2184,10 +2717,19 @@ export interface components {
                 note: string;
                 agreementFloor: number;
                 agreementMarkShare: number;
+                /** @description Ranked candidate statement IDs by goal. Only visible splits meeting the response minimum, with ties in statement order. Every response counts, including no opinion. */
+                advice: {
+                    minimumResponses: number;
+                    clearMajorityPercent: number;
+                    marginPoints: number;
+                    clearMajority: number[];
+                    strongMajority: number[];
+                    divided: number[];
+                };
             };
             capabilities: {
                 manage: boolean;
-                /** @description The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists. */
+                /** @description Organizers and site admins may correct a selected statement with verified approval. */
                 correctText: boolean;
             };
             links: {
@@ -2196,10 +2738,14 @@ export interface components {
             };
         };
         AdminFeaturedSelection: {
+            /** @description The caller may correct this verified approved statement. */
+            canCorrect?: boolean;
             featuredId: number;
             statementId: number;
             text: string | null;
             systemSuggested: boolean;
+            /** @description Hidden in Explore. Retained for moderation only. */
+            hidden: boolean;
             provenance: null | components["schemas"]["AdminStatementProvenance"];
             arguments: {
                 id: number;
@@ -2266,6 +2812,8 @@ export interface components {
             capabilities: {
                 moderate: boolean;
                 seed: boolean;
+                /** @description This organizer or site admin can correct approved statements. */
+                correctText?: boolean;
             };
             links: {
                 self: string;
@@ -2280,6 +2828,11 @@ export interface components {
             seed: boolean;
             /** @description A meta statement asks about the participant, not the topic (#415). */
             meta: boolean;
+            /**
+             * Format: date-time
+             * @description Pending only. Most recent return to the queue or submission, rounded to the minute. Omitted if unknown.
+             */
+            waitingSince?: string;
             /** @description Someone other than its author has responded; a meta change then needs acknowledgeResponses. */
             hasResponses: boolean;
             featured: boolean;
@@ -2300,6 +2853,9 @@ export interface components {
             data: components["schemas"]["AdminSettings"];
         };
         AdminSettingsRequest: {
+            homeLanguage?: string;
+            homeWiki?: string;
+            argumentTarget?: number | null;
             title: string;
             /** @description Markdown (#631). */
             introMarkdown: string;
@@ -2393,6 +2949,14 @@ export interface components {
         };
         AdminSettings: {
             conversation: {
+                homeWikiLocked?: boolean;
+                homeLanguage?: string;
+                homeWiki?: string;
+                argumentTarget?: number | null;
+                wikiOptions?: {
+                    id: string;
+                    approved: boolean;
+                }[];
                 id: number;
                 /** @description The short title (#688), empty when none is given: reminders and the updates download then use the full title. */
                 shortTitle?: string;
@@ -2458,6 +3022,58 @@ export interface components {
                 };
             }[];
         };
+        /** @enum {string} */
+        AuditCategory: "roles" | "settings" | "access" | "phases" | "moderation" | "communications";
+        AdminAudit: {
+            categories: components["schemas"]["AuditCategory"][];
+            /** @description Site administrator without a local organizer role. */
+            limited: boolean;
+            /** @description Only redacted moderation rows in this selection. Kept apart from timestamped changes. */
+            publicModeration: boolean;
+            actors: {
+                id: number;
+                name: string;
+            }[];
+            events: {
+                /** Format: date-time */
+                at: string | null;
+                actor: string | null;
+                /** @enum {string} */
+                actorKind: "account" | "system" | "site_admin" | "unknown";
+                category: components["schemas"]["AuditCategory"];
+                action: string;
+                targetType: string | null;
+                targetId: string | null;
+                outcome: string;
+            }[];
+            page: number;
+            hasNext: boolean;
+        };
+        AdminActivity: {
+            informedVisible: boolean;
+            points: {
+                /** Format: date */
+                day: string;
+                joined: number;
+                explore: components["schemas"]["AdminActivityRound"];
+                informed: components["schemas"]["AdminActivityRound"];
+            }[];
+            events: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                kind: "advance" | "phases" | "schedule" | "cancel" | "automatic" | "blocked" | "archive" | "reopen" | "close" | "pause" | "resume" | "freeze" | "reminder";
+                actor: string | null;
+                /** @enum {string} */
+                actorKind: "account" | "system" | "site_admin" | "unknown";
+                phases: string[];
+            }[];
+        };
+        /** @description Cumulative respondents including pass and non-pass votes cast, matching Overview. Null if unavailable or not visible. */
+        AdminActivityRound: {
+            responded: number;
+            responses: number;
+        } | null;
         AdminLifecycleResponse: {
             data: components["schemas"]["AdminLifecycle"];
         };
@@ -2542,6 +3158,8 @@ export interface components {
             lifecycle: components["schemas"]["AdminLifecycle"];
         };
         AdminLifecycle: {
+            labels: components["schemas"]["ConsultationLabel"][];
+            automaticLabels: components["schemas"]["AutomaticLabels"];
             conversation: components["schemas"]["AdminLifecycleConversation"];
             operator: {
                 roleLabel: string;
@@ -2606,6 +3224,8 @@ export interface components {
                         note: string | null;
                     }[];
                 }[];
+                /** @description Organizer and site admin only. Share of Explore respondents also participating in each later phase. Omitted for missing or suppressed data. */
+                returns?: components["schemas"]["AdminPhaseReturn"][];
                 informedVoting: null | {
                     participants: number | null;
                     statementCount: number;
@@ -2641,6 +3261,19 @@ export interface components {
                 settings: string;
                 termination: string;
             };
+        };
+        AdminPhaseReturn: {
+            /** @enum {string} */
+            phase: "argument_mapping" | "informed_voting";
+            /** @description Whether the first recorded opening was scheduled. Null without an audited start. */
+            scheduled: boolean | null;
+            percentage: components["schemas"]["ReportedPercentage"];
+            /** @description Explore respondents active in this phase. Null before publication. */
+            returned: number | null;
+            /** @description Explore respondents. Null before publication. */
+            explore: number | null;
+            /** @description Median elapsed minutes to the first retained action. Null for small samples or missing timing data. */
+            medianMinutes: number | null;
         };
         AdminLifecycleConversation: {
             id: number;
@@ -3001,7 +3634,15 @@ export interface components {
             };
         };
         AdminParticipant: {
+            /** @description Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account. */
             participantId: number;
+            /**
+             * Format: date
+             * @description Day the person joined in UTC, without a time of day. Withheld on access-code accounts.
+             */
+            joinedOn?: string;
+            /** @description Local roles if held. Always omitted for moderator-only viewers to protect pseudonyms. */
+            roles?: ("moderator" | "organizer")[];
             /** @description Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch. */
             canWithdrawAccess: boolean;
             /** @description The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only. */
@@ -3050,6 +3691,7 @@ export interface components {
             data: components["schemas"]["AdminParticipantAccessReceipt"];
         };
         AdminParticipantAccessReceipt: {
+            /** @description Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account. */
             participantId: number;
             banned: boolean;
             changed: boolean;
@@ -3118,10 +3760,55 @@ export interface components {
             login: string;
             logout: string;
         };
+        ContributionCounts: {
+            /** @description One deliberate response per statement per voting round, including passes. Null if any round is unavailable. */
+            reactions: number | null;
+            statements: number;
+            arguments: number;
+        };
+        RecognitionContent: {
+            title: string;
+            username: string;
+            statement: string;
+        };
+        RecognitionItem: {
+            selectionId: number;
+            content?: components["schemas"]["RecognitionContent"];
+            preview?: string;
+            shared?: boolean;
+            token?: string;
+        };
+        RecognitionChoice: {
+            /** @enum {string} */
+            action: "share";
+            selectionId: number;
+            preview: string;
+            /** @enum {boolean} */
+            confirmDisclosure: true;
+        } | {
+            /** @enum {string} */
+            action: "revoke";
+            selectionId: number;
+        };
+        OwnContributionsResponse: {
+            data: {
+                consultations: {
+                    title: string;
+                    href: string;
+                    phases: string[];
+                    paused: boolean;
+                    recognitionSlug?: string;
+                    /** @description Present only for a verified featured submission by the caller in the published report. */
+                    statementFeatured?: boolean;
+                    counts: components["schemas"]["ContributionCounts"];
+                }[];
+            };
+        };
         ConversationLaneResponse: {
             data: components["schemas"]["ConversationLane"];
         };
         ConversationLane: {
+            ownRequest?: components["schemas"]["OrganizerRequestStatus"] | null;
             /** @enum {string} */
             space: "real" | "demo";
             authenticated: boolean;
@@ -3136,6 +3823,12 @@ export interface components {
             moderating: components["schemas"]["ConversationCard"][];
         };
         ConversationCard: {
+            tasks?: {
+                explore?: number;
+                contribute?: number;
+                rate?: number;
+                informed?: number;
+            };
             slug: string;
             title: string;
             /** @enum {string} */
@@ -3169,13 +3862,17 @@ export interface components {
             /** Format: date-time */
             occurredAt: string | null;
             /** @enum {string} */
-            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected" | "ReportRegenerated";
+            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected" | "ReportRegenerated" | "ArgumentHidden" | "ArgumentRestored" | "ArgumentDeleted";
             /** @description Ban rows only. Statement rows never name a participant (#549 part a). */
             pseudonym: string | null;
             /** @description A moderator's decision on one statement: its number. */
             statementId: number | null;
             /** @description The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read. */
             statementText: string | null;
+            /** @description Argument moderation and deletion only. */
+            argumentId?: number | null;
+            /** @description Current visible argument of an approved featured statement, otherwise null. */
+            argumentText?: string | null;
             /** @description StatementsApprovedBySetting: how many waiting statements the setting change approved. */
             statementCount: number | null;
             /** @enum {string} */
@@ -3194,6 +3891,12 @@ export interface components {
             links: components["schemas"]["ParticipantPageLinks"];
         };
         ConversationOutputDetail: {
+            argumentReport?: string;
+            argumentMap?: {
+                statement: string;
+                for: string[];
+                against: string[];
+            }[];
             /** @enum {string} */
             key: "initial-clustering" | "argument-map" | "preliminary-results" | "report" | "dataset";
             label: string;
@@ -3448,7 +4151,7 @@ export interface components {
             data: {
                 criterion: string;
                 noticed: boolean;
-                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
+                /** @description The similar check only (#561). The closest of up to 2,000 recent approved or waiting statements, without saying which. Rejected statements are never returned. */
                 existing: null | {
                     text: string;
                 };
@@ -3458,11 +4161,12 @@ export interface components {
         };
         ExploreState: {
             /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
-            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
+            statementChecks: ("question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
             currentStatement: components["schemas"]["ExploreStatement"] | null;
+            answers?: components["schemas"]["ExploreAnswer"][];
             progress: components["schemas"]["ExploreProgress"];
             newStatement: components["schemas"]["NewStatementAvailability"];
             capabilities: components["schemas"]["ExploreCapabilities"];
@@ -3471,8 +4175,20 @@ export interface components {
         ExploreStatement: {
             id: number;
             text: string;
+            /** @description Only for a rewording in grouped order. Text of the original, or null if unavailable in the visible deck. */
+            originalStatement?: string | null;
             isMeta: boolean;
             isSeed: boolean;
+        };
+        ExploreAnswer: {
+            statement: components["schemas"]["ExploreStatement"];
+            /** @description False for a statement the participant authored but did not answer. */
+            voted: boolean;
+            /**
+             * @description Null when there was no vote or it cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
         };
         ExploreProgress: {
             completed: number;
@@ -3512,10 +4228,30 @@ export interface components {
         ExploreVoteResponse: {
             data: components["schemas"]["ExploreVoteReceipt"];
         };
+        ExplorePack: {
+            number: number;
+            size: number;
+            /** @description Number in the next pack given the current deck. Zero at the end. */
+            next: number;
+            /** @description Whether this deployment supports private answer reads. */
+            reviewable: boolean;
+        };
+        ExplorePackReview: {
+            /** @description Only present in comparisons. */
+            floor?: number;
+            answers: {
+                text: string;
+                /** @enum {string} */
+                choice: "agree" | "pass" | "disagree";
+                /** @description Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only. */
+                tally?: components["schemas"]["VoteTally"];
+            }[];
+        };
         ExploreVoteReceipt: {
             statementId: number;
             /** @enum {string} */
             choice: "agree" | "pass" | "disagree";
+            pack?: components["schemas"]["ExplorePack"];
             /** @enum {string|null} */
             passReason: "unsure" | "confusing" | null;
             links: {
@@ -3604,8 +4340,16 @@ export interface components {
             state: "ready" | "pending";
             participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
+            /** @description Numbers of the caller's completed Explore packs, when review is available. */
+            packs?: number[];
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
+            /** @description Examples of opposite representative answers to the same statement in the published positions. Group numbers start at one and refer to this response only. */
+            breakingPoints: {
+                statement: string;
+                agreeGroup: number;
+                disagreeGroup: number;
+            }[];
             links: components["schemas"]["IntermediateResultsLinks"];
         };
         IntermediateResultPosition: {
@@ -3643,7 +4387,7 @@ export interface components {
              * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
              */
             regeneratedAt?: string;
-            /** @description Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else. */
+            /** @description On the current stored report, every reader gets the earlier versions in reverse publication order (#766). */
             earlierVersions?: {
                 id: number;
                 /** Format: date-time */
@@ -3657,6 +4401,11 @@ export interface components {
                 builtAt: string;
                 current: boolean;
             };
+            /**
+             * @description Only in a site administrator's participant preview. Indicates when participants can see the version.
+             * @enum {string}
+             */
+            participantVisibility?: "visible" | "after_informed" | "skipped" | "publication";
             /**
              * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
              * @constant
@@ -3698,6 +4447,7 @@ export interface components {
             };
             moderation: {
                 excludedStatements: number | null;
+                /** @description Participants removed from the results. Public in the final report, including zero. Bans retain votes. */
                 excludedParticipants: number | null;
             };
             statements: components["schemas"]["ResultsStatement"][];
@@ -3754,6 +4504,8 @@ export interface components {
                 wordings: {
                     /** @description The Explore statement number. */
                     number: number;
+                    /** @description Only present for the reader's own wording in a private final report. */
+                    viewerSubmitted?: boolean;
                     /** @description The latest wording: a statement the organizers corrected (#600) shows its correction. */
                     statement: string;
                     /** @description A corrected statement's round-1 wording (#600); null when not corrected. */
@@ -3783,6 +4535,8 @@ export interface components {
             }[];
         };
         ResultsMetaStatement: {
+            /** @description Original wording, only on corrected meta statements. */
+            originalStatement?: string;
             statement: string;
             tally: components["schemas"]["VoteTally"];
         };
@@ -3870,6 +4624,13 @@ export interface components {
              * @enum {string|null}
              */
             viewerChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Only present for the reader's own statement in a private final report. */
+            viewerSubmitted?: boolean;
+            /** @description Zero-based positions of the reader's own arguments within the published lists. Private final report only. Omitted for uncertain matches. */
+            viewerArguments?: {
+                for?: number;
+                against?: number;
+            };
             /**
              * @description Not used: always null. Opinion groups are not part of the personal view.
              * @enum {string|null}
@@ -3960,6 +4721,8 @@ export interface components {
             conversation: string;
             about: string;
             identityReveal?: string;
+            /** @description Stored public PDF of the displayed version, only if available (#766). */
+            pdf?: string;
             /** @description Published report, site admins only (#759): POST here to rebuild the stored report from today's data. */
             regenerate?: string;
         };
@@ -4317,7 +5080,17 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description Statement moderation data is temporarily unavailable */
+        ModerationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -4405,6 +5178,415 @@ export interface operations {
             };
         };
     };
+    getAdminLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Labels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelsResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelCreate"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Duplicate name or unconfirmed sharing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Duplicate name or unconfirmed sharing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelSet"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Labels changed since the consultation was loaded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putDashboardListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    listing: components["schemas"]["DashboardListing"];
+                };
+            };
+        };
+        responses: {
+            /** @description Updated dashboard */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogResponse"];
+                };
+            };
+            /** @description Invalid listing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin account required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSiteTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Work by consultation ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteTasksResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminHome: {
         parameters: {
             query?: never;
@@ -4434,6 +5616,155 @@ export interface operations {
             };
             /** @description No role in any consultation and not a site admin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postConsultationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizerRequestSubmission"];
+            };
+        };
+        responses: {
+            /** @description Request status */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerRequestResponse"];
+                };
+            };
+            /** @description Invalid fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Signed out */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permissions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already pending, blocked or already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putConsultationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizerRequestReview"];
+            };
+        };
+        responses: {
+            /** @description Request status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerRequestResponse"];
+                };
+            };
+            /** @description Invalid fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Signed out */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permissions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already pending, blocked or already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5371,6 +6702,250 @@ export interface operations {
             };
         };
     };
+    readRecognition: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Recognition-Link": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecognitionContent"];
+                    };
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRecognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["RecognitionItem"][];
+                        };
+                    };
+                };
+            };
+            /** @description Sign in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Wikimedia account required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRecognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecognitionChoice"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            saved: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid selection or missing confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Wikimedia account required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Preview changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOwnContributions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Own counts only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnContributionsResponse"];
+                };
+            };
+            /** @description Unexpected query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Requires a multi-consultation Wikimedia account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getConversationLane: {
         parameters: {
             query?: {
@@ -5590,6 +7165,95 @@ export interface operations {
             };
             /** @description Participation required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFeaturePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeaturePreferencesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putFeaturePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeaturePreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's preferences after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeaturePreferencesResponse"];
+                };
+            };
+            /** @description Invalid feature or enabled value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6017,9 +7681,98 @@ export interface operations {
             };
         };
     };
-    getExploreState: {
+    openExplorePack: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    number: number;
+                    /** @description False during Explore for private review. True only when Intermediate results are available. */
+                    compare: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's visible answers in the order first given */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ExplorePackReview"];
+                    };
+                };
+            };
+            /** @description Invalid pack or view */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such completed pack */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A pack cannot be opened in this view now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Responses unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExploreState: {
+        parameters: {
+            query?: {
+                /** @description Include the participant's own completed statements and responses for review. */
+                includeAnswers?: boolean;
+            };
             header?: never;
             path: {
                 slug: string;
@@ -6131,6 +7884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getInformedVoting: {
@@ -6189,11 +7943,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getResultsReport: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Serve the published public copy without personal responses, pseudonym or staff data even when signed in. Before publication this returns 409. */
+                anon?: 1;
+            };
             header?: never;
             path: {
                 slug: string;
@@ -6238,6 +7996,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createResultsReportRegeneration: {
@@ -6309,7 +8068,10 @@ export interface operations {
     };
     getResultsReportVersion: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use the public version even for staff. */
+                anon?: 1;
+            };
             header?: never;
             path: {
                 slug: string;
@@ -6328,16 +8090,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResultsReportResponse"];
                 };
             };
-            /** @description Sign-in required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Site admin permission required */
+            /** @description An access-code account from another consultation before publication (logout_required) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6346,7 +8099,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No such consultation, or no such version of its report */
+            /** @description Unknown consultation, report not yet published, or no such version of this report */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6355,6 +8108,49 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
+    getResultsReportPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                versionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dated report attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description An access-code account from another consultation before publication (logout_required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unpublished, missing, disabled or not available for this consultation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getIntermediateResults: {
@@ -6467,6 +8263,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createArgument: {
@@ -6548,6 +8345,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putArgumentContributionSkip: {
@@ -6617,6 +8415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putArgumentPriority: {
@@ -6689,6 +8488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createPracticeConsent: {
@@ -7040,7 +8840,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };
@@ -7097,6 +8897,15 @@ export interface operations {
             };
             /** @description Join the consultation first */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many draft checks */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7243,6 +9052,7 @@ export interface operations {
             header?: never;
             path: {
                 conversationId: number;
+                /** @description Use the key returned by this conversation’s participant roster for the current viewer. */
                 participantId: number;
             };
             cookie?: never;
@@ -7974,6 +9784,139 @@ export interface operations {
             };
         };
     };
+    getAdminAudit: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["AuditCategory"];
+                actor?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 50 actions, newest first. Staff accounts in the selected category are available as filters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminAudit"];
+                    };
+                };
+            };
+            /** @description Invalid filter or page */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity by UTC date */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminActivity"];
+                    };
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminConversationRoles: {
         parameters: {
             query?: never;
@@ -8209,6 +10152,8 @@ export interface operations {
                 route?: string;
                 /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
                 mode?: "final";
+                /** @description Site administrators only. Render the participant version in any phase without personal answers. Without mode this gives preliminary results. With mode=final this projects the final report if participation ended today. Cannot be combined with route. */
+                view?: "participant";
             };
             header?: never;
             path: {
@@ -8272,6 +10217,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getAdminEligibilityPolicies: {
@@ -8309,6 +10255,56 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    getAdminConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portable configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundConfigurationResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Saved setup is outside the import limits */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unable to verify seed statements */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8628,6 +10624,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Review requested and issues noticed. No statement was added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedAdviceResponse"];
+                };
+            };
             /** @description Seed statement receipt */
             201: {
                 headers: {
@@ -8906,7 +10911,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Last featured statement is protected during argument mapping */
+            /** @description Cannot move the last featured statement to pending during argument mapping */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8941,13 +10946,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Import outcome */
+            /** @description Import outcome, or advice with no writes if review was requested and issues were noticed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminStatementImportResponse"];
+                    "application/json": components["schemas"]["AdminStatementImportResponse"] | components["schemas"]["AdminSeedAdviceResponse"];
                 };
             };
             /** @description Invalid import */
@@ -9035,6 +11040,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putAdminFeaturedStatement: {
@@ -9109,6 +11115,78 @@ export interface operations {
             };
         };
     };
+    putAdminStatementText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFeaturedTextRequest"];
+            };
+        };
+        responses: {
+            /** @description Correction receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFeaturedTextResponse"];
+                };
+            };
+            /** @description Text missing, empty or over 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an organizer of this consultation or a site admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Statement no longer approved (correction_closed), or text already used (duplicate_statement) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Approval or original text unavailable (verification_unavailable) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putAdminFeaturedText: {
         parameters: {
             query?: never;
@@ -9161,7 +11239,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not between the voting rounds (correction_closed), or the text duplicates another featured statement (duplicate_statement) */
+            /** @description Statement no longer approved (correction_closed), or text already used (duplicate_statement) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9170,7 +11248,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The round-1 text could not be read for the first correction (verification_unavailable) */
+            /** @description Approval or original text unavailable (verification_unavailable) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9745,7 +11823,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
+            /** @description Moderation data unavailable for one of the reported rounds. Publication can be retried. */
             503: {
                 headers: {
                     [name: string]: unknown;

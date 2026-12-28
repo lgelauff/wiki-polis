@@ -130,6 +130,18 @@ export const exploreStateQuery = (slug: string) => queryOptions({
   staleTime: 0,
 });
 
+/** Read only when reviewing. The ordinary queue never carries the participant's
+ *  answers, and this separate list is dropped when its view unmounts. */
+export const exploreAnswersQuery = (slug: string) => queryOptions({
+  queryKey: ['explore-answers', slug],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/explore', {
+      params: {path: {slug}, query: {includeAnswers: true}},
+    }))
+  ).data.answers ?? [],
+  gcTime: 0,
+});
+
 export async function putExploreVote(
   slug: string,
   statementId: number,
@@ -265,6 +277,18 @@ export async function postPracticeConsent(slug: string, csrfToken: string) {
     await requireApiData(api.POST('/conversations/{slug}/practice-consent', {
       params: {path: {slug}},
       body: {consent: true},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+/** Only invoked when the participant opens a completed pack. The first opening
+ *  is recorded, so the request uses POST and the current CSRF token. */
+export async function openExplorePack(slug: string, number: number, compare: boolean, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/explore/packs', {
+      params: {path: {slug}},
+      body: {number, compare},
       headers: {'X-CSRFToken': csrfToken},
     }))
   ).data;

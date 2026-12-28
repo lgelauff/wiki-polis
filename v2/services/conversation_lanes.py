@@ -7,12 +7,12 @@ from typing import Literal
 
 from sqlalchemy.orm import joinedload
 
-from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvite,
+from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationBan, ConversationInvite,
                 EligibilityVerdict, Participant, Participation, db)
 from polis_admin import _OWN_VOTES_TIMEOUT_MS
 from services.access import (check_access, conversation_gating_type,
                              is_gated_conversation)
-from services.argument_mapping import arguments_all_done
+from services.argument_mapping import argument_tasks
 from services.informed_voting import votable_statement_ids
 
 ConversationBucket = Literal['needs_attention', 'caught_up', 'inactive', 'archived']
@@ -164,6 +164,8 @@ class ConversationLane:
                 'closedAt': closed_at,
                 'phases': phases,
                 'statementsRemaining': signal.get('statements_remaining'),
+                **({'tasks': {key: count for key, count in signal.get('tasks', {}).items() if count > 0}}
+                   if relationship == 'joined' else {}),
                 'scheduledTransition': scheduled_transition(conv),
                 'reveal': ({
                     'state': reveal['state'],
@@ -285,10 +287,10 @@ def _listed(conv: Conversation, participant: Participant | None, *,
     ).allowed
 
 
-def _informed_all_done(conv: Conversation, subject: str | None,
-                       polis_client) -> tuple[bool | None, bool]:
-    """An informed vote on every featured statement the informed deck can answer, as its
-    own ``allDone`` counts (#519). None when it cannot be known: no subject, or the Polis
+def _informed_remaining(conv: Conversation, subject: str | None,
+                       polis_client, hidden_tids) -> tuple[int | None, bool]:
+    """Remaining informed votes on visible cards using the deck’s completion rule (#519).
+    None when it cannot be known: no cards, no subject, or the Polis
     lookup failed; then the consultation is not called caught up. The second value says
     whether the Polis lookup failed."""
     if not subject:
@@ -299,8 +301,8 @@ def _informed_all_done(conv: Conversation, subject: str | None,
         return None, True
     if subject not in answered:
         return None, False
-    votable = votable_statement_ids(conv.id)
-    return bool(votable) and votable <= answered[subject], False
+    votable = votable_statement_ids(conv.id, hidden_tids=hidden_tids)
+    return (len(votable - set(answered[subject])) if votable else None), False
 
 
 def build_conversation_lane(
@@ -426,6 +428,7 @@ def build_conversation_lane(
         lane.signals_map[conv.id] = {
             'phases': active_phases(conv),
             'arguments_done': None,
+            'tasks': {},
             'informed_done': None,
             'outputs': output_items(conv, joined=participation is not None),
             'statements_remaining': remaining_by_zinvite.get(conv.polis_id),
@@ -437,24 +440,46 @@ def build_conversation_lane(
     # The informed read is one Polis query per consultation inside the page load: after
     # the first failure the rest are skipped and stay unknown, so an outage costs one
     # short wait, not one per consultation.
+    # One moderation read for both phases across the whole lane. Unknown progress
+    # stays unknown if Polis cannot tell us which cards are visible.
+    zinvites = [conv.polis_id for conv in joined_conversations
+                if conv.active and not conv.paused
+                and (conv.phase_argument_mapping or conv.phase_informed_voting)]
+    hidden = polis_client.get_hidden_statement_ids(zinvites) if zinvites else {}
+    blocked = {cid for cid, in db.session.query(ConversationBan.conversation_id).filter_by(
+        participant_id=participant.id, lifted_at=None,
+    )} if joined_conversations else set()
     polis_failed = False
     for conv in joined_conversations:
         signal = lane.signals_map[conv.id]
         if not participant_can_act(active=conv.active, paused=conv.paused,
                                    phases=signal['phases']):
             continue
+        if 'submission' in signal['phases'] and signal['statements_remaining']:
+            signal['tasks']['explore'] = signal['statements_remaining']
+        if hidden is None:
+            continue
+        hidden_tids = hidden.get(conv.polis_id, set())
         if 'argument_mapping' in signal['phases']:
-            signal['arguments_done'] = arguments_all_done(conv, lane.pseudonym_map[conv.id])
+            pending = argument_tasks(conv, lane.pseudonym_map[conv.id], hidden_tids=hidden_tids)
+            if pending is not None:
+                signal['arguments_done'] = not any(pending.values())
+                signal['tasks'].update(pending)
         if ('informed_voting' in signal['phases'] and conv.phase6_polis_conversation_id
                 and not polis_failed):
-            signal['informed_done'], polis_failed = _informed_all_done(
-                conv, participant_subject(participant, conv), polis_client)
+            count, polis_failed = _informed_remaining(
+                conv, participant_subject(participant, conv), polis_client, hidden_tids)
+            if count is not None:
+                signal['informed_done'] = count == 0
+                signal['tasks']['informed'] = count
 
     buckets: dict[ConversationBucket, list[Conversation]] = {
         'needs_attention': [], 'caught_up': [], 'inactive': [], 'archived': [],
     }
     for conv in joined_conversations:
         signal = lane.signals_map[conv.id]
+        if conv.id in blocked:
+            signal['tasks'] = {}
         bucket = classify_joined_conversation(
             active=conv.active,
             paused=conv.paused,

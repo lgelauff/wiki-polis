@@ -1,0 +1,40 @@
+@page {
+  size: A4;
+  margin: 18mm;
+  @bottom-center { content: counter(page) " / " counter(pages); font: 9pt sans-serif; color: #485c70; }
+}
+body { font: 10pt/1.45 sans-serif; color: #14283d; overflow-wrap: anywhere; }
+a { color: #154e87; }
+h1, h2, h3, h4, summary { line-height: 1.2; break-after: avoid; }
+h1 { margin-bottom: 0; font-size: 24pt; }
+h2 { margin-top: 1.5em; border-bottom: 1pt solid #8095ac; padding-bottom: .35em; }
+p { margin: .4em 0; }
+.source, .muted, .report-subtitle { color: #45596f; }
+.report-badge, .report-num { font-weight: bold; color: #235e81; margin-inline-end: .5em; }
+.report-steps li, .report-card, tr, .report-flow-card { break-inside: avoid; }
+.report-steps span { margin-inline-end: .5em; }
+.report-card { margin-block: .8em; padding: .8em; border: 1px solid #becbd6; }
+.report-stmt-text { font-weight: bold; }
+.report-sym[aria-label]::after { content: attr(aria-label); margin-inline-end: .4em; }
+.report-stat-value { font-weight: bold; margin-inline-end: .6em; }
+.report-more > summary, .sr-only, .report-flow-symbols { display: none; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: start; padding: .4em; border-bottom: 1px solid #ccd7e2; }
+thead { background: #e7eef4; }
+.p6-vote-bar { display: flex; height: 6pt; margin-top: .5em; }
+.p6-vote-bar span { display: none; }
+.p6-bar-agree, .report-flow-seg--agree, .report-flow-band--agree { background: #177352; fill: #177352; }
+.p6-bar-pass, .report-flow-seg--pass, .report-flow-band--pass { background: #a4afbd; fill: #a4afbd; }
+.p6-bar-disagree, .report-flow-seg--disagree, .report-flow-band--disagree { background: #aa4248; fill: #aa4248; }
+.report-flow-svg { width: 45mm; height: 25mm; }
+thead .sr-only { display: inline; }
+
+/* A caption on a page of its own leaves no table to tag in WeasyPrint.
+   Keep the short highlight tables together and leave room for their labels. */
+caption { break-after: avoid; text-align: start; font-weight: bold; margin-bottom: .35em; }
+.report-hl-table { break-inside: avoid; margin-block: .6em; }
+.report-hl-num { width: 7em; text-align: end; overflow-wrap: normal; }
+.report-hl-table tbody th { font-weight: normal; }
+.report-hl-details { margin-inline-start: .7em; }
+.report-subtitle { margin-bottom: .7em; }
+.report-badge { border: 1px solid #8095ac; border-radius: .3em; padding: .2em .5em; }
