@@ -772,9 +772,9 @@ export async function deleteAdminLabel(labelId: number, csrfToken: string) {
   }))).data;
 }
 
-export async function putConversationLabels(conversationId: number, labelIds: number[], csrfToken: string) {
+export async function putConversationLabels(conversationId: number, labelIds: number[], expectedLabelIds: number[], csrfToken: string) {
   return (await requireApiData(api.PUT('/admin/conversations/{conversationId}/labels', {
-    params: {path: {conversationId}}, body: {labelIds}, headers: {'X-CSRFToken': csrfToken},
+    params: {path: {conversationId}}, body: {labelIds, expectedLabelIds}, headers: {'X-CSRFToken': csrfToken},
   }))).data;
 }
 

@@ -77,6 +77,10 @@ class DuplicateLabel(ValueError):
     pass
 
 
+class StaleLabelSelection(ValueError):
+    pass
+
+
 class SharingUnconfirmed(ValueError):
     pass
 
@@ -148,19 +152,21 @@ class LabelCommands:
         self.audit('label.delete', target_type='label', target_id=label_id, count=removed)
 
     def replace(self, conversation_id, body):
-        if (not isinstance(body, dict) or set(body) != {'labelIds'}
-                or not isinstance(body['labelIds'], list)
-                or not all(_positive_id(i) for i in body['labelIds'])):
+        if not isinstance(body, dict) or set(body) != {'labelIds', 'expectedLabelIds'}:
             raise InvalidLabel()
+        for values in body.values():
+            if (not isinstance(values, list) or not all(_positive_id(i) for i in values)
+                    or len(values) != len(set(values))):
+                raise InvalidLabel()
         ids = set(body['labelIds'])
-        if len(ids) != len(body['labelIds']):
-            raise InvalidLabel()
         _conversation(conversation_id)
         if len(ConsultationLabel.query.filter(
                 ConsultationLabel.id.in_(ids)).with_for_update().all()) != len(ids):
             raise InvalidLabel()
         links = ConversationLabel.query.filter_by(conversation_id=conversation_id)
         current = {row.label_id for row in links.with_for_update()}
+        if current != set(body['expectedLabelIds']):
+            raise StaleLabelSelection()
         added, removed = sorted(ids - current), sorted(current - ids)
         if removed:
             links.filter(ConversationLabel.label_id.in_(removed)).delete()

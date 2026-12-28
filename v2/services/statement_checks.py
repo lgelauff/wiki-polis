@@ -36,22 +36,40 @@ _CONTACT = re.compile(
     r"|(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?(?:\d[ .-]?){6,14}\d(?!\w)")
 
 
-def _contact(text: str) -> Finding:
-    def remove(match: re.Match[str]) -> str:
-        value = match.group()
-        if '@' in value:
-            return ''
-        # Avoid common dates, years and short numeric quantities.
-        if sum(c.isdigit() for c in value) < 9:
-            return value
-        return ''
+# Stands in for a removed detail while deciding whether the rest is still a sentence.
+_MARK = '\0'
 
-    cleaned = _CONTACT.sub(remove, text)
-    if cleaned == text:
-        return Finding(False)
-    cleaned = re.sub(r'[ \t]+([.,!?;:])', r'\1', cleaned)
+
+def _without_details(marked: str) -> str | None:
+    """The draft without its marked details, or None where that could break a sentence.
+
+    Cutting a word from the middle of a sentence leaves a fragment such as “Ask or mail”
+    (#562). Offer a text only when each detail stands apart: alone in brackets, or closed
+    off from the words around it by punctuation or a line break.
+    """
+    marked = re.sub(rf'{_MARK}(?:[ \t]*{_MARK})+', _MARK, marked)
+    marked = re.sub(rf'[ \t]*(?:\({_MARK}\)|\[{_MARK}\]|<{_MARK}>)', '', marked)
+    parts = [part.strip(' \t') for part in marked.split(_MARK)]
+    for index, (before, after) in enumerate(zip(parts, parts[1:])):
+        apart_before = before.endswith(('.', '!', '?', '\n')) or (index == 0 and not before)
+        apart_after = (after.startswith(('.', ',', '!', '?', ';', ':', '\n'))
+                       or (index == len(parts) - 2 and not after))
+        if not (apart_before and apart_after):
+            return None
+    cleaned = ' '.join(part.lstrip('.,!?;: \t') if index else part
+                       for index, part in enumerate(parts))
     cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned).strip()
-    return Finding(True, cleaned if any(c.isalnum() for c in cleaned) else None)
+    return cleaned if any(c.isalnum() for c in cleaned) else None
+
+
+def _contact(text: str) -> Finding:
+    def mark(match: re.Match[str]) -> str:
+        value = match.group()
+        # Avoid common dates, years and short numeric quantities.
+        return _MARK if '@' in value or sum(c.isdigit() for c in value) >= 9 else value
+
+    marked = _CONTACT.sub(mark, text)
+    return Finding(True, _without_details(marked)) if marked != text else Finding(False)
 
 
 def _framing(text: str) -> Finding:
