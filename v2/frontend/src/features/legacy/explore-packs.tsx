@@ -66,7 +66,7 @@ export function PackCheckpoint({pack, reviewing, onReview, ...context}: Context 
   const review = useOpenPack(context, false);
   useEffect(() => { if (!reviewing) heading.current?.focus(); }, [reviewing]);
   return <section className="explore-review explore-pack">
-    <h3 ref={heading} tabIndex={-1}>{msg('conv-pack-complete', pack.size)}</h3>
+    <h3 ref={heading} tabIndex={-1}>{msg('conv-pack-complete', pack.number, pack.size)}</h3>
     {pack.reviewable && <>
       <p className="muted">{msg('conv-pack-later')}</p>
       <button type="button" className="btn-small btn-muted" aria-expanded={reviewing}

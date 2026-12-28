@@ -473,7 +473,7 @@
 	"conv-vote-private": "Small label on the statement card noting that the participant's response is private.",
 	"conv-vote-you-voted": "Confirmation badge after responding to a statement. $1 is the option the participant chose, supplied by {{msg-proto|conv-vote-agree}}, {{msg-proto|conv-vote-disagree}} or {{msg-proto|conv-vote-pass}} (under the support line of the results, {{msg-proto|report-col-no-opinion}} instead) — e.g. \"Agree\". Rendered in capitals by CSS, so write it in sentence case. Also shown under the support line of the results ({{msg-proto|results-lens-support-heading}}) for the selected statement, as plain text, to say how the reader answered it in the informed opinion round.",
 	"conv-vote-change": "Button to change a just-cast vote or an earlier vote in the Explore review. Text copied from MediaWiki core's {{msg-mw|protect_change}} (GPL-2.0-or-later; see i18n/ATTRIBUTION.md); use that message's translation, lowercased where the English is.",
-	"conv-pack-complete": "Heading after a participant answers a group of statements in Explore. $1 is the number of statements just answered, usually 10.",
+	"conv-pack-complete": "Heading after a participant answers a group of statements in Explore. $1 is the sequence number of the pack, starting at 1. $2 is the number of responses in this pack only, usually 10; the progress bar above shows the total.",
 	"conv-pack-later": "Explains when the participant can see other responses after privately reviewing their own.",
 	"conv-pack-review": "Button to see the responses the participant just gave.",
 	"conv-pack-back": "Button to return from the read-only pack review to the last Explore statement.",

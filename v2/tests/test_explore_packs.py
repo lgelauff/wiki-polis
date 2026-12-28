@@ -264,3 +264,18 @@ def test_pack_query_uses_original_order_latest_answer_and_current_visibility():
         assert client.get_own_explore_pack('abc1234567', 'other', offset=0, size=3) == []
         assert client.get_own_explore_pack('abc1234567', None, offset=0, size=3) is None
     database.close()
+
+
+def test_comparison_uses_the_same_floor_as_the_other_results(app):
+    """One setting decides the minimum everywhere, so the page never announces another one."""
+    row = {'tid': 1, 'txt': 'Seed', 'vote': 0, 'is_meta': False}
+    counts = {1: {'n_agree': 2, 'n_disagree': 1, 'n_pass': 0, 'n_voters': 3}}
+    with app.app_context():
+        assert explore_packs.review([row], {}, counts=counts)['floor'] == 10
+        app.config['REPORTING_MIN_TOTAL'] = 3
+        try:
+            lowered = explore_packs.review([row], {}, counts=counts)
+        finally:
+            del app.config['REPORTING_MIN_TOTAL']
+    assert lowered['floor'] == 3
+    assert lowered['answers'][0]['tally']['belowFloor'] is False
