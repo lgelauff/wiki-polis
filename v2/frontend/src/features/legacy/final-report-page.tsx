@@ -396,7 +396,7 @@ export function withoutOwnAnswers(report: Report): Report {
     // out too.
     statements: report.statements.map((statement) => ({...statement, ...cleared(statement, null)})),
     viewer: {participating: false, pseudonym: null, revealState: null},
-    // A statement family marks the wordings the reader submitted.
+    // Family wordings can carry authorship marks independently of the statement list.
     ...report.statementFamilies && {statementFamilies: {
       ...report.statementFamilies,
       list: report.statementFamilies.list.map((family) => ({

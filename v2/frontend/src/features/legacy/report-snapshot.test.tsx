@@ -410,6 +410,16 @@ test('the HTML file opens the answer-pairs table on the pair of a reader without
   expect(titles(page)).toEqual([text(1), text(0)]);
 });
 
+test('saved and printed copies clear family authorship without changing the live view', () => {
+  const wording = {viewerSubmitted: true};
+  const cleaned = withoutOwnAnswers({
+    ...personalReport,
+    statementFamilies: {list: [{wordings: [wording]}]} as unknown as NonNullable<typeof personalReport.statementFamilies>,
+  });
+  expect(cleaned.statementFamilies!.list[0]!.wordings[0]!).toMatchObject({viewerSubmitted: false});
+  expect(wording.viewerSubmitted).toBe(true);
+});
+
 test('every viewer* and personal* field is cleared, a field added later included', () => {
   const statement = {...personalStatement(1, 'agree'), personalDelta: {initial: 'agree', informed: 'agree', changed: false}, viewerLater: 'agree'};
   const cleaned = withoutOwnAnswers({
