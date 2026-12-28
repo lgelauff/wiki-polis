@@ -9184,7 +9184,14 @@ def create_app(test_config: dict | None = None) -> Flask:
                    .filter(Conversation.closed_at.isnot(None), PublishedReportPDF.report_id.is_(None)))
         if version is not None:
             pending = pending.filter(PublishedReport.id == version)
-        ids = [row.id for row in pending.order_by(PublishedReport.id).limit(limit)]
+        attempted = PublishedReport.pdf_last_attempt_at
+        ids = [row.id for row in pending.order_by(
+            attempted.isnot(None), attempted, PublishedReport.id).limit(limit)]
+        if ids:
+            # Rotate even if a renderer hangs or the worker is interrupted.
+            PublishedReport.query.filter(PublishedReport.id.in_(ids)).update(
+                {attempted: datetime.now(timezone.utc)}, synchronize_session=False)
+            db.session.commit()
         failed = [vid for vid in ids if not _try_store_report_pdf(vid)]
         click.echo(f'{len(ids) - len(failed)} PDF(s) stored.')
         if failed:

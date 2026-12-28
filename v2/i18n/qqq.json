@@ -286,6 +286,7 @@
 	"report-status-preview": "Status value in the report's how-to-read box on the report preview and on the final report preview (both for site admins and organizers), in place of {{msg-proto|report-status-final}}. \"Live\" and \"not frozen\" describe the numbers: they still change, unlike the published report's.",
 	"report-anonymous": "Link to the public version of a published report. Hides your own answers, account name, pseudonym and any organizer-only details, including from the HTML download.",
 	"report-download-pdf": "Link to the stored publication PDF, with no personal answers. This file is the same for every reader of this version.",
+	"report-pdf-test-minimums": "Warning at the top of a public PDF when the test server used lower privacy thresholds. It must remain clear that the file is a test.",
 	"report-pdf-online": "At the top of a public PDF, a link to the same dated version of the report in HTML.",
 	"report-download-html": "Button on the published final report. Downloads the report as one HTML file, as the reader sees it in their language. See also {{msg-proto|report-print-pdf}}.",
 	"report-print-pdf": "Button on the published final report, next to {{msg-proto|report-download-html}}. Opens the browser's print dialog, where the reader can print the report or choose \"Save as PDF\". \"PDF\" is a file format; keep it as is.",
