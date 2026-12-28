@@ -84,7 +84,8 @@ test('keyboard search, apply and remove preserve focus and use the replacement e
   const data = await dashboard(row(1, [shared], 50));
   const requests: number[][] = [];
   server.use(http.put(`${root}/conversations/1/labels`, async ({request}) => {
-    const {labelIds} = await request.json() as {labelIds: number[]};
+    const {labelIds, expectedLabelIds} = await request.json() as components['schemas']['AdminLabelSet'];
+    expect(expectedLabelIds).toEqual(requests.at(-1) ?? [1]);
     requests.push(labelIds);
     return receipt({...data, conversations: [row(1, data.labels.filter((l) => labelIds.includes(l.id)), 50)]});
   }));
