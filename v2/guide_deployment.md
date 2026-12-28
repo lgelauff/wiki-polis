@@ -886,6 +886,52 @@ Use `bash ~/wiki-polis/deploy.sh --migrate` on the bastion. The one-off
 Python job receives Toolforge envvars directly, including `DATABASE_URL`.
 Use the manual debug shell below only for diagnosis or a supervised fallback.
 
+### Eligibility preflight for #406
+
+Before merging or deploying revision `ab406e3c991d`, verify the change introduced by
+`e2f3a4b5c6d7` in production. The application must already use the per-account,
+per-policy `eligibility_verdicts` table. Confirm that real wiki-based checks have
+succeeded, that repeated visits reuse the verdict, and that eligible accounts are
+checked again on the next UTC day. If production has no evidence yet, defer the
+migration. A successful test on an empty database only verifies the schema change.
+
+Run the read-only preflight from the reviewed checkout **before** upgrading,
+on a Python 3.13 Toolforge job or debug shell for the intended tool with its
+`DATABASE_URL` injected. Check the target privately first, particularly if
+the web worker reads a separate mounted database secret. Do not copy
+credentials to the command line.
+
+```bash
+cd ~/wiki-polis/v2
+~/www/python/venv/bin/python -m tools.eligibility_preflight
+```
+
+The command opens a read-only transaction on ToolsDB without starting Flask.
+For local testing it also accepts an absolute URL for an existing SQLite file
+and opens it read-only. It prints only the number of legacy rows with data
+and the number of stored verdicts with a valid answer and check timestamp.
+One verdict can represent many live checks. See
+[measuring canivote replies](guide_logging.md#measuring-inconclusive-canivote-replies-409)
+for the actual call counts.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Legacy fields are empty and at least one completed verdict exists. Production verification and a backup are still required. |
+| 1 | Stop. Legacy fields contain data or there is no evidence of a completed verdict. |
+| 2 | Stop. Check configuration, permissions and the expected pre-upgrade schema, including whether this revision already ran. |
+
+If `legacy_rows` is nonzero, stop. The upgrade refuses to remove any of the three
+fields, including when a JSON field contains a stored `null`. Have the data owner
+review retention and any necessary archival before rescheduling. An old join-time
+decision may concern a different policy. Copying it into the current verdict table
+could change access.
+
+Before upgrading, verify the backup and ensure no old application or background
+worker is using these fields. Keep old processes stopped during the upgrade.
+Check the deployed revision and a wiki-based join afterwards. To roll back the
+application, downgrade the database to `dfc92a465b81` first. The downgrade adds
+back the empty nullable fields and leaves the current verdicts intact.
+
 ### `deploy.sh --migrate` and `MIGRATION_MODE`
 
 The one-off job runs `MIGRATION_MODE=1 flask --app app db upgrade` using
@@ -912,7 +958,7 @@ The chain is linear except for one fork: rows 25 and 26 both descend from row 24
 | 9 | `e3f4a5b6c7d8` | Adds `statement_provenance` and `statement_similarity_scores` tables for derivative-statement tracking (#143). |
 | 10 | `4b6c7d8e9f01` | Adds `participants.xid_key_version` (legacy plain-sha256 vs. HMAC-keyed xid) (#96). |
 | 11 | `5c7d8e9f0123` | Adds `arguments.proposer_pseudonym`, backfills it, and drops `arguments.proposer_id` (#113). |
-| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). The three `participations.eligibility_*` columns are deprecated since `e2f3a4b5c6d7` (#406): kept, no longer read or written. |
+| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). Revision `e2f3a4b5c6d7` deprecated the three participation fields. Revision `ab406e3c991d` removes them after the [#406 preflight](#eligibility-preflight-for-406). |
 | 13 | `7e9f01234567` | Adds `participants.is_demo` marker (#223). |
 | 14 | `a4b5c6d7e8f9` | Adds `conversations.recommended_quantities` (JSON) (#160). |
 | 15 | `b5c6d7e8f9a0` | Adds `conversations.phase_route` (default `default_7`) (#173). |
