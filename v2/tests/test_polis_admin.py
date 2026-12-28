@@ -7,7 +7,7 @@ import requests as _requests
 from polis_admin import (
     POLIS_NOT_CONFIGURED_MESSAGE, POLIS_UNREACHABLE_MESSAGE,
     PolisParticipantClient, PolisParticipantError,
-    PolisServerClient, PolisServerError,
+    PolisServerClient, PolisServerError, _VALID_VOTE_COUNT_SQL, _not_system_account,
 )
 
 
@@ -211,6 +211,11 @@ def test_valid_vote_count_returns_latest_vote_rows():
     client, mock_conn = _make_stats_client(db_rows=(7,))
     with patch('psycopg2.connect', return_value=mock_conn):
         assert client.get_valid_vote_count('abc123') == 7
+
+
+def test_valid_vote_count_leaves_out_the_system_account():
+    """Seeding a statement records a pass for the owner; it must not block deletion."""
+    assert _not_system_account('v.pid', 'v.zid') in _VALID_VOTE_COUNT_SQL
 
 
 def test_valid_vote_count_no_db_url_returns_none():
