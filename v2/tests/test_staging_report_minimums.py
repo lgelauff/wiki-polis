@@ -66,6 +66,12 @@ def test_a_staging_host_in_the_trusted_hosts_alone_lowers_the_minimums(tmp_path)
     assert app.config['REPORTING_STAGING_MINIMUMS'] is True
 
 
+def test_the_trusted_hosts_from_the_environment_count_as_staging(tmp_path):
+    """As on Toolforge: the staging tool has no other marker, and the app reads the hosts itself."""
+    app = _app(tmp_path, {SETTING: '1', 'TRUSTED_HOSTS': 'wiki-polis-dev.toolforge.org'})
+    assert app.config['REPORTING_STAGING_MINIMUMS'] is True
+
+
 @pytest.mark.parametrize('env', [
     {SETTING: '1', 'TOOL_NAME': 'wiki-polis'},
     {SETTING: '1', 'TOOLFORGE_TOOL_NAME': 'wiki-polis'},

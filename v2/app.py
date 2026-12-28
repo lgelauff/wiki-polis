@@ -9118,22 +9118,6 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
     if test_config is not None:
         app.config.update(test_config)
 
-    # Lowered report minimums for testing (#741): only when the app runs as staging and
-    # STAGING_LOWER_REPORT_MINIMUMS is set. Set here, after any test config, so the app
-    # config cannot switch it on directly; the staging check reads the environment and
-    # TRUSTED_HOSTS. A production tool name always wins, even if TRUSTED_HOSTS also names
-    # the staging host, so production ignores the setting.
-    production_tool = any(
-        os.environ.get(name, '').strip() == 'wiki-polis' for name in ('TOOL_NAME', 'TOOLFORGE_TOOL_NAME')
-    ) or os.environ.get('WIKI_POLIS_ENV', '').strip().lower() in ('prod', 'production')
-    app.config['REPORTING_STAGING_MINIMUMS'] = bool(
-        _truthy(os.environ.get('STAGING_LOWER_REPORT_MINIMUMS', ''))
-        and not production_tool
-        and _is_staging_toolforge_app(app)
-    )
-    if app.config['REPORTING_STAGING_MINIMUMS']:
-        app.logger.warning('Report minimums lowered for testing (staging only, #741).')
-
     _polis_config_error = polis_server_config_error(
         app.config.get('POLIS_SERVER_URL', ''),
         app.config.get('POLIS_ADMIN_EMAIL', ''),
@@ -9177,6 +9161,22 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
             'TRUSTED_HOSTS is not set. Configure comma-separated allowed hostnames '
             'such as wiki-polis.toolforge.org before starting production.'
         )
+
+    # Lowered report minimums for testing (#741): only when the app runs as staging and
+    # STAGING_LOWER_REPORT_MINIMUMS is set. Set here, after any test config, so the app
+    # config cannot switch it on directly, and after TRUSTED_HOSTS is read from the
+    # environment, because the staging check needs it. A production tool name always wins,
+    # even if TRUSTED_HOSTS also names the staging host, so production ignores the setting.
+    production_tool = any(
+        os.environ.get(name, '').strip() == 'wiki-polis' for name in ('TOOL_NAME', 'TOOLFORGE_TOOL_NAME')
+    ) or os.environ.get('WIKI_POLIS_ENV', '').strip().lower() in ('prod', 'production')
+    app.config['REPORTING_STAGING_MINIMUMS'] = bool(
+        _truthy(os.environ.get('STAGING_LOWER_REPORT_MINIMUMS', ''))
+        and not production_tool
+        and _is_staging_toolforge_app(app)
+    )
+    if app.config['REPORTING_STAGING_MINIMUMS']:
+        app.logger.warning('Report minimums lowered for testing (staging only, #741).')
 
     _ratelimit_storage_uri = (
         app.config.get('RATELIMIT_STORAGE_URI')
