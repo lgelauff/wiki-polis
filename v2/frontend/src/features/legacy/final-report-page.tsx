@@ -370,6 +370,13 @@ export function withoutOwnAnswers(report: Report): Report {
     // out too.
     statements: report.statements.map((statement) => ({...statement, ...cleared(statement, null)})),
     viewer: {participating: false, pseudonym: null, revealState: null},
+    // Family wordings can carry authorship marks independently of the statement list.
+    ...report.statementFamilies && {statementFamilies: {
+      ...report.statementFamilies,
+      list: report.statementFamilies.list.map((family) => ({
+        ...family, wordings: family.wordings.map((wording) => ({...wording, ...cleared(wording, false)})),
+      })),
+    }},
     // The pair the table opens on is chosen among the statements the reader answered:
     // the copy opens on the pair a reader without own answers gets.
     ...report.answerPairs && {answerPairs: {...report.answerPairs, default: evenestPair(report.answerPairs)}},
