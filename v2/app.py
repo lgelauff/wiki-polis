@@ -63,6 +63,7 @@ from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
 import maintenance
+from session_renewal import RenewableSessions, renew_session_id
 from error_pages import maintenance_message, render_error_page
 from api.v1 import (
     create_api_v1_blueprint, error_response, http_exception_json, is_api_request,
@@ -395,8 +396,12 @@ def _reset_session() -> None:
     csrf_failed until a reload (staging 2026-10-16, the join form after a Wikimedia login).
     With the secret written here, in the request that clears the session, every later
     copy of the session carries it. The session is never empty after this, so at logout
-    Flask-Session keeps the stored session and its cookie instead of deleting them."""
+    Flask-Session keeps the stored session and its cookie instead of deleting them.
+
+    The new identity also gets a new session id, so a request that began under the old
+    one cannot write the old login back (session_renewal.py)."""
     session.clear()
+    renew_session_id(session)
     g.pop(current_app.config['WTF_CSRF_FIELD_NAME'], None)  # this request's signed token
     generate_csrf()
 
@@ -8434,6 +8439,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     db.init_app(app)
     Migrate(app, db)
     Session(app)
+    app.session_interface = RenewableSessions(app.session_interface)
     csrf.init_app(app)
     limiter.init_app(app)
 
