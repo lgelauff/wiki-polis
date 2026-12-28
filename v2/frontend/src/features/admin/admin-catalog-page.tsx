@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
+import {Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useNavigate} from 'react-router-dom';
 
@@ -430,8 +430,12 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
                 (owner, 2026-12-02, answer 2b), which a new consultation does not have, and the
                 server ignores one sent. It is chosen in Settings, under the wiki-based answer
                 (owner, 2026-12-09, S1). */}
-            <MarkdownTextEditor label={msg('admin-label-intro-markdown')} rows={4} value={draft.introMarkdown} onChange={(markdown) => setDraft((current) => ({...current, introMarkdown: markdown}))} />
-            <MarkdownTextEditor label={msg('admin-label-outro-markdown')} rows={4} value={draft.outroMarkdown} onChange={(markdown) => setDraft((current) => ({...current, outroMarkdown: markdown}))} />
+            {/* Closed details still render their contents: mount the editors, and so load
+                their code, only once the form is open. The boundary keeps the fields visible. */}
+            {newOpen && <Suspense fallback={<p role="status">{msg('common-loading')}</p>}>
+              <MarkdownTextEditor label={msg('admin-label-intro-markdown')} rows={4} value={draft.introMarkdown} onChange={(markdown) => setDraft((current) => ({...current, introMarkdown: markdown}))} />
+              <MarkdownTextEditor label={msg('admin-label-outro-markdown')} rows={4} value={draft.outroMarkdown} onChange={(markdown) => setDraft((current) => ({...current, outroMarkdown: markdown}))} />
+            </Suspense>}
             {duplicate && <>
               <fieldset className="access-choices">
                 <legend>{msg('admin-duplicate-statements')}</legend>

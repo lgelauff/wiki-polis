@@ -273,8 +273,8 @@ BODIES = {
     },
     ('POST', f'{_ADMIN}/labels'): {'name': 'Pilot', 'kind': 'shared', 'colour': 'blue'},
     ('PUT', f'{_ADMIN}/labels/<int:label_id>'): {'name': 'Review', 'kind': 'site_admin', 'colour': 'green'},
-    ('PUT', f'{_CONV}/labels'): {'labelIds': []},
     ('PUT', f'{_CONV}/listing'): {'listing': 'following'},
+    ('PUT', f'{_CONV}/labels'): {'labelIds': [], 'expectedLabelIds': []},
     ('POST', f'{_ADMIN}/global-admin-grants'): {'username': 'someone'},
     ('PUT', f'{_ADMIN}/global-admins/<int:participant_id>'): {'granted': False},
     ('POST', f'{_ADMIN}/reminder-test-sends'): {
