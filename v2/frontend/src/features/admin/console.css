@@ -40,6 +40,21 @@
   line-height: 1.5;
 }
 
+/* The site's dark palette, under the console's own names (#721). */
+@media screen and (prefers-color-scheme: dark) and (forced-colors: none) {
+  .admin-shell {
+    --focus: var(--success);
+    --accent: var(--success);
+    --shell-ink: var(--ink);
+    --shell-body: var(--body);
+    --shell-muted: var(--muted);
+    --shell-line: var(--hairline);
+    --shell-sunken: var(--bg);
+    --shell-surface: var(--surface);
+    --shell-danger: var(--danger);
+  }
+}
+
 /* The maintenance banner (#619) sits between the top bar and the body: a row of its own, so it
    takes its text's height and the body keeps the stretching row. */
 .admin-shell:has(> .maintenance-banner) {
@@ -1061,7 +1076,7 @@
 .admin-shell .admin-page .admin-button--primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-solid);
 }
 
 /* One disabled look for every control of the console: faded, and no pointer that
