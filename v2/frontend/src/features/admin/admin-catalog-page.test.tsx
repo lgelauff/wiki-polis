@@ -585,7 +585,8 @@ test('A portable round is previewed with private access and cannot set roles or 
   const template = {
     slug: 'next', title: 'Next', introMarkdown: '', outroMarkdown: '', homeLanguage: 'fr',
     homeWiki: 'metawiki', phaseRoute: 'default_7', argumentTarget: 7,
-    round: {version: 1, shortTitle: '', recommendationTier: 'medium', seedStatements: [{text: 'One seed', meta: false}]},
+    // Forty Python code points, but more than forty UTF-16 code units.
+    round: {version: 1, shortTitle: '🌳'.repeat(40), recommendationTier: 'medium', seedStatements: [{text: 'One seed', meta: false}]},
   };
   function load(value: unknown) {
     fireEvent.change(input, {target: {files: [{size: 300, text: async () => JSON.stringify(value)}]}});
