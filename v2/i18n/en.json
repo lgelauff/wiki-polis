@@ -450,7 +450,7 @@
     "conv-vote-private": "private response",
     "conv-vote-you-voted": "Your response: $1",
     "conv-vote-change": "change",
-    "conv-pack-complete": "You’ve responded to $1 {{PLURAL:$1|statement|statements}}",
+    "conv-pack-complete": "Pack $1 complete: $2 {{PLURAL:$2|response|responses}}",
     "conv-pack-later": "You can compare responses in Intermediate results after Explore ends.",
     "conv-pack-review": "Review these responses",
     "conv-pack-back": "Back to the statement",

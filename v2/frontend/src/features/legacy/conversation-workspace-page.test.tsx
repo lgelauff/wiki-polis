@@ -1104,7 +1104,7 @@ function serveCheckpoint(size: number, next: number) {
 test('the tenth answer offers private review in a read-only table and a way to continue', async () => {
   const submitted = serveCheckpoint(10, 10);
   fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
-  const banner = await screen.findByRole('heading', {name: /responded to 10 statements/});
+  const banner = await screen.findByRole('heading', {name: "Pack 1 complete: 10 responses"});
   await waitFor(() => expect(banner).toHaveFocus());
   expect(screen.getByRole('button', {name: /Next 10/})).toBeEnabled();
   expect(submitted).toEqual([]);
@@ -1123,7 +1123,7 @@ test('the tenth answer offers private review in a read-only table and a way to c
 test('a short last pack can be corrected and finished without opening a review', async () => {
   const submitted = serveCheckpoint(3, 0);
   fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
-  await screen.findByRole('heading', {name: /responded to 3 statements/});
+  await screen.findByRole('heading', {name: /complete: 3 responses/});
   fireEvent.click(screen.getByRole('button', {name: 'change'}));
   fireEvent.click(screen.getByRole('button', {name: 'Disagree'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Finish'}));
