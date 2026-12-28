@@ -1,6 +1,6 @@
 """Explore checkpoints (#505). The answers and their order stay in Polis."""
 
-from db import AuditEvent, Participation, db
+from db import AuditEvent, CommandReceipt, Participation, db
 from services import reporting_rules
 from services.featured_correction import readable_original, with_latest
 from services.vote_choices import POLIS_CHOICES
@@ -47,6 +47,23 @@ def complete(participation: Participation, *, previous: int, remaining: int) -> 
     number = int(last.target_id) + 1 if last else 1
     _record(participation, _COMPLETED, number, offset=offset, size=size)
     return {'number': number, 'size': size, 'next': min(remaining, EXPLORE_PACK_SIZE)}
+
+
+def own_statement_ids(participation: Participation) -> set[int]:
+    """Statements and rewordings this participant submitted, whatever their moderation state.
+
+    Upstream lists only the visible ones, but keeps the automatic agree on all of them, so
+    its list alone counts a waiting or rejected statement as a response. Do not count
+    visible statements instead: the stored offsets include answers to statements that were
+    hidden later.
+    """
+    receipts = CommandReceipt.query.filter_by(
+        participant_id=participation.participant_id,
+        conversation_id=participation.conversation_id,
+        command='statement.create', state='completed',
+    )
+    return ({int(receipt.response['statementId']) for receipt in receipts}
+            | {int(tid) for tid in participation.new_stmt_ids or []})
 
 
 def completed_numbers(participation: Participation) -> list[int]:

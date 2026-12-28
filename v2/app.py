@@ -3632,7 +3632,8 @@ def _explore_vote_api_payload(
         statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
         voted = {int(tid) for tid in upstream.get('votes', [])}
-        authored = {int(tid) for tid in upstream.get('statements', [])}
+        authored = ({int(tid) for tid in upstream.get('statements', [])}
+                    | explore_packs.own_statement_ids(participation))
         first_answer = statement_id not in voted | authored
         if statement_id not in known_ids:
             abort(404, description='Statement not found in this conversation.')
