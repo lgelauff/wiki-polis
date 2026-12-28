@@ -409,6 +409,25 @@ def test_publication_api_enforces_cleanup_and_readiness(
     assert incomplete.get_json()['error']['code'] == 'readiness_unconfirmed'
 
 
+def test_report_cannot_publish_while_participation_is_still_open(admin_client, conversation):
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'p6-private'
+    endpoint = f'/api/v1/admin/conversations/{conversation.id}'
+    for flag in ('phase_submission', 'phase_argument_mapping', 'phase_informed_voting'):
+        setattr(conversation, flag, True)
+        db.session.commit()
+        data = admin_client.get(endpoint).get_json()['data']
+        assert not data['publicationReadiness']['windowOpen']
+        assert not data['capabilities']['publish']
+        response = admin_client.post(endpoint + '/publication', json={
+            'confirmedPreconditionIds': [row['id'] for row in data['publicationReadiness']['preconditions']],
+        })
+        assert response.status_code == 409
+        assert response.get_json()['error']['code'] == 'publication_unavailable'
+        assert conversation.closed_at is None
+        setattr(conversation, flag, False)
+
+
 def test_publication_api_freezes_report_and_returns_published_lifecycle(
     admin_client, conversation,
 ):
