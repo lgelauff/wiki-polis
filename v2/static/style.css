@@ -5181,3 +5181,5 @@ body[data-demo] {
 .lens-cell-own { display: block; font-weight: 600; margin-top: .15rem; }
 /* The opinion landscape's grid (#729): neutral greys, darker for a larger share. */
 .lens-grid td.lens-cell--shaded { background: color-mix(in srgb, var(--muted) calc(var(--share, 0) * .6%), transparent); }
+/* Muted text on the darker greys falls below 4.5:1, so the count takes the ink colour there. */
+.lens-grid td.lens-cell--shaded .lens-cell-count { color: var(--ink); }
