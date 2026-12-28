@@ -544,11 +544,10 @@ export function FinalReportLegacyPage({report: served, previewControls, anonymou
   const preview = report.publication === 'preview';
   // The published report, not a preview of it: the one that is stored and can be saved.
   const published = report.publication === 'final' && !report.notPublished;
-  // The preview's tab title says it is a preview; the published report keeps the shell's.
+  // The tab title names the report, and says when it is only a preview.
   const subtitle = msg(preview ? 'report-subtitle-preview' : 'report-subtitle');
-  const shellTitle = preview ? {title: msg('output-doc-title', subtitle, report.title)} : {};
   useExpandOnPrint(reportRef);
-  return <LegacyShell {...shellTitle} hideIdentity={anonymous} headerCrumb={<span className="header-crumb">
+  return <LegacyShell title={msg('output-doc-title', subtitle, report.title)} hideIdentity={anonymous} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>
     <span>{truncated(report.title, 40)}</span>
     <span className="header-crumb-sep">/</span>

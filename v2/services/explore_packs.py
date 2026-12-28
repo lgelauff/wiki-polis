@@ -6,7 +6,6 @@ from services.featured_correction import readable_original, with_latest
 from services.vote_choices import POLIS_CHOICES
 
 EXPLORE_PACK_SIZE = 10
-EXPLORE_PACK_MIN_VOTERS = reporting_rules.MIN_TOTAL
 _COMPLETED = 'explore.pack_completed'
 
 
@@ -87,7 +86,7 @@ def opened(participation: Participation, number: int, *, compare: bool) -> None:
 def review(rows: list[dict], corrected: dict, *, counts: dict | None) -> dict:
     """Personal only while voting. Comparisons use pre-publication reporting rules."""
     texts = with_latest({row['tid']: readable_original(row['txt']) for row in rows}, corrected)
-    floor = max(EXPLORE_PACK_MIN_VOTERS, reporting_rules.min_total())
+    floor = reporting_rules.min_total()
     answers = []
     for row in rows:
         tid = row['tid']

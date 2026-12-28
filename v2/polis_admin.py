@@ -841,11 +841,14 @@ _DAILY_ACTIVITY_SQL = f"""
     GROUP BY day ORDER BY day
 """
 
-_VALID_VOTE_COUNT_SQL = """
+# What blocks deleting a consultation. The passes Polis records for the system account when
+# a statement is seeded are not responses, so a consultation nobody answered stays deletable.
+_VALID_VOTE_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(*)::int
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
+      AND {_not_system_account('v.pid', 'v.zid')}
 """
 
 
@@ -1567,7 +1570,7 @@ class PolisServerClient:
         return {day.isoformat(): (people, votes) for day, people, votes in rows}
 
     def get_valid_vote_count(self, zinvite: str) -> int | None:
-        """Return latest valid Polis vote rows for one conversation.
+        """Return latest valid Polis vote rows for one conversation, without the system account's.
 
         Uses votes_latest_unique so one participant contributes at most one current
         vote per statement. Returns None if Postgres is unavailable.
