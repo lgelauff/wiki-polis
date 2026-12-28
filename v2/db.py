@@ -785,6 +785,8 @@ class PublishedReport(db.Model):
                                 default=lambda: datetime.now(timezone.utc))
     # Set on a version a site admin's regeneration built; None on the one built at publication.
     regenerated_at  = db.Column(db.DateTime, nullable=True)
+    # Queue order only. Retrying a PDF must never redate the snapshot.
+    pdf_last_attempt_at = db.Column(db.DateTime, nullable=True)
 
 
 class PublishedReportPDF(db.Model):
