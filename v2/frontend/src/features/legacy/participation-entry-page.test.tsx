@@ -142,7 +142,7 @@ test('the join page displays the formatted introduction, title and return link',
     {descriptionHtml: '<p>Read the <em>introduction</em>.</p>'});
   renderJoin();
   await joinForm();
-  expect(document.title).toBe('Proto');
+  expect(document.title).toBe('Community strategy — Proto');
   expect(screen.getByText('introduction', {selector: 'em'})).toBeVisible();
   expect(screen.getByRole('link', {name: testMessages['accept-not-now']!})).toHaveAttribute('href', '/consultations');
 });
