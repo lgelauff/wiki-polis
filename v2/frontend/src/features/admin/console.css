@@ -41,8 +41,8 @@
 }
 
 /* The site's dark palette, under the console's own names (#721). */
-@media screen and (prefers-color-scheme: dark) and (forced-colors: none) {
-  .admin-shell {
+@media screen and (forced-colors: none) {
+  :root[data-theme="dark"] .admin-shell {
     --focus: var(--success);
     --accent: var(--success);
     --shell-ink: var(--ink);
