@@ -1742,8 +1742,8 @@
 }
 
 .admin-shell .consultation-label--automatic {
-  border: 1px dashed #62676d;
-  background: #edf0f2;
+  border: 1px dashed var(--shell-muted);
+  background: var(--shell-sunken);
 }
 
 .admin-shell .label-picker {
