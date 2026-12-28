@@ -1,7 +1,7 @@
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {Link, MemoryRouter, useLocation} from 'react-router-dom';
+import {Link, MemoryRouter, useLocation, useNavigate} from 'react-router-dom';
 import {expect, test, vi} from 'vitest';
 
 import {App} from './app';
@@ -22,6 +22,7 @@ test('renders a conversation lane from the API contract', async () => {
   expect(await screen.findByRole('heading', {name: 'Needs attention'})).toBeVisible();
   expect(await screen.findByRole('link', {name: /Community strategy.*continue/}))
     .toHaveAttribute('href', '/c/community-strategy');
+  expect(document.title).toBe('Consultations — Proto');
   expect(screen.getByRole('button', {name: 'Your consultations'})).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', {name: 'New consultations'}));
   expect(screen.getByText('No new consultations are open to you right now. You may still have consultations you joined earlier under Your consultations.')).toBeVisible();
@@ -55,6 +56,39 @@ test('keeps the current route painted while the next route loads', async () => {
   releaseAdmin();
   // #479: the page is the site admin dashboard, at /site-admin since #538.
   expect(await screen.findByRole('heading', {name: 'Site admin dashboard'})).toBeVisible();
+});
+
+function BackLink() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(-1)}>Back</button>;
+}
+
+test('a new page opens at its top; going back leaves the scroll to the browser', async () => {
+  const scrollTo = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+  vi.stubGlobal('scrollY', 1600);
+  try {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/consultations']}>
+          <Link to="/site-admin">Open admin</Link><BackLink />
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', {name: 'Needs attention'});
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('link', {name: 'Open admin'}));
+    await screen.findByRole('heading', {name: 'Site admin dashboard'});
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+
+    fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+    await screen.findByRole('heading', {name: 'Needs attention'});
+    expect(scrollTo).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('matches the legacy pending-output dialog and restores focus', async () => {

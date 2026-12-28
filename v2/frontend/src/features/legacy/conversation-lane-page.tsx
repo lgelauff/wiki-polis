@@ -409,7 +409,7 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
     && groups.archived.length === 0;
 
   return (
-    <LegacyShell headerMode={space}>
+    <LegacyShell headerMode={space} title={msg('conv-doc-title', msg(space === 'demo' ? 'conv-demo-label' : 'home-heading'))}>
       <div className="container home-container">
         <div className="home-banner" dangerouslySetInnerHTML={richHtml(msg('home-banner-prototype',
           `<a href="https://github.com/lgelauff/wiki-polis/issues/new" target="_blank" rel="noopener">`
