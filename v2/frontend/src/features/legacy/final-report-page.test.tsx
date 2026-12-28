@@ -81,6 +81,7 @@ test('renders the final report from the catalogue English', async () => {
   renderReport();
 
   expect(await screen.findByRole('heading', {name: 'Methodology'}, {timeout: 5000})).toBeVisible();
+  expect(document.title).toBe('Final results report — Community strategy — Proto');
   expect(screen.getByText('1 featured statement', {selector: '.report-step-counts li'})).toBeVisible();
   expect(screen.getByText('· 11 participants')).toBeVisible();
   expect(screen.getByText('Moderation applied: 1 statement excluded')).toBeVisible();

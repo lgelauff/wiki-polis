@@ -1,7 +1,7 @@
-import {lazy, Suspense, useDeferredValue} from 'react';
+import {lazy, Suspense, useDeferredValue, useLayoutEffect, useRef} from 'react';
 
 import {MessageProvider} from './i18n/messages';
-import {Navigate, Route, Routes, useLocation} from 'react-router-dom';
+import {Navigate, Route, Routes, useLocation, useNavigationType} from 'react-router-dom';
 
 import {ForkPage} from './features/legacy/public-pages';
 import {LogoutRequiredBoundary, SwitchAccountPage} from './features/legacy/logout-choice';
@@ -83,9 +83,23 @@ function UnmatchedRoute() {
   return <Navigate to="/consultations" replace />;
 }
 
+/** A new page starts at its top: the router changes the page without moving the scroll, so a
+ *  link or form at the bottom of one page opened the next one at its bottom. Back and forward
+ *  keep the browser's own restored position, and a link to a section keeps its target. */
+function useScrollToTop(pathname: string, hash: string) {
+  const navigationType = useNavigationType();
+  const previous = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    if (navigationType !== 'POP' && !hash && globalThis.scrollY !== 0) globalThis.scrollTo(0, 0);
+  }, [hash, navigationType, pathname]);
+}
+
 function DeferredRoutes() {
   const location = useLocation();
   const deferredLocation = useDeferredValue(location);
+  useScrollToTop(deferredLocation.pathname, deferredLocation.hash);
 
   const routes = (
     <Routes location={deferredLocation}>

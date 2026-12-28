@@ -65,7 +65,7 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
   const username = <span style={{fontFamily: 'var(--mono)', color: 'var(--ink)'}}>{data.wikimediaUsername}</span>;
 
   return (
-    <LegacyShell headerCrumb={(
+    <LegacyShell title={msg('conv-doc-title', data.title)} headerCrumb={(
       <span className="header-crumb">
         <span className="header-crumb-sep">/</span>
         <span>{data.title.length > 40 ? `${data.title.slice(0, 39)}…` : data.title}</span>

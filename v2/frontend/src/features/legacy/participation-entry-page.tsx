@@ -315,7 +315,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
   const formError = join.error ? joinErrorCopy(msg, join.error) : null;
 
   return (
-    <LegacyShell headerCrumb={(
+    <LegacyShell title={msg('conv-doc-title', data.conversation.title)} headerCrumb={(
       <span className="header-crumb">
         <span className="header-crumb-sep">/</span>
         <span>{msg('accept-crumb')}</span>
