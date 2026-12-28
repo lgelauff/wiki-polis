@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db import AuditEvent, db
+from db import AuditEvent, CommandReceipt, Participation, db
 from polis_admin import PolisServerClient
 from services import explore_packs
 from services.explore import ExploreGateway
@@ -17,6 +17,33 @@ _PATH = '/api/v1/conversations/test-conv'
 _PACK = _PATH + '/explore/packs'
 _COMPARE = {'number': 1, 'compare': True}
 _REVIEW = {'number': 1, 'compare': False}
+
+
+def test_vote_locks_participation_before_reading_answer_count(
+    app, auth_client, participant, conversation, monkeypatch,
+):
+    _join(participant, conversation)
+    app.config.update(PARTICIAPI_SUB_SECRET='bound')
+    order = []
+    query_type = type(Participation.query)
+    original = query_type.one
+
+    def one(query):
+        row = original(query)
+        if isinstance(row, Participation) and query.statement._for_update_arg is not None:
+            order.append('lock')
+        return row
+
+    def read(_):
+        order.append('read')
+        return {'1': {'text': 'First'}}, {'votes': []}
+
+    monkeypatch.setattr(query_type, 'one', one)
+    with (patch.object(ExploreGateway, 'read', side_effect=read),
+          patch.object(ExploreGateway, 'vote')):
+        response = auth_client.put(f'{_PATH}/statements/1/vote', json={'choice': 'agree'})
+    assert response.status_code == 200
+    assert order == ['lock', 'read']
 
 
 def test_pack_boundaries_votes_and_log(app, auth_client, participant, conversation):
@@ -59,6 +86,31 @@ def test_pack_boundaries_votes_and_log(app, auth_client, participant, conversati
     assert all(event.ts and event.operation == 'explore.pack_completed'
                and event.actor_participant_id == participant.id
                and event.conversation_id == conversation.id for event in events)
+
+
+def test_own_waiting_statements_and_rewordings_are_not_responses(
+    app, auth_client, participant, conversation,
+):
+    participation = _join(participant, conversation)
+    app.config.update(PARTICIAPI_SUB_SECRET='bound', POLIS_DATABASE_URL='configured')
+    participation.new_stmt_ids = [20]
+    db.session.add(CommandReceipt(
+        participant_id=participant.id, conversation_id=conversation.id,
+        command='statement.create', idempotency_key='reworded', request_hash='0' * 64,
+        state='completed', response={'statementId': 21, 'kind': 'derivative'},
+        completed_at=datetime.now(timezone.utc),
+    ))
+    db.session.commit()
+    deck = {str(tid): {'text': f'Statement {tid}'} for tid in range(3)}
+    # Neither is approved: upstream lists the automatic agrees, not the statements.
+    # Statement 9 was answered and then hidden; the stored offsets still count it.
+    person = {'votes': [20, 21, 9, 0, 1], 'statements': []}
+    with (patch.object(ExploreGateway, 'read', return_value=(deck, person)),
+          patch.object(ExploreGateway, 'vote')):
+        response = auth_client.put(f'{_PATH}/statements/2/vote', json={'choice': 'agree'})
+    assert response.json['data']['pack'] == {
+        'number': 1, 'size': 4, 'next': 0, 'reviewable': True,
+    }
 
 
 @pytest.fixture

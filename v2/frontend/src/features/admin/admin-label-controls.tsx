@@ -21,6 +21,11 @@ function useLabelChange() {
   const client = useQueryClient();
   const {mutate, isPending, error, reset} = useMutation({
     mutationFn: ({send}: Change) => send(),
+    onError: (reason) => {
+      if (reason instanceof ApiContractError && reason.code === 'stale_labels') {
+        return client.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
+      }
+    },
     onSuccess: ({catalog}, {done}) => {
       client.setQueryData(adminCatalogQuery().queryKey, catalog);
       void client.invalidateQueries({queryKey: ['admin-lifecycle']});
@@ -51,7 +56,7 @@ export function LabelPicker({row, catalog, csrfToken}: Controls & {row: Row}) {
   function toggle(label: Label, checked: boolean) {
     const next = checked ? selected.filter((item) => item !== label.id) : [...selected, label.id];
     mutate({
-      send: () => putConversationLabels(row.id, next, csrfToken),
+      send: () => putConversationLabels(row.id, next, selected, csrfToken),
       done: () => announce?.(checked ? msg('admin-labels-removed', label.name) : msg('admin-labels-applied', label.name)),
     });
   }
