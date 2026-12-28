@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 
 import type {components} from '../../api/schema';
 import {checkStatementDraft} from '../../api/queries';
@@ -122,7 +122,9 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
   const msg = useMessage();
   const lines = useRef<HTMLDivElement>(null);
   const ids = useId();
-  useEffect(() => { lines.current?.focus(); }, []);
+  // Focus before the controls become interactive. A late effect could steal
+  // focus back from the editor as the findings are being dismissed.
+  useLayoutEffect(() => { lines.current?.focus(); }, []);
   return (
     <div id={id} className="statement-check statement-check--lines">
       <div ref={lines} tabIndex={-1} className="statement-check-findings" role="group"
@@ -164,7 +166,7 @@ export function FarRewordingQuestion({id, submitting, canSubmitAsNew, onConfirm,
   const msg = useMessage();
   const ids = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
   return (
     <section id={id} className="statement-check" aria-labelledby={`${ids}-heading`}>
       <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">

@@ -104,7 +104,9 @@ version and `regenerated_at` is set only for a regenerated report.
 Migration `b84afc5812ad` adds one optional PDF per version. The sole key,
 `published_report_pdfs.report_id`, references the version and cascades on deletion.
 `content` holds the immutable public file (MEDIUMBLOB on MariaDB). A missing row
-means no file is available. See [PDF operations](docs/guide_pdf-preflight.md).
+means no file is available. Migration `dfc92a465b81` adds the nullable
+`published_reports.pdf_last_attempt_at` to rotate failed worker batches.
+See [PDF operations](docs/guide_pdf-preflight.md).
 
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
