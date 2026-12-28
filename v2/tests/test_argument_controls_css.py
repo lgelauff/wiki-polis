@@ -137,3 +137,15 @@ def test_the_argument_guidance_line_reads_as_text_not_as_a_hint():
 
     assert colours, 'no rule styles .contribute-guidance'
     assert colours[-1] in ('var(--body)', 'var(--ink)'), f'guidance colour is {colours[-1]}'
+
+
+def test_a_finished_panel_keeps_the_header_that_opens_it_again():
+    """The header is the only control that reopens the arguments, and the navigation the only
+    way to the other statements, so a folded panel may hide neither."""
+    hidden = {
+        selector for selectors, declarations in _rules()
+        if declarations.get('display') == 'none'
+        for selector in selectors if '.at-panel--done' in selector
+    }
+    assert any(selector.endswith('.at-cols') for selector in hidden)
+    assert not [s for s in hidden if s.endswith(('.at-head', '.at-nav', '.at-circles-legend'))]

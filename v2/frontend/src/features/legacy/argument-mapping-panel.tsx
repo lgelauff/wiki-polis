@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
+import {useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -305,9 +305,18 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
   const stepOneSub = sideDone('pro')
     ? (sideDone('con') ? msg('conv-arg-step1-status-both') : msg('conv-arg-step1-status-for'))
     : (sideDone('con') ? msg('conv-arg-step1-status-against') : msg('conv-arg-step1-status-none'));
+  // The header holds the statement's flag control: using that does not fold the panel.
+  const toggleFromHeader = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target as Element).closest('.content-flag')) setExpanded(!expanded);
+  };
+  const toggleFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    setExpanded(!expanded);
+  };
   return (
     <div className={`at-panel arg-block${index !== currentIndex ? ' arg-block--hidden' : ''}${complete ? ' at-panel--done' : ''}${expanded ? ' at-panel--expanded' : ''}`} id={`fs-${card.id}`} tabIndex={-1} data-index={index} aria-hidden={index !== currentIndex || undefined}>
-      <div className="at-head" {...(complete ? {role: 'button', tabIndex: 0, 'aria-expanded': expanded, 'aria-label': expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria'), onClick: () => setExpanded(!expanded)} : {})}>
+      <div className="at-head" {...(complete ? {role: 'button', tabIndex: 0, 'aria-expanded': expanded, 'aria-label': expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria'), onClick: toggleFromHeader, onKeyDown: toggleFromKeyboard} : {})}>
         <div className="at-head-main">
           <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: card.statement.id}} csrfToken={csrfToken} corner />
           <div className="at-featured-label" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m12 2 3 7 7 .5-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.5 9 9z" /></svg>{msg('conv-arg-featured-label')}</div>
