@@ -814,3 +814,13 @@ test('a Report window without an informed voting round says why Publish is not o
   const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
   expect(within(link.closest<HTMLElement>('.danger-row')!).getByText(testMessages['adminconv-report-no-informed-vote']!)).toBeVisible();
 });
+
+test('Report open together with a participation phase says why Publish is not offered (#770)', async () => {
+  serve({...lifecycle, phase: {...lifecycle.phase, activeKeys: ['submission', 'public_results']},
+    publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []}});
+  renderConsole();
+  const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  const row = within(link.closest<HTMLElement>('.danger-row')!);
+  expect(row.getByText(testMessages['adminconv-publish-phases-open']!)).toBeVisible();
+  expect(row.queryByText(testMessages['adminconv-publish-unavailable']!)).toBeNull();
+});

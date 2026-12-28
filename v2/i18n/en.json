@@ -1051,6 +1051,7 @@
     "adminconv-closed-cannot-reopen": "Cannot be reopened.",
     "adminconv-publish-report": "Publish final report",
     "adminconv-publish-unavailable": "Available in the Report phase. Until then, move on through the phases, or end participation where that is offered.",
+    "adminconv-publish-phases-open": "Report is open together with another phase. Ask a site admin to turn off Explore, Arguments or Informed opinion before you publish.",
     "adminconv-cleanup-li1": "Reviewed preliminary results",
     "adminconv-cleanup-li2": "Moderated any remaining flagged statements from the informed opinion round",
     "adminconv-cleanup-li3": "Reviewed participant exclusions",

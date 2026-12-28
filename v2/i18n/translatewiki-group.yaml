@@ -463,6 +463,7 @@ TAGS:
     - adminconv-publish-irrev
     - adminconv-publish-report
     - adminconv-publish-unavailable
+    - adminconv-publish-phases-open
     - adminconv-readiness-label
     - adminconv-readiness-unmet
     - adminconv-rec-help
