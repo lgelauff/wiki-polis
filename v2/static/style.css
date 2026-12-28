@@ -4202,6 +4202,8 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 /* Once every statement is done, a panel folds to its header, which opens it again, and the
    navigation to the other statements. Hiding the header left no way back to the arguments. */
 .at-panel--done .at-head { cursor: pointer; }
+/* Inside the header: the panel clips sideways, which cut the ring off at both ends. */
+.at-panel--done .at-head:focus-visible { outline-offset: -3px; }
 .at-panel--done:not(.at-panel--expanded) .at-cols,
 .at-panel--done:not(.at-panel--expanded) .content-flag--corner { display: none; }
 .at-panel--done:not(.at-panel--expanded) .at-nav { border-top: none; }
