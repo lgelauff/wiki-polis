@@ -27,6 +27,8 @@ export function renderPublication({report, locale, catalogue, builtAt, online}: 
       <p className="source"><InternalLink href={online}>{msg('report-pdf-online')}</InternalLink>
         {' · '}<time dateTime={builtAt}>{formatDateTime(locale, builtAt)}</time></p>
       <MessageCatalogue msg={msg} locale={locale}>
+        {'lowerMinimums' in report.dataAvailability && report.dataAvailability.lowerMinimums != null &&
+          <p role="note"><strong>{msg('report-pdf-test-minimums')}</strong></p>}
         <ReportDocument report={report} printOnly />
       </MessageCatalogue>
     </main></body>

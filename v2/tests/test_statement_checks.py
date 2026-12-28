@@ -97,9 +97,22 @@ def test_framing_is_only_offered_in_supported_languages():
     'editor+work@example.org', '@editor_2', '@user@server.example', '+31 6 1234 5678',
     '(202) 555-0182', '06 12 34 56 78', '0123456789',
 ])
-def test_contact_suggestion_removes_all_matches(detail):
-    finding = statement_checks.run('contact', f'Ask {detail} for help @helper.', 'de')
-    assert finding == statement_checks.Finding(True, 'Ask for help.')
+def test_contact_details_inside_a_sentence_get_the_tip_without_a_text(detail):
+    # Without the detail the sentence would read "Ask for help" or "ask or mail" (#562).
+    for text in (f'Ask {detail} for help.', f'For help, ask {detail} or mail @helper.',
+                 f'Write to {detail}', f'Meetings are long (ask {detail}).'):
+        assert statement_checks.run('contact', text, 'de') == statement_checks.Finding(True)
+
+
+@pytest.mark.parametrize('text', [
+    'Meetings should be shorter. {} @helper', 'Meetings should be shorter ({}).',
+    'Meetings ({}) should be shorter.', 'Meetings should be shorter.\n{}',
+    'Meetings should be shorter. {}.',
+])
+def test_contact_details_that_stand_apart_are_left_out_of_the_text(text):
+    for detail in ('editor@example.org', '@editor_2', '+31 6 1234 5678'):
+        finding = statement_checks.run('contact', text.format(detail), 'de')
+        assert finding == statement_checks.Finding(True, 'Meetings should be shorter.')
 
 
 def test_contact_advice_never_suggests_an_empty_draft_or_guesses_names():
@@ -435,6 +448,14 @@ def test_a_question_in_quotes_only_gets_the_question_hint():
     text = 'I think we should ask “why?”'
     assert statement_checks.run('question', text, 'en').noticed
     assert not statement_checks.run('framing', text, 'en').noticed
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en', 'Ask Dr Lane for help.'), ('en', 'Councillor de Vries should resign.'),
+    ('nl', 'Vraag het aan meneer Jansen of mail hem.'), ('fr', 'Demandez à Mme Martin.'),
+])
+def test_a_name_inside_a_sentence_gets_the_tip_without_a_text(language, text):
+    assert statement_checks.run('topic', text, language) == statement_checks.Finding(True)
 
 
 def test_multiple_details_yield_one_suggestion_without_reintroducing_a_name():
