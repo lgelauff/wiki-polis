@@ -645,7 +645,7 @@ def test_grouping_keeps_two_families_together_in_creation_order():
             )
             card = state['currentStatement']
             if card is None:
-                assert state['progress']['completed'] == len(DECK)
+                assert state['progress']['completed'] == len(DECK) - len(authored)
                 return cards
             cards.append(card)
             votes.append(card['id'])
