@@ -61,6 +61,17 @@ def test_create_edit_and_share_need_valid_input_and_confirmation(admin_client, a
     assert event.actor_participant_id == admin_participant.id
 
 
+def test_stale_replacement_preserves_another_admins_labels(admin_client, conversation):
+    shared = _create(admin_client, PILOT)
+    private = _create(admin_client, PRIVATE, conversation)
+    path = f'{ROOT}/conversations/{conversation.id}/labels'
+    assert admin_client.put(path, json={'labelIds': [shared]}).status_code == 400
+    response = admin_client.put(path, json={'labelIds': [shared], 'expectedLabelIds': []})
+    assert response.status_code == 409
+    assert ConversationLabel.query.one().label_id == private
+    assert AuditEvent.query.filter_by(operation='conversation.labels').count() == 1
+
+
 def test_replace_is_atomic_and_audited_and_delete_cascades(admin_client, admin_participant, conversation):
     other = Conversation(slug='other', title='Other', polis_id='other123')
     db.session.add(other)
@@ -69,23 +80,25 @@ def test_replace_is_atomic_and_audited_and_delete_cascades(admin_client, admin_p
     shared = _create(admin_client, PILOT)
     path = f'{ROOT}/conversations/{conversation.id}/labels'
     for ids in [[private, True], [private, 9999], [shared, shared], '1', None]:
-        assert admin_client.put(path, json={'labelIds': ids}).status_code == 400
+        assert admin_client.put(path, json={'labelIds': ids, 'expectedLabelIds': []}).status_code == 400
     assert not ConversationLabel.query.count()
-    for _ in range(2):
-        response = admin_client.put(path, json={'labelIds': [private, shared]})
+    for expected in [[], [shared, private]]:
+        response = admin_client.put(path, json={'labelIds': [private, shared], 'expectedLabelIds': expected})
         assert response.status_code == 200
     event = AuditEvent.query.filter_by(operation='conversation.labels').one()
     assert event.actor_participant_id == admin_participant.id
     assert event.detail == {'added': [private, shared], 'removed': []}
     assert event.conversation_id == conversation.id
-    assert admin_client.put(f'{ROOT}/conversations/{other.id}/labels', json={'labelIds': [shared]}).status_code == 200
+    assert admin_client.put(f'{ROOT}/conversations/{other.id}/labels', json={
+        'labelIds': [shared], 'expectedLabelIds': [],
+    }).status_code == 200
     catalog = admin_client.get(ROOT).json['data']
     assert [row['kind'] for row in catalog['labels']] == ['shared', 'site_admin']
     assert next(row for row in catalog['conversations'] if row['id'] == conversation.id)['labels'] == catalog['labels']
     assert admin_client.delete(f'{LABELS}/{shared}').status_code == 200
     assert ConversationLabel.query.one().label_id == private
     assert AuditEvent.query.filter_by(operation='label.delete').one().detail == {'count': 2}
-    assert admin_client.put(path, json={'labelIds': []}).status_code == 200
+    assert admin_client.put(path, json={'labelIds': [], 'expectedLabelIds': [private]}).status_code == 200
     assert not ConversationLabel.query.count()
 
 
