@@ -1519,7 +1519,8 @@ def _route_has_phase(conv, key: str) -> bool:
 def _in_cleanup_window(conv) -> bool:
     return (
         bool(conv.active)
-        and not bool(conv.phase_informed_voting)
+        # Advanced mode can leave participation open alongside Report.
+        and not (conv.phase_submission or conv.phase_argument_mapping or conv.phase_informed_voting)
         and bool(conv.phase_public_results)
         and conv.closed_at is None
     )
