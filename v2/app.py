@@ -9432,6 +9432,8 @@ def _register_routes(app: Flask) -> None:
             hashlib.sha256(code_verifier.encode()).digest()
         ).rstrip(b'=').decode()
 
+        # Under a new id: a browser still on a retired one could not save the state.
+        renew_session_id(session)
         state = secrets.token_urlsafe(32)
         session['oauth_state']         = state
         session['oauth_code_verifier'] = code_verifier

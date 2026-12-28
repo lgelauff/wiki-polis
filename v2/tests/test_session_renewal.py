@@ -67,6 +67,31 @@ def test_a_slow_request_cannot_undo_a_logout(app, client_on, participant):
     assert _state(client_on) == 'anonymous'
 
 
+def test_a_save_already_under_way_at_logout_does_not_restore_the_login(app, client_on, participant):
+    """It passed the check just before the logout, and is written just after it."""
+    login(client_on, participant.mw_username)
+    old = _cookie(client_on, app)
+    context, session = _begin(app, old)
+    session['next'] = '/changed'
+    client_on.post('/logout')
+    with context:
+        app.session_interface.backend.save_session(app, session, app.response_class())
+    _use(client_on, app, old)
+    assert _state(client_on) == 'anonymous'
+
+
+def test_a_login_can_start_from_a_retired_session(app, client_on, participant):
+    """The browser missed the logout's new cookie and logs in again at once."""
+    login(client_on, participant.mw_username)
+    old = _cookie(client_on, app)
+    client_on.post('/logout')
+    _use(client_on, app, old)
+    app.config['OAUTH_CLIENT_ID'] = 'cid'
+    client_on.get('/login')
+    with client_on.session_transaction() as session:
+        assert session['oauth_state']
+
+
 def test_login_does_not_keep_a_session_id_from_before(app, client_on):
     """Someone who knew the id from before the login must not share the login."""
     with client_on.session_transaction() as session:
