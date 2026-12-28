@@ -54,7 +54,7 @@ export function OwnContributions() {
   const retry = <button type="button" className="btn-small btn-muted"
     onClick={() => void view.refetch()}>{msg('conv-review-retry')}</button>;
   // A refresh may be for a new session. Never display previous data while it runs or fails.
-  if (view.isPending || view.isFetching) return <p role="status">{msg('common-loading')}</p>;
+  if (view.isPending || view.fetchStatus !== 'idle') return <p role="status">{msg('common-loading')}</p>;
   if (view.isError) return <p role="alert">
     {maintenanceCopy(msg, view.error) ?? msg('home-contrib-error')} {retry}
   </p>;

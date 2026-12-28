@@ -24,7 +24,7 @@ function Choices({slug}: {slug: string}) {
     onSettled: async () => { await view.refetch(); },
     retry: false,
   });
-  if (view.isPending || view.isFetching || save.isPending) return <p role="status">{msg('common-loading')}</p>;
+  if (view.isPending || view.fetchStatus !== 'idle' || save.isPending) return <p role="status">{msg('common-loading')}</p>;
   if (view.isError) return <p role="alert">{msg('recognition-error')} <button type="button"
     onClick={() => void view.refetch()}>{msg('conv-review-retry')}</button></p>;
   return <>
@@ -73,7 +73,7 @@ export function RecognitionPage() {
   return <LegacyShell title={title}>
     <main className="container">
       <h1>{title}</h1>
-      {valid && view.isFetching ? <p role="status">{msg('common-loading')}</p>
+      {valid && view.fetchStatus !== 'idle' ? <p role="status">{msg('common-loading')}</p>
         : valid && view.isSuccess ? <Credit content={view.data} /> : <p>{msg('recognition-unavailable')}</p>}
     </main>
   </LegacyShell>;

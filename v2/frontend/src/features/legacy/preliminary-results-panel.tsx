@@ -1,6 +1,7 @@
 import {useRef} from 'react';
-import {useSuspenseQuery} from '@tanstack/react-query';
+import {useQuery} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
@@ -44,8 +45,17 @@ function OpinionRows({statements, msg, marked = false}: {statements: Statement[]
 }
 
 export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
-  const {data} = useSuspenseQuery(resultsReportQuery(slug));
-  return <PreliminaryResults data={data} />;
+  const msg = useMessage();
+  // The direct workspace tab must recheck access even if a previous reader's
+  // report is cached. The canonical report route supplies its own checked copy.
+  const view = useQuery(resultsReportQuery(slug));
+  if (view.isError) {
+    const code = view.error instanceof ApiContractError ? view.error.code : null;
+    return <p role="alert">{code === 'forbidden' ? msg('results-join-required')
+      : code === 'conflict' ? msg('results-not-open') : msg('errorpage-500-title')}</p>;
+  }
+  if (view.isPending || view.fetchStatus !== 'idle') return <p role="status">{msg('common-loading')}</p>;
+  return <PreliminaryResults data={view.data} />;
 }
 
 /** The participant panel and the site admin's preview differ only in how they load data. */

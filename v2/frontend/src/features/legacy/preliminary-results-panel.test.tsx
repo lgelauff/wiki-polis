@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -52,9 +52,9 @@ function serveResults(statements: Statement[], personalLens = false) {
   }})));
 }
 
-function renderPanel(locale = 'en') {
+function renderPanel(locale = 'en', client = createQueryClient()) {
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <Suspense fallback={null}>
           <MessageProvider locale={locale}><LegacyPreliminaryResultsPanel slug="community-strategy" /></MessageProvider>
@@ -63,6 +63,18 @@ function renderPanel(locale = 'en') {
     </QueryClientProvider>,
   );
 }
+
+test('a refused workspace refresh removes the previous reader’s results', async () => {
+  const client = createQueryClient();
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}], true);
+  renderPanel('en', client);
+  await screen.findAllByText('Statement 1');
+  server.use(http.get('/api/v1/conversations/community-strategy/results', () =>
+    HttpResponse.json({error: {code: 'forbidden', message: 'No access'}}, {status: 403})));
+  await act(() => client.invalidateQueries({queryKey: ['results-report']}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(testMessages['results-join-required']!);
+  expect(screen.queryAllByText('Statement 1')).toHaveLength(0);
+});
 
 test('no own-vote line on the results, even for a participant with a recorded choice', async () => {
   serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}]);

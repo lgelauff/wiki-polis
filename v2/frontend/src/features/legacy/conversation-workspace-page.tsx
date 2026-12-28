@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
 
@@ -671,7 +671,9 @@ function scheduledTime(msg: Message, dateTime: (value: string) => string, at: st
   return `<time datetime="${escapeHtml(at)}" title="${escapeHtml(msg('conv-scheduled-tz-title'))}">${escapeHtml(dateTime(at))}</time>`;
 }
 
-function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined}) {
+function WorkspaceBody({data, csrfToken, routeTab, preliminaryResults}: {
+  data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined; preliminaryResults?: ReactNode;
+}) {
   const msg = useMessage();
   const dates = useDateFormat();
   const hashTab = useLocation().hash.replace(/^#tab-/, '') as WorkspaceTab;
@@ -711,7 +713,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
         <>
           {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}><TabSymbol tab={tab.key} />{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? (preliminaryResults ?? <LegacyPreliminaryResultsPanel slug={data.slug} />) : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}
@@ -719,7 +721,9 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   );
 }
 
-export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceTab} = {}) {
+export function ConversationWorkspacePage({initialTab, preliminaryResults}: {
+  initialTab?: WorkspaceTab; preliminaryResults?: ReactNode;
+} = {}) {
   const msg = useMessage();
   const slug = requiredSlug(useParams().slug);
   const location = useLocation();
@@ -752,7 +756,7 @@ export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceT
   return (
     <LegacyShell headerMode={data.space === 'demo' ? 'conversation-demo' : 'conversation-real'} headerCrumb={<ConversationCrumb data={data} />} title={msg('conv-doc-title', data.title)}>
       <HelpAvailable.Provider value={!data.accessLost && !data.practiceConsent}>
-        <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
+        <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} preliminaryResults={preliminaryResults} />
       </HelpAvailable.Provider>
     </LegacyShell>
   );
