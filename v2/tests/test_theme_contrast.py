@@ -77,9 +77,9 @@ def test_the_admin_console_has_dark_values_for_every_colour():
     light = next(declarations(rule) for rule in rules if rule.type == 'qualified-rule'
                  and tinycss2.serialize(rule.prelude).strip() == '.admin-shell')
     dark = next(declarations(root) for rule in rules
-                if rule.type == 'at-rule' and 'screen and (prefers-color-scheme: dark) and (forced-colors: none)' in tinycss2.serialize(rule.prelude)
+                if rule.type == 'at-rule' and 'screen and (forced-colors: none)' in tinycss2.serialize(rule.prelude)
                 for root in tinycss2.parse_rule_list(rule.content, skip_whitespace=True)
-                if tinycss2.serialize(root.prelude).strip() == '.admin-shell')
+                if tinycss2.serialize(root.prelude).strip() == ':root[data-theme="dark"] .admin-shell')
     colours = {name for name, value in light.items() if value.startswith('#')}
     assert set(dark) == colours
     # A colour written anywhere else would stay light.
