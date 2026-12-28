@@ -40,6 +40,13 @@ def test_reported_counts_leave_out_the_system_account(name, pids):
     assert 'pid = 0' not in query
 
 
+def test_the_deletion_check_leaves_out_the_system_account():
+    """Not a reported figure, but its passes are no responses there either: counting them
+    kept every consultation with a seeded statement from being deleted."""
+    assert polis_admin._VALID_VOTE_COUNT_SQL.count(_LOOKUP) == 1
+    assert 'WHERE sc.zid = v.zid AND sp.pid = v.pid)' in polis_admin._VALID_VOTE_COUNT_SQL
+
+
 def test_the_statement_counts_of_the_about_figures_are_unchanged():
     vd, statements = polis_admin._POLIS_STATS_SQL.split('ss AS (')
     assert _LOOKUP in vd and _LOOKUP not in statements
@@ -62,7 +69,7 @@ def test_the_moderation_filter_parameters_are_unchanged():
 
 @pytest.mark.parametrize('name', [
     # Work tools and a participant's own view, not reported figures.
-    '_VALID_VOTE_COUNT_SQL', '_FEATURED_CANDIDATES_SQL', '_STATEMENTS_SQL',
+    '_FEATURED_CANDIDATES_SQL', '_STATEMENTS_SQL',
     '_STATEMENT_FLAGS_SQL', '_PERSONAL_VOTES_SQL',
 ])
 def test_work_tool_queries_are_unchanged(name):
