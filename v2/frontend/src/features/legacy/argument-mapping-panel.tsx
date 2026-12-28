@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
+import {useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import {ApiContractError} from '../../api/client';
@@ -307,6 +307,15 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
   const stepOneSub = sideDone('pro')
     ? (sideDone('con') ? msg('conv-arg-step1-status-both') : msg('conv-arg-step1-status-for'))
     : (sideDone('con') ? msg('conv-arg-step1-status-against') : msg('conv-arg-step1-status-none'));
+  // The header holds the statement's flag control: using that does not fold the panel.
+  const toggleFromHeader = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target as Element).closest('.content-flag')) setExpanded(!expanded);
+  };
+  const toggleFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    setExpanded(!expanded);
+  };
   return (
     <ArgumentPanel
       text={card.statement.text}
@@ -315,7 +324,7 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
       headerProps={complete ? {
         role: 'button', tabIndex: 0, 'aria-expanded': expanded,
         'aria-label': expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria'),
-        onClick: () => setExpanded(!expanded),
+        onClick: toggleFromHeader, onKeyDown: toggleFromKeyboard,
       } : {}}
       flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: card.statement.id}} csrfToken={csrfToken} corner />}
       steps={<>

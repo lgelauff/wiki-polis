@@ -624,3 +624,25 @@ test('a stale action on the last card refreshes the deck and leaves a visible st
   await waitFor(() => expect(document.getElementById('fs-9')).toBeNull());
   expect(document.getElementById('fs-8')).not.toHaveAttribute('aria-hidden');
 });
+
+test('once every statement is done, the header opens the arguments again by mouse and keyboard', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+
+  const header = document.querySelector<HTMLElement>('#fs-9 .at-head')!;
+  expect(header).toHaveAttribute('role', 'button');
+  expect(header).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(header);
+  expect(header).toHaveAttribute('aria-expanded', 'true');
+  expect(document.getElementById('fs-9')).toHaveClass('at-panel--expanded');
+
+  // Reporting the statement, from inside the header, does not fold the panel.
+  fireEvent.click(header.querySelector('.content-flag-trigger')!);
+  expect(header).toHaveAttribute('aria-expanded', 'true');
+
+  fireEvent.keyDown(header, {key: 'Enter'});
+  expect(header).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.keyDown(header, {key: ' '});
+  expect(header).toHaveAttribute('aria-expanded', 'true');
+});
