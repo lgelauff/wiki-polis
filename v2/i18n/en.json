@@ -817,7 +817,7 @@
     "modlog-action-statement-rejected": "Statement rejected",
     "modlog-action-statement-waiting": "Statement returned to waiting",
     "modlog-action-setting-approved": "Approved when auto-approve was switched on",
-    "modlog-action-statement-corrected": "Featured statement corrected",
+    "modlog-action-statement-corrected": "Statement corrected",
     "modlog-action-report-regenerated": "Report regenerated",
     "modlog-statement-text-hidden": "text not shown",
     "modlog-action-argument-hidden": "Argument hidden",
