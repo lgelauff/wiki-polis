@@ -48,7 +48,7 @@ from services.admin_featured import (
     LastFeaturedSelectionProtected,
 )
 from services.admin_dashboard import LISTINGS
-from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, all_labels
+from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, StaleLabelSelection, all_labels
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
     ConversationSlugConflict, DUPLICATE_STATEMENT_CHOICES, DuplicateSeedStatementsUnavailable,
@@ -221,6 +221,8 @@ def register_admin_routes(
             return error_response('validation_failed', 'Check the label fields.', 400)
         except DuplicateLabel:
             return error_response('duplicate_label', 'That name is already in use.', 409)
+        except StaleLabelSelection:
+            return error_response('stale_labels', 'Labels changed. Refresh and retry.', 409)
         except SharingUnconfirmed:
             return error_response('confirm_sharing', 'Confirm sharing this label.', 409)
         return _no_store(jsonify({'data': {'labelId': label_id, 'catalog': resolve_admin_catalog()}})), status

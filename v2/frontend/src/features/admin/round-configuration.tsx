@@ -45,7 +45,7 @@ export function isConfiguration(value: unknown, catalog: Catalog): value is Conf
   return (argumentTarget === null || (typeof argumentTarget === 'number' && Number.isInteger(argumentTarget)
       && argumentTarget > 0 && argumentTarget <= 1000))
     && exactKeys(round, ['shortTitle', 'version', 'seedStatements', 'recommendationTier'])
-    && round.version === 1 && typeof round.shortTitle === 'string' && round.shortTitle.length <= 40
+    && round.version === 1 && typeof round.shortTitle === 'string' && Array.from(round.shortTitle).length <= 40
     && typeof round.recommendationTier === 'string' && ['simple', 'medium', 'complex'].includes(round.recommendationTier)
     && Array.isArray(round.seedStatements) && round.seedStatements.length <= 200
     && round.seedStatements.every((row) => exactKeys(row, ['text', 'meta'])
