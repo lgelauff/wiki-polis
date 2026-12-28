@@ -1063,6 +1063,7 @@
     "adminconv-delete-hasvotes": "This consultation has $1 valid {{PLURAL:$1|response|responses}} and cannot be deleted; archive it instead.",
     "adminconv-delete-archived": "This archived consultation has $1 valid {{PLURAL:$1|response|responses}} and cannot be deleted.",
     "adminconv-delete-btn": "Delete consultation",
+    "adminconv-deleted": "“$1” was deleted.",
     "adminconv-delete-published": "This consultation has been published and has $1 valid {{PLURAL:$1|response|responses}}; it cannot be deleted or archived.",
     "adminconv-archive-title": "Archive consultation",
     "adminconv-archive-desc": "Archiving stops this consultation without publishing a report. Results stay as they are. Any schedule is cleared, and reopening does not restore it.",

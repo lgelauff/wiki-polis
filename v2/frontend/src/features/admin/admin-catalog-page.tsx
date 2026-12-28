@@ -152,7 +152,16 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   // Each form's refusal is said at the form; the toast is for the row action (remove).
   const [createError, setCreateError] = useState<string | null>(null);
   const [grantError, setGrantError] = useState<string | null>(null);
-  const [toast, setToast] = useState<LegacyToastMessage | null>(null);
+  // A consultation deleted from its Overview lands here, with its title to name in the toast.
+  const location = useLocation();
+  const deletedTitle = (location.state as {deletedTitle?: string} | null)?.deletedTitle;
+  const [toast, setToast] = useState<LegacyToastMessage | null>(() => deletedTitle === undefined ? null : {
+    id: Date.now(), category: 'success', message: msg('adminconv-deleted', deletedTitle),
+  });
+  useEffect(() => {
+    // Taken off the history entry once read, so a reload does not say it again.
+    if (deletedTitle !== undefined) navigate({search: location.search}, {replace: true, state: null});
+  }, [deletedTitle, location.search, navigate]);
   const dismissToast = useCallback(() => setToast(null), []);
   const grantErrorId = useId();
   const [duplicate, setDuplicate] = useState<DuplicateDraft | null>(null);
@@ -161,7 +170,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const newFormRef = useRef<HTMLDetailsElement>(null);
   // Not useSearchParams: it brings a third-party polyfill URL into the bundle.
-  const searchParams = new URLSearchParams(useLocation().search);
+  const searchParams = new URLSearchParams(location.search);
 
   function replaceCatalog(catalog: Catalog) {
     queryClient.setQueryData<Catalog>(options.queryKey, catalog);

@@ -2,10 +2,11 @@ import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
+import {AdminCatalogPage} from './admin-catalog-page';
 import {AdminLifecyclePage} from './admin-lifecycle-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
@@ -197,6 +198,46 @@ const withPublicResults: Lifecycle = {...lifecycle, phase: {...lifecycle.phase, 
   ...lifecycle.phase.advancedControls,
   {key: 'public_results', label: 'Report', effect: 'x', active: true, requiresInitialization: false, initialized: true},
 ]}};
+
+test('deleting an empty consultation goes to the site admin dashboard, which says so', async () => {
+  let deletions = 0;
+  server.use(
+    http.get(TERMINATION_URL, () => HttpResponse.json({data: {
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+      deletion: {state: 'eligible', validVoteCount: 0, reason: 'No valid votes.'},
+      links: {self: TERMINATION_URL, lifecycle: '/admin/conversations/7'},
+    }})),
+    http.delete(LIFECYCLE_URL, () => {
+      deletions += 1;
+      return HttpResponse.json({data: {deleted: true, conversationId: 7, links: {admin: '/site-admin'}}});
+    }),
+  );
+  serve(lifecycle);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/admin/conversations/7']}>
+          <Suspense fallback={null}>
+            <MessageProvider locale="en">
+              <Routes>
+                <Route path="/admin/conversations/7" element={<AdminLifecyclePage conversationId={7} csrfToken="test-csrf-token" />} />
+                <Route path="/site-admin" element={<AdminCatalogPage csrfToken="test-csrf-token" />} />
+              </Routes>
+            </MessageProvider>
+          </Suspense>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', {name: 'Delete consultation'}, {timeout: 10_000}));
+
+    expect(await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1})).toBeVisible();
+    expect(screen.getAllByText('“Community strategy” was deleted.')[0]).toBeVisible();
+    expect(deletions).toBe(1);
+  } finally {
+    confirmation.mockRestore();
+  }
+});
 
 test('does not recommend archiving a published consultation with votes', async () => {
   server.use(http.get(TERMINATION_URL, () => HttpResponse.json({data: {
