@@ -78,23 +78,46 @@ _PERSONAL = _patterns({
 })
 
 
+# Stands in for a removed detail while deciding whether the rest is still a sentence.
+_MARK = '\0'
+
+
+def _without_details(marked: str) -> str | None:
+    """The draft without its marked details, or None where that could break a sentence.
+
+    Cutting a word from the middle of a sentence leaves a fragment such as “Ask or mail”
+    (#562). Offer a text only when each detail stands apart: alone in brackets, or closed
+    off from the words around it by punctuation or a line break.
+    """
+    marked = re.sub(rf'{_MARK}(?:[ \t]*{_MARK})+', _MARK, marked)
+    marked = re.sub(rf'[ \t]*(?:\({_MARK}\)|\[{_MARK}\]|<{_MARK}>)', '', marked)
+    parts = [part.strip(' \t') for part in marked.split(_MARK)]
+    for index, (before, after) in enumerate(zip(parts, parts[1:])):
+        apart_before = before.endswith(('.', '!', '?', '\n')) or (index == 0 and not before)
+        apart_after = (after.startswith(('.', ',', '!', '?', ';', ':', '\n'))
+                       or (index == len(parts) - 2 and not after))
+        if not (apart_before and apart_after):
+            return None
+    cleaned = ' '.join(part.lstrip('.,!?;: \t') if index else part
+                       for index, part in enumerate(parts))
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned).strip()
+    return cleaned if any(c.isalnum() for c in cleaned) else None
+
+
 def _details(text: str, language: str) -> tuple[bool, bool, str | None]:
     """Remove recognized details together, without returning the matches."""
-    def remove(match: re.Match[str]) -> str:
+    def mark(match: re.Match[str]) -> str:
         value = match.group()
         # Avoid common dates, years and short numeric quantities.
-        return '' if '@' in value or sum(c.isdigit() for c in value) >= 9 else value
+        return _MARK if '@' in value or sum(c.isdigit() for c in value) >= 9 else value
 
-    without_contact = _CONTACT.sub(remove, text)
+    without_contact = _CONTACT.sub(mark, text)
     names = _NAME.get(language)
-    cleaned = names.sub('', without_contact) if names else without_contact
-    contact, named = text != without_contact, without_contact != cleaned
+    marked = names.sub(_MARK, without_contact) if names else without_contact
+    contact, named = text != without_contact, without_contact != marked
     if not contact and not named:
         return False, False, None
-    cleaned = re.sub(r'\(\s*\)|\[\s*\]|<\s*>', '', cleaned)
-    cleaned = re.sub(r'[ \t]+([.,!?;:])', r'\1', cleaned)
-    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned).strip().lstrip('.,;: ')
-    return contact, named, cleaned if any(c.isalnum() for c in cleaned) else None
+    return contact, named, _without_details(marked)
 
 
 def _contact(text: str, language: str) -> Finding:
