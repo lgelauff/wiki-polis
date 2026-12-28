@@ -89,23 +89,25 @@ def test_a_request_with_the_old_id_does_not_replace_the_new_cookie(app, client_o
 
     late = app.test_client()
     _use(late, app, old)
-    g.pop('participant', None)
-    g.pop('csrf_token', None)
-    response = late.get('/api/v1/session')
-    assert response.get_json()['data']['state'] == 'anonymous'
-    assert 'Set-Cookie' not in response.headers
+    assert _state(late) == 'anonymous'
+    assert _cookie(late, app) == old  # no other session cookie was sent
 
 
-def test_a_browser_that_missed_the_new_cookie_gets_a_fresh_session(app, client_on, participant):
+def test_a_browser_that_missed_the_new_cookie_can_still_send_forms(app, client_on, participant):
     login(client_on, participant.mw_username)
     old = _cookie(client_on, app)
     client_on.post('/logout')
 
     late = app.test_client()
     _use(late, app, old)
+    app.config['WTF_CSRF_ENABLED'] = True
     with patch('session_renewal._RETIRED_GRACE_SECONDS', -1):
-        assert _state(late) == 'anonymous'
-    assert _cookie(late, app) != old
+        g.pop('participant', None)
+        g.pop('csrf_token', None)
+        token = late.get('/api/v1/session').get_json()['data']['csrfToken']
+        response = late.post('/api/v1/conversations/missing/access-code',
+                             headers={'X-CSRFToken': token}, json={'code': 'wrong'})
+    assert response.status_code == 404  # past the token check, which answers 400
 
 
 def test_an_ordinary_request_keeps_its_session(app, client_on, participant):
