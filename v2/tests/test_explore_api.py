@@ -1033,3 +1033,26 @@ def test_explore_review_keeps_answered_state_when_choices_unavailable(
     assert data['progress']['allDone']
     assert data['answers'][0]['voted'] is True
     assert data['answers'][0]['choice'] is None
+
+
+def test_progress_leaves_out_the_participants_own_statements():
+    def state(votes):
+        return build_explore_state(
+            statements_payload={
+                str(tid): {'id': tid, 'text': f'Statement {tid}'} for tid in range(1, 6)
+            },
+            participant_payload={'votes': votes, 'statements': [4, 5]},
+            ordering_key='stable-participant',
+            new_statement_unlock_at=3,
+            new_statement_max=3,
+            new_statements_used=2,
+        )
+
+    part = state([1, 2])
+    assert part['progress'] == {'completed': 2, 'total': 3, 'remaining': 1, 'allDone': False}
+    # Own statements do not stand in for the responses that unlock another one.
+    assert part['newStatement']['unlocked'] is False
+    # Polis may list the author's automatic vote; it is still not a response.
+    done = state([1, 2, 3, 4])
+    assert done['progress'] == {'completed': 3, 'total': 3, 'remaining': 0, 'allDone': True}
+    assert done['newStatement']['unlocked'] is True

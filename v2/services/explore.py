@@ -617,8 +617,11 @@ def build_explore_state(
             families, last_roots=last_roots,
         )
         current = unanswered[0] if unanswered else None
-    total = len(statements)
-    completed = sum(statement['id'] in completed_ids for statement in statements)
+    # The participant's own statements are never served to them, so they are neither
+    # to answer nor answered: "14 / 14" after 12 responses would count two they never gave.
+    to_answer = {statement['id'] for statement in statements} - authored
+    total = len(to_answer)
+    completed = len(to_answer & voted)
     effective_unlock = min(new_statement_unlock_at, total or new_statement_unlock_at)
     new_statement_unlocked = completed >= effective_unlock or current is None
     quota_remaining = max(0, new_statement_max - new_statements_used)
