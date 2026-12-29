@@ -159,7 +159,7 @@ test('opinion groups sit in the landscape, marked experimental', async () => {
 test('Highlights: statements whose agreement rose by 10 points or more, largest first, and the opinion groups', async () => {
   const rise = (id: number, number: number, before: ReturnType<typeof tally>, after: ReturnType<typeof tally>, shift: number | null = null) =>
     ({...statement(id, number, after, shift), initial: before});
-  renderReport({...base, answerPairs: undefined, statements: [
+  renderReport({...base, statements: [
     rise(1, 7, tally(50, 0, 50), tally(60, 0, 40)),
     rise(2, 4, tally(50, 0, 50), tally(59, 0, 41), 20),  // 9 points: left out, whatever the tested shift says
     rise(3, 9, tally(30, 0, 70), tally(65, 0, 35)),
