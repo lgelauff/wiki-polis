@@ -30,6 +30,8 @@ const HIGHLIGHT_ROWS = 3;
 const SECTION_ROWS = 5;
 /** Where people split: both sides at least a quarter of the responses (mock-up v3). */
 const SPLIT_SHARE = 25;
+/** The rise in agreement, in percentage points, that Highlights lists (owner, 2026-12-29: 10 for now). */
+const RISE_POINTS = 10;
 
 /** A phase symbol, always in its circle. The name is said once in the timeline and by the
  *  Highlights heading; elsewhere it comes on hover, tap or focus. */
@@ -84,13 +86,17 @@ function rankSplit(report: Report) {
 /** Where people split, for the two statements the opinion landscape opens on (#729). */
 export const mostDivisive = rankSplit;
 
-/** Statements that gained support between the rounds: a positive tested shift (#728),
- *  the largest first, ties by statement number. */
-function rankGained(report: Report) {
+/** Statements whose share of agree rose by at least RISE_POINTS from Explore to the informed
+ *  opinion round: the largest rise first, ties by statement number. It compares the whole
+ *  percentages the table shows, so the two always match; it is not a significance test. */
+function rankRisen(report: Report) {
   if (shownRounds(report).length < 2) return [];
-  return report.statements.flatMap((statement, order) => (statement.agreementShift ?? 0) > 0 ? [{statement, order}] : [])
-    .sort((left, right) => right.statement.agreementShift! - left.statement.agreementShift! || byNumber(left, right))
-    .map(({statement}) => statement);
+  return report.statements.flatMap((statement, order) => {
+    const [before, after] = [statement.initial?.percentages, statement.informed?.percentages];
+    if (!before || !after) return [];
+    const rise = percentMidpoint(after.agree) - percentMidpoint(before.agree);
+    return rise >= RISE_POINTS ? [{statement, order, rise}] : [];
+  }).sort((left, right) => right.rise - left.rise || byNumber(left, right)).map(({statement}) => statement);
 }
 
 /** The featured statements the server sent arguments for (#729). */
@@ -270,7 +276,7 @@ export function ReportHighlights({report}: {report: Report}) {
   const agree = majority.filter((statement) => statement.clearMajority!.side === 'for');
   const disagree = majority.filter((statement) => statement.clearMajority!.side === 'against');
   const split = rankSplit(report);
-  const gained = rankGained(report);
+  const risen = rankRisen(report);
   const majorityLine = agree.length && disagree.length ? msg('report-hl-majority-both', agree.length, disagree.length)
     : agree.length ? msg('report-hl-majority-agree', agree.length)
     : disagree.length ? msg('report-hl-majority-disagree', disagree.length)
@@ -302,11 +308,11 @@ export function ReportHighlights({report}: {report: Report}) {
         </>}
       </li>
       {shownRounds(report).length > 1 && <li>
-        <p className="report-hl-line"><strong>{gained.length ? msg('report-hl-gained', gained.length) : msg('report-hl-gained-none')}</strong></p>
-        {gained.length > 0 && <>
+        <p className="report-hl-line"><strong>{risen.length ? msg('report-hl-risen', risen.length, RISE_POINTS) : msg('report-hl-risen-none', RISE_POINTS)}</strong></p>
+        {risen.length > 0 && <>
           <p className="report-hl-meta"><HighlightPhases report={report} /><Details target={report.answerChanges ? 'report-changed' : 'report-responses'} /></p>
-          <HighlightTable report={report} statements={gained.slice(0, HIGHLIGHT_ROWS)} side="agree" />
-          {more(gained, report.answerChanges ? 'report-changed' : 'report-responses')}
+          <HighlightTable report={report} statements={risen.slice(0, HIGHLIGHT_ROWS)} side="agree" />
+          {more(risen, report.answerChanges ? 'report-changed' : 'report-responses')}
         </>}
       </li>}
       {report.opinionGroups.length > 0 && <GroupsHighlight report={report} />}
