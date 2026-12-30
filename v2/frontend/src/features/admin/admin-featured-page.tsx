@@ -20,7 +20,7 @@ import {StatementProvenance} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
-import {displayStatementNumber} from '../../statement-number';
+import {displayStatementNumber, statementIdFromNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminFeaturedWorkspace'];
 type Selected = components['schemas']['AdminFeaturedSelection'];
@@ -265,8 +265,8 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
   }
   function submitManual(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const id = Number(manualId);
-    if (Number.isInteger(id) && id >= 0) select(id, 'manual');
+    const number = Number(manualId);
+    if (Number.isInteger(number) && number >= 1) select(statementIdFromNumber(number), 'manual');
   }
 
   return (
@@ -314,7 +314,7 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
           <form onSubmit={submitManual}>
             <input type="hidden" name="csrf_token" value={csrfToken} />
             <label className="admin-field admin-field--short">{msg('featured-label-number')}
-              <input type="number" name="tid" min="0" required className="admin-mono" value={manualId}
+              <input type="number" name="tid" min="1" required className="admin-mono" value={manualId}
                 {...(manualError ? {'aria-invalid': true, 'aria-describedby': manualErrorId} : {})}
                 onChange={(event) => setManualId(event.target.value)} />
             </label>
