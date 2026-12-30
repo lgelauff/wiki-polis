@@ -454,6 +454,7 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 | Readiness checklist | "Move on" POST with any unchecked / unmet precondition | 409 `readiness_unconfirmed` / `readiness_blocked` |
 | Non-linear state in simple mode | Simple advance while multiple flags are on | 409 `nonlinear_phase_state` |
 | Already final | Simple advance at public results | 409 `final_phase` |
+| Phases changed since the page was read | "Move on" or an Advanced save from a page that shows older phases | 409 `transition_conflict` |
 | Publishing — window | Publish outside the Report window: there is no early publish (owner, 2026-12-24) | 409 `publication_unavailable`; a request with a `phaseRoute` is 400 `validation_failed` |
 | Publishing — status | Publish on a closed or archived conversation | 409 `conversation_closed` |
 | Publishing — readiness | Publish with an unconfirmed readiness check | 409 `readiness_unconfirmed` |

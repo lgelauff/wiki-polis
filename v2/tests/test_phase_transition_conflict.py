@@ -81,3 +81,44 @@ def test_a_source_phase_that_is_no_key_is_refused(admin_client, conversation, va
 
     assert response.status_code == 400
     assert response.get_json()['error']['code'] == 'validation_failed'
+
+
+def test_an_advanced_save_from_older_phases_gets_a_conflict_and_changes_nothing(
+    admin_client, conversation,
+):
+    # The page showed Explore; the round has moved to Featured selection since.
+    conversation.phase_personal_results = True
+    db.session.commit()
+
+    response = admin_client.put(PHASE.format(conversation.id) + 's', json={
+        'activeKeys': ['submission', 'argument_mapping'], 'sourceActiveKeys': ['submission'],
+    })
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'transition_conflict'
+    db.session.refresh(conversation)
+    assert conversation.phase_personal_results and not conversation.phase_submission
+    assert AuditEvent.query.filter_by(operation='phase.set').count() == 0
+
+
+def test_an_advanced_save_from_the_current_phases_is_saved(admin_client, conversation):
+    conversation.phase_submission = True
+    db.session.commit()
+
+    with patch('app.PolisServerClient.set_vis_type', return_value=True):
+        response = admin_client.put(PHASE.format(conversation.id) + 's', json={
+            'activeKeys': ['submission', 'argument_mapping'], 'sourceActiveKeys': ['submission'],
+        })
+
+    assert response.status_code == 200
+    db.session.refresh(conversation)
+    assert conversation.phase_submission and conversation.phase_argument_mapping
+
+
+@pytest.mark.parametrize('value', ['submission', [7], ['submission', 'submission'], None])
+def test_source_phases_that_are_no_key_set_are_refused(admin_client, conversation, value):
+    response = admin_client.put(PHASE.format(conversation.id) + 's',
+                                json={'activeKeys': [], 'sourceActiveKeys': value})
+
+    assert response.status_code == 400
+    assert response.get_json()['error']['code'] == 'validation_failed'

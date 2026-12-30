@@ -3,7 +3,7 @@ import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {AdminArgumentsPage, possibleDuplicates} from './admin-arguments-page';
@@ -534,4 +534,43 @@ test('a moderator can keep one visible argument and restore the other with its o
   fireEvent.click(restore);
   expect(await screen.findByRole('button', {name: 'Hide #21 as a duplicate of #20'})).toBeVisible();
   expect(sent[1]).toEqual({body: {hidden: false}, csrf});
+});
+
+test('hiding or deleting an argument moves focus to the next row and is announced', async () => {
+  const url = new URL('/api/v1/admin/conversations/7/', globalThis.location.origin).toString();
+  const argument = (id: number) => ({id, side: 'pro', body: `Argument body ${id}`, proposerPseudonym: null, hidden: false, createdAt: null});
+  let rows = [argument(1), argument(2), argument(3)];
+  const {data} = await (await fetch(`${url}featured-statements`)).json() as {data: components['schemas']['AdminFeaturedWorkspace']};
+  server.use(
+    http.get(`${url}featured-statements`, () => HttpResponse.json({data: {...data, selected: [{...data.selected[0], arguments: rows}]}})),
+    http.put(`${url}featured-arguments/:id`, ({params}) => {
+      rows = rows.map((row) => row.id === Number(params.id) ? {...row, hidden: true} : row);
+      return HttpResponse.json({data: {}});
+    }),
+    http.delete(`${url}featured-arguments/:id`, ({params}) => {
+      rows = rows.filter((row) => row.id !== Number(params.id));
+      return HttpResponse.json({data: {}});
+    }),
+  );
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />, '/admin/conversations/7/content/arguments');
+    await screen.findByText('Argument body 3', {}, {timeout: 10_000});
+    const announced = () => document.querySelector('.admin-shell__announcer[aria-live="polite"]')!.textContent;
+    const button = (name: string) => page().getByRole('button', {name});
+
+    fireEvent.click(button('Delete — Argument body 3'));
+    await waitFor(() => expect(button('Hide — Argument body 2')).toHaveFocus());
+    expect(announced()).toContain('3');
+
+    fireEvent.change(page().getByLabelText('Show arguments'), {target: {value: 'visible'}});
+    fireEvent.click(button('Hide — Argument body 2'));
+    await waitFor(() => expect(button('Hide — Argument body 1')).toHaveFocus());
+    expect(announced()).toContain('2');
+
+    fireEvent.click(button('Delete — Argument body 1'));
+    await waitFor(() => expect(page().getByRole('status')).toHaveFocus());
+  } finally {
+    confirmation.mockRestore();
+  }
 });

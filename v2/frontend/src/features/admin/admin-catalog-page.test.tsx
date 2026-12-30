@@ -625,7 +625,7 @@ test('reviewing a request opens a private draft and assigning the requester is o
   renderPage();
   const heading = await screen.findByRole('heading', {name: 'Consultation requests (1)'});
   fireEvent.click(heading.closest('summary')!);
-  fireEvent.click(screen.getByRole('button', {name: 'Review and create'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Review and create — Town trees'}));
   expect(screen.getByLabelText('Title')).toHaveValue('Town trees');
   expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
   const role = screen.getByRole('checkbox', {name: 'Make Editor an organizer of this consultation'});
@@ -633,4 +633,118 @@ test('reviewing a request opens a private draft and assigning the requester is o
   fireEvent.click(role);
   expect(role).not.toBeChecked();
   expect(screen.queryByDisplayValue('A private planning note')).toBeNull();
+});
+
+/** What the shell's live region says. */
+const announced = () => document.querySelector('.admin-shell__announcer[aria-live="polite"]')!;
+
+test('hiding a consultation moves focus to the next row, then to the heading, and is announced', async () => {
+  let rows = [row(1), row(2)];
+  serve(rows);
+  server.use(http.put(`${CATALOG_URL}/conversations/:id/listing`, ({params}) => {
+    rows = rows.map((item) => item.id === Number(params.id)
+      ? {...item, dashboard: {...item.dashboard, listing: 'hidden'}} : item);
+    return HttpResponse.json({data: {...adminCatalogFixture(), conversations: rows}});
+  }));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', {name: 'Hide — Consultation 1'}, {timeout: 10_000}));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Labels — Consultation 2'})).toHaveFocus());
+  expect(announced()).toHaveTextContent('Consultation 1');
+  fireEvent.click(screen.getByRole('button', {name: 'Hide — Consultation 2'}));
+  await waitFor(() => expect(document.getElementById('admin-convs-heading')).toHaveFocus());
+});
+
+type Request = NonNullable<components['schemas']['AdminCatalog']['organizerRequests']>[number];
+const request = (id: number, title: string): Request => (
+  {id, username: `Editor ${id}`, purpose: 'Notes', reason: null, status: 'pending', title});
+
+/** Serves these requests and applies each review to them, as the server does. */
+function serveRequests(initial: Request[]) {
+  let rows = initial;
+  const sent: unknown[] = [];
+  server.use(
+    http.get(CATALOG_URL, () => HttpResponse.json({data: {...adminCatalogFixture(), organizerRequests: rows}})),
+    http.put(`${CATALOG_URL}/consultation-requests/:id`, async ({params, request: sentRequest}) => {
+      const body = await sentRequest.json() as {action: string};
+      sent.push(body);
+      rows = body.action === 'block'
+        ? rows.map((item) => item.id === Number(params.id) ? {...item, status: 'blocked'} : item)
+        : rows.filter((item) => item.id !== Number(params.id));
+      return HttpResponse.json({data: {status: 'declined', title: '', reason: null}});
+    }),
+  );
+  return sent;
+}
+
+test('reviewing a request keeps the focus in the list and is announced', async () => {
+  serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    fireEvent.click(screen.getAllByRole('button', {name: /^Decline request/})[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', {name: /^Review and create/})).toHaveLength(1));
+    expect(screen.getByRole('button', {name: /^Review and create/})).toHaveFocus();
+    expect(announced()).toHaveTextContent('Town trees');
+
+    // Blocking swaps the row's buttons for one; allowing requests again empties the list.
+    fireEvent.click(screen.getByRole('button', {name: /^Decline and block/}));
+    await waitFor(() => expect(screen.getByRole('button', {name: /^Allow new requests/})).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', {name: /^Allow new requests/}));
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('Editor 9'));
+    expect(document.activeElement).not.toBe(document.body);
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('"Review and create" asks before it replaces a form with something in it', async () => {
+  serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    const start = () => screen.getAllByRole('button', {name: /^Review and create/});
+    const title = () => screen.getByLabelText('Title');
+    // Nothing typed yet, or only what a request filled in: no question.
+    fireEvent.click(start()[0]!);
+    fireEvent.click(start()[1]!);
+    expect(title()).toHaveValue('River paths');
+    expect(confirmation).not.toHaveBeenCalled();
+
+    fireEvent.change(title(), {target: {value: 'My own title'}});
+    fireEvent.click(start()[0]!);
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(title()).toHaveValue('My own title');
+
+    confirmation.mockReturnValue(true);
+    fireEvent.click(start()[0]!);
+    expect(title()).toHaveValue('Town trees');
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('each request control names its request, and declining asks first', async () => {
+  const sent = serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    const queue = within(document.getElementById('organizer-requests')!);
+    for (const role of ['button', 'textbox'] as const) {
+      const names = queue.getAllByRole(role).map((control) => control.getAttribute('aria-label'));
+      expect(new Set(names).size).toBe(names.length);
+      for (const name of names) expect(name).toMatch(/ — (Town trees|River paths)$/);
+    }
+    const decline = queue.getByRole('button', {name: 'Decline request — River paths'});
+    fireEvent.click(decline);
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(sent).toEqual([]);
+    confirmation.mockReturnValue(true);
+    fireEvent.click(decline);
+    await waitFor(() => expect(sent).toEqual([{action: 'decline', reason: ''}]));
+  } finally {
+    confirmation.mockRestore();
+  }
 });

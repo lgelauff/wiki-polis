@@ -17,6 +17,23 @@ them:
 - **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
 - **Check PDF rendering on staging** (**not live yet**) → [Offline WeasyPrint preflight](docs/guide_pdf-preflight.md).
 
+## Copies that show waiting statements
+
+A duplicate of a consultation that approves statements automatically used to get a Polis
+conversation that shows waiting statements to participants. New copies are right; list the
+older ones inside the webservice shell, and correct them one at a time:
+
+```bash
+# Read-only. Tab-separated: slug, approval setting, number of statements waiting now.
+flask --app app waiting-visible
+
+# Hide waiting statements in one consultation. Approves or hides nothing itself.
+flask --app app waiting-visible --fix <slug>
+```
+
+Do not use the approval setting on the console for this: changing it in such a consultation
+approves every waiting statement first, including those a moderator sent back to waiting.
+
 ## Seeds stored escaped before #616
 
 Until #616, organizer seed statements were HTML-escaped before they were sent to Polis,

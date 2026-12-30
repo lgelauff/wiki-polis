@@ -3106,6 +3106,8 @@ export interface components {
         };
         AdminAdvancedPhasesRequest: {
             activeKeys: string[];
+            /** @description The active phase keys the page started from. When they have changed since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check. */
+            sourceActiveKeys?: string[];
         };
         AdminAdvancedPhasesResponse: {
             data: {
@@ -11567,6 +11569,15 @@ export interface operations {
             };
             /** @description Global admin permission required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description transition_conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -87,3 +87,29 @@ test('the public filter omits the time column and distinguishes the automatic ac
 test('CSV quotes multiline names and prevents spreadsheet formula execution', () => {
   expect(csv([['=123', ' @test', 'a,"b"\nc', null]])).toBe("'=123,' @test,\"a,\"\"b\"\"\nc\",\r\n");
 });
+
+test('a failed request keeps the page and its filters, and can be tried again', async () => {
+  let broken = false;
+  const calls: string[] = [];
+  server.use(http.get(endpoint, ({request}) => {
+    calls.push(new URL(request.url).search);
+    return broken ? HttpResponse.json({error: {code: 'server_error', message: 'x'}}, {status: 500})
+      : HttpResponse.json({data});
+  }));
+  show();
+  await screen.findByText('Statement #1');
+  broken = true;
+  fireEvent.change(screen.getByRole('combobox', {name: 'Category'}), {target: {value: 'roles'}});
+
+  const alert = await screen.findByRole('alert', {}, {timeout: 10_000});
+  expect(screen.getByRole('heading', {level: 1})).toBeVisible();
+  expect(screen.getByRole('combobox', {name: 'Category'})).toHaveValue('roles');
+  // The rows of the other filter are not passed off as this one's.
+  expect(screen.queryByText('Statement #1')).toBeNull();
+
+  broken = false;
+  fireEvent.click(within(alert).getByRole('button'));
+  expect(await screen.findByText('Statement #1')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(calls.at(-1)).toContain('category=roles');
+}, 20_000);

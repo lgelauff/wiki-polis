@@ -9,6 +9,7 @@ import {displayStatementNumber} from '../../statement-number';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {ArgumentLine} from './admin-argument-line';
 import {contentTabs} from './admin-content-tabs';
+import {useRowFocus} from './admin-row-focus';
 import {AdminShell} from './admin-shell';
 import {AdminTabStrip} from './admin-tab-strip';
 
@@ -66,6 +67,7 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
     .filter(({argument, hint}) => (!duplicates || hint) && argument.body.toLowerCase().includes(term))
     .filter(({parent, argument}) => filter === 'all' || (argument.hidden || parent.hidden) === (filter === 'hidden'))
     .sort((a, b) => b.argument.id - a.argument.id);
+  const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map(({argument}) => argument.id));
   return <AdminShell title={msg('adminconv-doc-title', lifecycle.conversation.title)}
     data={lifecycle} gatingType={settings.conversation.gatingType}
     section="content" subPage={msg('featured-arguments-label')}
@@ -91,8 +93,8 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
           </label>
         </div>
         {duplicates && <p className="admin-note">{msg('admin-argument-duplicate-help')}</p>}
-        {rows.length ? <ul className="admin-rows">
-          {rows.map(({parent, argument, hint}) => <li key={argument.id} className="admin-row">
+        {rows.length ? <ul className="admin-rows" ref={listRef}>
+          {rows.map(({parent, argument, hint}) => <li key={argument.id} data-row-id={argument.id} className="admin-row">
             <div className="admin-row__context">
               #{displayStatementNumber(parent.statementId)} <bdi>{parent.text}</bdi>
               {parent.hidden && <> · {msg('admin-arguments-parent-hidden')}</>}
@@ -102,12 +104,17 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
               <ArgumentLine argument={argument} conversationId={conversationId} csrfToken={csrfToken}
                 duplicateOf={duplicates && hint && !hint.hidden && !parent.hidden ? hint.id : undefined}
                 refresh={() => refreshContent(client, conversationId, lifecycle.conversation.slug)}
+                onDone={(change) => {
+                  // Hiding or unhiding takes the row off the list only under the other filter;
+                  // under a hidden statement an argument counts as hidden either way.
+                  if (change === 'deleted' || (filter !== 'all' && !parent.hidden)) rowRemoved(argument.id);
+                }}
                 showError={(message) => setToast({id: Date.now(), category: 'error', message})} />
               {hint && <p className="admin-row__note">#{hint.id} · {msg('admin-argument-similar', hint.body)}</p>}
             </div>
           </li>)}
-        </ul> : <p className="admin-empty" role="status">{msg('admin-arguments-empty')}</p>}
-      </> : <p className="admin-empty">{msg('featured-no-args')}</p>}
+        </ul> : <p className="admin-empty" role="status" ref={emptyRef} tabIndex={-1}>{msg('admin-arguments-empty')}</p>}
+      </> : <p className="admin-empty" ref={emptyRef} tabIndex={-1}>{msg('featured-no-args')}</p>}
     </div>
   </AdminShell>;
 }

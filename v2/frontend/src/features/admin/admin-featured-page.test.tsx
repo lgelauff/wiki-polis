@@ -266,3 +266,27 @@ test('an empty advice view explains the server thresholds and still allows manua
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.getByRole('spinbutton', {name: '(featured-label-number)'})).toBeVisible();
 });
+
+test('the typed number features the statement shown with that number', async () => {
+  serve(workspace([]));
+  const sent: string[] = [];
+  server.use(http.put(`${FEATURED_URL}/:statementId`, ({params}) => {
+    sent.push(String(params.statementId));
+    return HttpResponse.json({error: {code: 'not_found', message: 'x'}}, {status: 404});
+  }));
+  renderAsQqx();
+  renderPage();
+
+  // #12 on every console page is Polis statement 11.
+  const field = await screen.findByRole('spinbutton', {name: '(featured-label-number)'}, {timeout: 10_000});
+  expect(field).toHaveAttribute('min', '1');
+  fireEvent.change(field, {target: {value: '12'}});
+  fireEvent.click(screen.getByRole('button', {name: '(featured-addnumber-heading)'}));
+  await waitFor(() => expect(sent).toEqual(['11']));
+
+  // There is no statement #0: nothing is sent.
+  await screen.findByRole('alert');
+  fireEvent.change(field, {target: {value: '0'}});
+  fireEvent.submit(field.closest('form')!);
+  expect(sent).toEqual(['11']);
+});

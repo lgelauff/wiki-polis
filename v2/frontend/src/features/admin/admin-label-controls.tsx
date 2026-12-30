@@ -6,6 +6,7 @@ import type {components} from '../../api/schema';
 import {adminCatalogQuery, deleteAdminLabel, postAdminLabel, putAdminLabel, putConversationLabels} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
+import {useRowFocus} from './admin-row-focus';
 import {LabelChip, labelKind, palette, type Label} from './consultation-labels';
 
 type Catalog = components['schemas']['AdminCatalog'];
@@ -128,7 +129,9 @@ export function LabelPicker({row, catalog, csrfToken}: Controls & {row: Row}) {
   </div>;
 }
 
-function EditLabel({label, count, csrfToken}: {label: Label; count: number; csrfToken: string}) {
+function EditLabel({label, count, csrfToken, onDeleted}: {
+  label: Label; count: number; csrfToken: string; onDeleted: () => void;
+}) {
   const msg = useMessage();
   const [draft, setDraft] = useState<Label | null>(null);
   const {mutate, isPending, failure, reset} = useLabelChange();
@@ -153,11 +156,11 @@ function EditLabel({label, count, csrfToken}: {label: Label; count: number; csrf
 
   function remove() {
     if (window.confirm(msg('admin-labels-delete-confirm', label.name, count))) {
-      mutate({send: () => deleteAdminLabel(label.id, csrfToken)});
+      mutate({send: () => deleteAdminLabel(label.id, csrfToken), done: onDeleted});
     }
   }
 
-  return <li className="admin-row">
+  return <li className="admin-row" data-row-id={label.id}>
     <LabelChip label={draft ?? label} />
     {draft ? <form onSubmit={save} className="label-editor">
       <label className="admin-field">{msg('admin-labels-name')}
@@ -192,15 +195,21 @@ function EditLabel({label, count, csrfToken}: {label: Label; count: number; csrf
 
 export function LabelManager({catalog, csrfToken}: Controls) {
   const msg = useMessage();
+  const announce = useAnnounce();
+  const {listRef, emptyRef, rowRemoved} = useRowFocus(catalog.labels.map((label) => label.id));
   const counts = new Map<number, number>();
   for (const row of catalog.conversations) {
     for (const {id} of row.labels) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return <details className="admin-form admin-fold">
     <summary><h2>{msg('admin-labels-heading')}</h2></summary>
-    {catalog.labels.length > 0 ? <ul className="admin-rows">
+    {catalog.labels.length > 0 ? <ul className="admin-rows" ref={listRef}>
       {catalog.labels.map((label) =>
-        <EditLabel key={label.id} label={label} count={counts.get(label.id) ?? 0} csrfToken={csrfToken} />)}
-    </ul> : <p className="admin-note">{msg('admin-labels-empty')}</p>}
+        <EditLabel key={label.id} label={label} count={counts.get(label.id) ?? 0} csrfToken={csrfToken}
+          onDeleted={() => {
+            rowRemoved(label.id);
+            announce?.(msg('admin-labels-deleted', label.name));
+          }} />)}
+    </ul> : <p className="admin-note" ref={emptyRef} tabIndex={-1}>{msg('admin-labels-empty')}</p>}
   </details>;
 }

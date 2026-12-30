@@ -417,3 +417,20 @@ def test_practice_duplicated_as_real_leaves_the_practice_one_as_it_is(admin_clie
 def test_settings_say_a_site_admin_may_duplicate(admin_client, source):
     data = admin_client.get(f'/api/v1/admin/conversations/{source.id}/settings').get_json()
     assert data['data']['capabilities']['duplicate'] is True
+
+
+def test_a_copy_of_an_auto_approving_consultation_hides_waiting_statements(
+    app, admin_client, source,
+):
+    """Proto approves each statement itself, so Polis must hide the waiting ones (strict)."""
+    app.config.update({
+        'POLIS_SERVER_URL': 'http://polis.test', 'POLIS_ADMIN_EMAIL': 'admin@example.org',
+        'POLIS_ADMIN_PASSWORD': 'test-password',
+    })
+    with patch('app.PolisServerClient.create_conversation', return_value='copy1234567') as create:
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, polisId=None))
+
+    assert response.status_code == 201
+    create.assert_called_once_with('The copy', strict_moderation=True)
+    assert _copy().statement_moderation_policy == 'auto_approve'

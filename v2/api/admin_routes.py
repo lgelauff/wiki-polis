@@ -1287,11 +1287,11 @@ def register_admin_routes(
     @bp.put('/admin/conversations/<int:conversation_id>/phases')
     def put_admin_conversation_phases(conversation_id: int):
         body = request.get_json(silent=True)
-        active = body.get('activeKeys') if isinstance(body, dict) else None
-        if (not isinstance(body, dict) or set(body) != {'activeKeys'}
-                or not isinstance(active, list)
-                or any(not isinstance(value, str) or not value for value in active)
-                or len(set(active)) != len(active)):
+        if (not isinstance(body, dict)
+                or not {'activeKeys'} <= set(body) <= {'activeKeys', 'sourceActiveKeys'}
+                or any(not isinstance(keys, list)
+                       or any(not isinstance(value, str) or not value for value in keys)
+                       or len(set(keys)) != len(keys) for keys in body.values())):
             return error_response(
                 'validation_failed', 'Provide a unique phase-key set.', 400,
             )
@@ -1303,6 +1303,8 @@ def register_admin_routes(
                 'One or more phases are not part of this conversation route.', 400,
                 details={'phaseKeys': exc.args[0]},
             )
+        except PhaseTransitionConflict:
+            return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/admin/conversations/<int:conversation_id>/phase6-initialization')
