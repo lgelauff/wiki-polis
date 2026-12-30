@@ -5,7 +5,8 @@ export default defineConfig({
   plugins: [react()],
   base: '/static/spa/',
   build: {
-    outDir: '../static/spa',
+    // deploy.sh builds beside the live files and moves the result there (v2/bin/deploy-job.sh).
+    outDir: process.env.SPA_OUT_DIR || '../static/spa',
     emptyOutDir: true,
     manifest: true,
   },

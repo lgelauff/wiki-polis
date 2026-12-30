@@ -5,9 +5,9 @@ import subprocess
 import sys
 
 
-def _run(script, *, debug=True):
+def _run(script, *, debug=True, database='sqlite:///:memory:'):
     env = dict(PATH=os.environ.get('PATH', os.defpath), FLASK_DEBUG='1' if debug else '0',
-               PYTHON_DOTENV_DISABLED='1', SECRET_KEY='0' * 40, DATABASE_URL='sqlite:///:memory:')
+               PYTHON_DOTENV_DISABLED='1', SECRET_KEY='0' * 40, DATABASE_URL=database)
     return subprocess.run([sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[2],
                           env=env, capture_output=True, text=True, timeout=30)
 
@@ -59,4 +59,32 @@ app = vars(module)['app']
 assert app.test_client().get('/api/v1/session').status_code == 200
 assert 'flask_migrate' not in sys.modules
 """)
+    assert result.returncode == 0, result.stderr
+
+
+def test_forked_workers_do_not_inherit_a_database_connection(tmp_path):
+    """uWSGI forks after loading the app. Startup itself must have used the database (the
+    session table exists), and each worker must open a connection of its own."""
+    result = _run("""
+import os
+import wsgi
+from sqlalchemy import event
+from db import db
+
+opened_by = []
+with wsgi.app.app_context():
+    idle = db.engine.pool.checkedin()
+    event.listen(db.engine, 'connect', lambda *_: opened_by.append(os.getpid()))
+
+def worker():
+    pid = os.fork()
+    if pid == 0:
+        with wsgi.app.app_context(), db.engine.connect() as connection:
+            assert connection.exec_driver_sql('SELECT count(*) FROM sessions').scalar() == 0
+        os._exit(0 if opened_by == [os.getpid()] else 1)
+    return os.waitpid(pid, 0)[1]
+
+shared = [worker(), worker()]
+assert (idle, shared) == (0, [0, 0]), (idle, shared)
+""", database=f'sqlite:///{tmp_path}/web.db')
     assert result.returncode == 0, result.stderr

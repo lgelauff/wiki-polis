@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,7 @@ def _run_deploy_with_account(tmp_path, account, *, allow_unknown=None):
         path.chmod(0o755)
 
     executable('whoami', f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(account)}\n")
+    executable('toolforge', '#!/bin/sh\n')
     executable(
         'git',
         '#!/bin/sh\nprintf "git %s\\n" "$*" >> "$DEPLOY_TEST_LOG"\nexit 91\n',
@@ -386,6 +388,7 @@ class _FakeDeploy:
         self.requirements = repo / 'v2' / 'requirements-deploy.txt'
         self.requirements.write_text('flask==3.1.0\n', encoding='utf-8')
         (repo / 'v2' / 'pyproject.toml').write_text('[project]\nname = "wiki-polis"\n', encoding='utf-8')
+        (repo / 'v2' / 'static').mkdir()
         frontend = repo / 'v2' / 'frontend'
         frontend.mkdir(parents=True)
         (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
@@ -431,11 +434,20 @@ class _FakeDeploy:
         _fake_tool(bin_dir, 'npm', (
             'echo "npm $*" >> "$DEPLOY_TEST_LOG"\n'
             'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
+            # Like vite: the build number is in the file names, and the output folder is emptied.
+            'if [ "$1 $2" = "run build" ]; then\n'
+            '  n=$(cat "$HOME/.fake-build" 2>/dev/null || echo 1); out="${SPA_OUT_DIR:-../static/spa}"\n'
+            '  rm -rf "$out"; mkdir -p "$out/assets"\n'
+            '  echo "build $n" > "$out/index.html"; echo "$n" > "$out/assets/index-$n.js"\n'
+            '  echo same > "$out/assets/font-same.woff2"\n'
+            '  [ ! -e "$HOME/.fake-build-fails" ] || exit 1\n'
+            'fi\n'
         ))
 
         _install_job_fakes(self)
 
-    def run(self, *, pip_fails=False, self_changes=False, migrate=False, verify=False):
+    def run(self, *, pip_fails=False, self_changes=False, migrate=False, verify=False,
+            target='main', expect=None):
         self.log.write_text('', encoding='utf-8')
         hashes = self.tmp_path / 'git-hashes'
         hashes.unlink(missing_ok=True)
@@ -450,8 +462,9 @@ class _FakeDeploy:
             'FAKE_SELF_CHANGES': '1' if self_changes else '',
         })
         result = subprocess.run(
-            ['bash', str(self.deploy), 'main'] + (['--migrate'] if migrate else [])
-            + (['--verify-staging'] if verify else []),
+            ['bash', str(self.deploy), target] + (['--migrate'] if migrate else [])
+            + (['--verify-staging'] if verify else [])
+            + (['--expect', expect] if expect else []),
             cwd=self.tmp_path, env=env, capture_output=True, text=True,
         )
         return result, self.log.read_text(encoding='utf-8').splitlines()
@@ -552,14 +565,24 @@ def _install_job_fakes(deploy, *, fail_step=''):
         'test "$PWD" = "$HOME/wiki-polis/v2" && test "$MIGRATION_MODE" = 1 || exit 1\n'
         'echo "flask $*" >> "$DEPLOY_TEST_LOG"\n'
     ))
+    # FAKE_CHECK_EXIT is what v2/ops/check_migrations.py would answer.
+    _fake_tool(deploy.home / 'www/python/venv/bin', 'python', (
+        'if [ "$1" != -m ]; then echo "Python 3.13.0 (fake)"; exit 0; fi\n'
+        'test "$PWD" = "$HOME/wiki-polis/v2" && test "$MIGRATION_MODE" = 1 || exit 1\n'
+        'echo "python $*" >> "$DEPLOY_TEST_LOG"\n'
+        'exit "$(cat "$HOME/.fake-check" 2>/dev/null || echo 0)"\n'
+    ))
     _fake_tool(deploy.bin_dir, 'toolforge', (
         'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n'
+        'if [ "$1 $2" = "jobs list" ]; then cat "$HOME/.fake-jobs" 2>/dev/null; exit 0; fi\n'
         'if [ "$1 $2" = "jobs run" ]; then\n'
         '  while [ "$1" != "--command" ]; do shift; done\n'
         '  cd "$HOME" || exit 1\n'
         '  set -- $2; step=$3\n'
         f'  if [ "$step" != "{fail_step}" ]; then "$@"; fi\n'
+        '  exit 0\n'
         'fi\n'
+        'case "$*" in *restart*) [ ! -e "$HOME/.fake-restart-fails" ] || exit 1 ;; esac\n'
     ))
 
 
@@ -588,6 +611,9 @@ def test_jobs_deploy_requires_a_success_receipt_before_restart(tmp_path, step):
     result, lines = deploy.run(migrate=True)
     assert result.returncode != 0
     assert f'Deploy step {step} failed' in result.stderr
+    # These jobs log to files, which `toolforge jobs logs` refuses to read.
+    assert f'tail -50 ~/proto-deploy-{step}.err ~/proto-deploy-{step}.out' in result.stderr
+    assert 'jobs logs' not in result.stderr
     assert not any('restart' in line for line in lines)
 
 
@@ -639,3 +665,200 @@ def test_verification_is_explicit_and_never_targets_production(tmp_path):
     _fake_tool(deploy.bin_dir, 'whoami', 'echo tools.wiki-polis\n')
     result, lines = deploy.run(verify=True)
     assert result.returncode != 0 and not lines
+
+
+def test_deploy_is_refused_while_a_job_of_an_earlier_deploy_exists(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    jobs = deploy.home / '.fake-jobs'
+    jobs.write_text('phase-scheduler\nproto-deploy-migrate\n', encoding='utf-8')
+
+    result, lines = deploy.run()
+
+    assert result.returncode == 1
+    assert 'proto-deploy-migrate' in result.stderr
+    assert lines == ['toolforge jobs list --output name']
+
+    jobs.write_text('phase-scheduler\nwebservice\n', encoding='utf-8')
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(('check_exit', 'message'), [
+    (3, 'run the same command again with --migrate'),   # migrations pending
+    (1, 'Deploy step check failed'),                    # the check itself failed
+])
+def test_deploy_without_migrate_stops_before_the_build_unless_the_database_is_current(
+        tmp_path, check_exit, message):
+    deploy = _FakeDeploy(tmp_path)
+    (deploy.home / '.fake-check').write_text(str(check_exit), encoding='utf-8')
+
+    result, lines = deploy.run()
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not any(line.startswith('npm ') or 'restart' in line for line in lines)
+
+    # With --migrate the migration itself is the answer.
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode == 0, result.stderr
+    assert not any('ops.check_migrations' in line for line in lines)
+
+
+@pytest.mark.parametrize(('database_at', 'expected'), [
+    ('head', 0),
+    ('b759c0de0001', 3),      # behind: production before this release
+    (None, 3),                # never stamped
+    ('fffffffffff1', 0),      # unknown to this code: ahead of it, after a rollback
+])
+def test_the_migration_check_compares_the_database_with_the_code(tmp_path, database_at, expected):
+    import sqlite3
+
+    from alembic.script import ScriptDirectory
+
+    v2 = REPO_ROOT / 'v2'
+    if database_at == 'head':
+        database_at = ScriptDirectory(str(v2 / 'migrations')).get_current_head()
+    path = tmp_path / 'check.db'
+    with sqlite3.connect(path) as connection:
+        connection.execute('CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)')
+        if database_at:
+            connection.execute('INSERT INTO alembic_version VALUES (?)', (database_at,))
+    env = {'PATH': os.environ.get('PATH', os.defpath), 'PYTHON_DOTENV_DISABLED': '1',
+           'MIGRATION_MODE': '1', 'SECRET_KEY': '0' * 40, 'DATABASE_URL': f'sqlite:///{path}'}
+    result = subprocess.run([sys.executable, '-m', 'ops.check_migrations'],
+                            cwd=v2, env=env, capture_output=True, text=True)
+    assert result.returncode == expected, result.stderr
+
+
+def _live_frontend(deploy):
+    spa = deploy.home / 'wiki-polis/v2/static/spa'
+    return ((spa / 'index.html').read_text(encoding='utf-8').strip(),
+            sorted(path.name for path in (spa / 'assets').iterdir()))
+
+
+def _deploy_build(deploy, number, **options):
+    (deploy.home / '.fake-build').write_text(str(number), encoding='utf-8')
+    return deploy.run(**options)
+
+
+def test_each_deploy_serves_the_new_frontend_and_keeps_the_previous_builds_files(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    # What an older deploy.sh left: a build straight in static/spa, without a file list.
+    assets = deploy.home / 'wiki-polis/v2/static/spa/assets'
+    assets.mkdir(parents=True)
+    (assets.parent / 'index.html').write_text('build 0\n', encoding='utf-8')
+    (assets / 'index-0.js').write_text('0\n', encoding='utf-8')
+
+    for number in (1, 2, 3):
+        result, _lines = _deploy_build(deploy, number)
+        assert result.returncode == 0, result.stderr
+        # Open pages keep working for one deploy; older builds do not pile up.
+        assert _live_frontend(deploy) == (
+            f'build {number}', ['font-same.woff2', f'index-{number - 1}.js', f'index-{number}.js'])
+
+
+@pytest.mark.parametrize('failure', ['build', 'migrate', 'restart'])
+@pytest.mark.parametrize('jobs_service', [False, True])
+def test_a_failed_deploy_leaves_the_old_frontend_in_place(tmp_path, failure, jobs_service):
+    deploy = _FakeDeploy(tmp_path)
+    if jobs_service:
+        _use_webservice_job(deploy)
+    assert _deploy_build(deploy, 1)[0].returncode == 0
+    before = _live_frontend(deploy)
+
+    if failure == 'build':      # as when the report PDF bundle fails after the site's bundle
+        flag = deploy.home / '.fake-build-fails'
+    elif failure == 'restart':
+        flag = deploy.home / '.fake-restart-fails'
+    else:
+        flag = deploy.home / '.fake-unused'
+        if failure == 'migrate':
+            _install_job_fakes(deploy, fail_step='migrate')
+    flag.touch()
+    result, lines = _deploy_build(deploy, 2, migrate=True)
+    assert result.returncode != 0
+    assert _live_frontend(deploy) == before
+    assert any('restart' in line for line in lines) == (failure == 'restart')
+
+    # The next deploy recovers without help.
+    flag.unlink()
+    _install_job_fakes(deploy)
+    result, _lines = _deploy_build(deploy, 2, migrate=True)
+    assert result.returncode == 0, result.stderr
+    assert _live_frontend(deploy)[0] == 'build 2'
+
+
+# --- Deploying a commit, with real git ---
+
+def _git(cwd, *args):
+    return subprocess.run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.org', *args],
+        cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def git_deploy(tmp_path):
+    """A _FakeDeploy whose checkout is a real clone; yields it and commits by name."""
+    if shutil.which('git') is None:
+        pytest.skip('needs git')
+    deploy = _FakeDeploy(tmp_path)
+    (deploy.bin_dir / 'git').unlink()
+    repo = deploy.home / 'wiki-polis'
+    (repo / '.gitignore').write_text(
+        'node_modules\nv2/frontend/dist/\nv2/static/spa/\n', encoding='utf-8')
+    new_script = deploy.deploy.read_text(encoding='utf-8')
+    commits = {}
+
+    def commit(name, script):
+        deploy.deploy.write_text(script, encoding='utf-8')
+        (repo / 'version').write_text(name, encoding='utf-8')
+        _git(repo, 'add', '-A')
+        _git(repo, 'commit', '-m', name)
+        commits[name] = _git(repo, 'rev-parse', 'HEAD')
+
+    _git(repo, 'init', '-b', 'main')
+    commit('ancient', '#!/usr/bin/env bash\necho ancient\n')
+    commit('earlier', new_script + '# earlier\n')
+    commit('tip', new_script)
+    origin = tmp_path / 'origin.git'
+    _git(tmp_path, 'clone', '--bare', str(repo), str(origin))
+    _git(repo, 'remote', 'add', 'origin', str(origin))
+    commit('unpushed', new_script + '# unpushed\n')
+    _git(repo, 'checkout', '-B', 'main', commits['tip'])
+    return deploy, commits
+
+
+@pytest.mark.parametrize('length', [7, 40])
+def test_deploy_rolls_back_to_a_commit_on_an_origin_branch(git_deploy, length):
+    deploy, commits = git_deploy
+    repo = deploy.home / 'wiki-polis'
+
+    # deploy.sh differs there, so this includes the restart from that revision's script.
+    result, lines = deploy.run(target=commits['earlier'][:length])
+
+    assert result.returncode == 0, result.stderr
+    assert 'restarting with the new version' in result.stdout
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['earlier']
+    assert lines[-1].startswith('toolforge webservice')
+
+    result, _lines = deploy.run(target='main')
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, 'rev-parse', '--abbrev-ref', 'HEAD') == 'main'
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['tip']
+
+
+@pytest.mark.parametrize(('target', 'expect'), [
+    ('unpushed', None),            # not on any origin branch
+    ('ancient', None),             # its own deploy.sh would not understand the commit
+    ('0' * 40, None),              # does not exist
+    ('earlier', '0' * 40),         # --expect still holds
+])
+def test_deploy_refuses_a_commit_it_cannot_vouch_for(git_deploy, target, expect):
+    deploy, commits = git_deploy
+    repo = deploy.home / 'wiki-polis'
+
+    result, lines = deploy.run(target=commits.get(target, target), expect=expect)
+
+    assert result.returncode == 1
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['tip']
+    assert lines == ['toolforge jobs list --output name']
