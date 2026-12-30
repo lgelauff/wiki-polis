@@ -93,13 +93,16 @@ TAGS:
     - admin-access-practice
     - admin-access-started-confirm
     - admin-argument-changed
+    - admin-argument-deleted
     - admin-argument-duplicate-help
     - admin-argument-duplicates
+    - admin-argument-hidden
     - admin-argument-hide-duplicate
     - admin-argument-search
     - admin-argument-similar
     - admin-argument-target
     - admin-argument-target-help
+    - admin-argument-unhidden
     - admin-based-on-original-elsewhere
     - admin-btn-create-conv
     - admin-btn-duplicate
@@ -156,6 +159,17 @@ TAGS:
     - admin-content-sort-most-responses
     - admin-content-tabs-aria
     - admin-convs-heading
+    - admin-dashboard-now-hidden
+    - admin-dashboard-now-restored
+    - admin-labels-deleted
+    - admin-log-failed
+    - admin-new-replace-confirm
+    - admin-proposal-blocked
+    - admin-proposal-decline-confirm
+    - admin-proposal-decline-reason
+    - admin-proposal-declined
+    - admin-proposal-replace-confirm
+    - admin-proposal-unblocked
     - admin-termination-has-votes
     - admin-termination-back
     - admin-termination-blocked

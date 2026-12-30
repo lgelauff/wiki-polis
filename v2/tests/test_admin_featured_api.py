@@ -399,7 +399,7 @@ def test_advice_tracks_the_report_line_without_rounding(admin_client, conversati
 
     from services import reporting_rules
 
-    monkeypatch.setattr(reporting_rules, 'CLEAR_MAJORITY_BANDED_SHARE', Fraction(3, 4))
+    monkeypatch.setattr(reporting_rules, 'CLEAR_MAJORITY_SHARE', Fraction(3, 4))
     advice = _featured_advice(admin_client, conversation, [
         (0, 649, 0, 351), (1, 13, 0, 7), (2, 3, 0, 9), (3, 851, 0, 149),
     ])

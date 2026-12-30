@@ -67,7 +67,7 @@ def _selection_advice(candidates: list[dict]) -> dict:
     split. Exact fractions keep both edges inclusive and equal scores tied. The
     second sort key is Explore order (statement number), independent of fetch order.
     """
-    line = reporting_rules.CLEAR_MAJORITY_BANDED_SHARE
+    line = reporting_rules.CLEAR_MAJORITY_SHARE
     margin = Fraction(_MAJORITY_MARGIN_POINTS, 100)
     near, strong, divided = [], [], []
     for row in candidates:
