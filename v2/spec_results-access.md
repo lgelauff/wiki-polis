@@ -52,7 +52,9 @@ A missing or unsupported full count prevents serving that version.
 A rejection in Explore also excludes the corresponding informed-vote statement.
 Proto matches the two by the stored featured selection, since each Polis conversation
 assigns its own statement numbers. A statement hidden in either round stays out of
-the informed tallies, answer tables, arguments and opinion group descriptions.
+the informed tallies, answer tables, arguments and opinion group descriptions. That
+also holds when it is removed from Featured, before or after it is hidden in Explore:
+the removal's audit entry keeps both statement numbers.
 Preliminary results and both previews use current decisions. Approving a statement
 again restores its existing responses and arguments.
 
@@ -92,7 +94,7 @@ Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-
 
 ## What figures can be shown
 
-The rules below about excluded participants describe what happens when the moderation filter leaves a participant out. Today nothing does: blocking someone does not remove the votes they already cast, and that is intended (owner decision 2026-12-21). Statements hidden in either round are left out (see *Hidden featured statements*). Hiding on the Statements page takes a featured statement out of the report, also after an informed vote. Removing it from Featured takes it out of the report's list of statements. While informed voting is open, that removal also hides it in the informed round. After that it does not, so the text can still appear as a position of an opinion group.
+The rules below about excluded participants describe what happens when the moderation filter leaves a participant out. Today nothing does: blocking someone does not remove the votes they already cast, and that is intended (owner decision 2026-12-21). Statements hidden in either round are left out (see *Hidden featured statements*). Hiding on the Statements page takes a featured statement out of the report, also after an informed vote. Removing it from Featured takes it out of the report's list of statements. While informed voting is open, that removal also hides it in the informed round. After that it does not, so the text of a statement that is not hidden can still appear as a position of an opinion group.
 
 - **Minimum base.** An opinion figure and anything derived from it are withheld if its own base is below 10. For a percentage of responses, the base is all responses. For an agreement share or label, use agree plus disagree. For a group, use its member count. For a shift, apply the floor to each round separately.
 - **Rounding (final report).** After close, percentages are whole numbers, rounded once from integer counts, with ties rounded away from zero. Calculate shifts from the exact shares and round the difference once, also with ties away from zero, so a shift of −12.5 points shows as −13 and +12.5 as +13. This replaces the “round half up” of the earlier decision (D1); for percentages, which are never negative, the two agree.

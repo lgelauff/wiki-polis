@@ -1365,7 +1365,10 @@ def _all_featured_hidden(conv, explore: Phase6ResultsFilter | None) -> bool:
 
 
 def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
-    """Carry Explore moderation over by the saved mapping, never by id equality or text."""
+    """Carry Explore moderation over by the saved mapping, never by id equality or text.
+
+    Removing a selection deletes its mapping, so that one is read from the removal's audit
+    row: a statement hidden before or after its removal stays out of the report as well."""
     if not explore.excluded_tids:
         return informed
     mappings = db.session.query(FeaturedStatement.phase6_polis_statement_id).filter(
@@ -1373,9 +1376,15 @@ def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
         FeaturedStatement.polis_statement_id.in_(explore.excluded_tids),
         FeaturedStatement.phase6_polis_statement_id.isnot(None),
     )
-    return dataclasses.replace(
-        informed, excluded_tids=informed.excluded_tids.union(tid for tid, in mappings),
-    )
+    removed = [detail for detail, in db.session.query(AuditEvent.detail).filter(
+        AuditEvent.conversation_id == conv.id, AuditEvent.operation == 'featured.remove',
+    )]
+    return dataclasses.replace(informed, excluded_tids=informed.excluded_tids.union(
+        (tid for tid, in mappings),
+        (detail['informed_statement_id'] for detail in removed
+         if detail.get('informed_statement_id') is not None
+         and detail.get('statement_id') in explore.excluded_tids),
+    ))
 
 
 def _current_phase6_results_filter(conv, explore=None) -> Phase6ResultsFilter:
@@ -7263,6 +7272,7 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
         id=featured_id, conversation_id=conv.id,
     ).first_or_404()
     statement_id = selection.polis_statement_id
+    informed_statement_id = selection.phase6_polis_statement_id
     remove_featured_statement(
         conversation=conv,
         selection=selection,
@@ -7274,7 +7284,8 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
         audit=lambda removed_id: record_audit(
             'featured.remove', conv_id=conv.id,
             target_type='featured', target_id=removed_id,
-            statement_id=statement_id,
+            # _combined_phase6_filter reads both ids: they are the only record of the mapping.
+            statement_id=statement_id, informed_statement_id=informed_statement_id,
         ),
     )
     return {
