@@ -662,3 +662,31 @@ test('a finished panel still exposes its statement and both step statuses, folde
     fireEvent.click(toggle);
   }
 });
+
+test('finishing the last task moves the focus to the completion message, which is read with it', async () => {
+  let done = false;
+  server.use(
+    http.get(url('/api/v1/conversations/community-strategy/arguments'), () => HttpResponse.json({data: done ? doneMapping() : mapping()})),
+    http.put(url('/api/v1/conversations/community-strategy/featured-statements/:id/contributions/:side/skip'), () => {
+      done = true;
+      return HttpResponse.json({data: {status: 'skipped'}});
+    }),
+  );
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  const skip = document.querySelector<HTMLButtonElement>('#fs-9 .contribute-wrapper[data-side="con"] .contribute-direct-skip')!;
+  skip.focus();
+  fireEvent.click(skip);
+
+  const title = document.querySelector<HTMLElement>('#at-complete h2')!;
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(title).toBeVisible();
+  expect(title).toHaveAccessibleDescription(title.nextElementSibling!.textContent!);
+});
+
+test('opening the tab with everything already done leaves the focus alone', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  expect(document.querySelector('#at-complete h2')).not.toHaveFocus();
+});

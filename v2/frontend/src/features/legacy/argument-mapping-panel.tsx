@@ -350,6 +350,18 @@ export function LegacyArgumentMappingPanel({slug, csrfToken}: {slug: string; csr
     return match ? Number(match[1]) : data.featuredStatements[0]?.id;
   });
   const index = Math.max(0, data.featuredStatements.findIndex((item) => item.id === currentId));
+  // Finishing the last task folds the panel under the pressed control, which dropped the focus
+  // to the page (#845). The completion message takes it, and is read out with it. Focus that is
+  // elsewhere stays where it is.
+  const {allDone} = data.progress;
+  const wasDone = useRef(allDone);
+  const completeTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (allDone && !wasDone.current
+      && (!focused || focused === document.body || focused.closest('.arg-panels'))) completeTitle.current?.focus();
+    wasDone.current = allDone;
+  }, [allDone]);
   function setIndex(position: number) {
     setCurrentId(data.featuredStatements[position]?.id);
   }
@@ -358,7 +370,7 @@ export function LegacyArgumentMappingPanel({slug, csrfToken}: {slug: string; csr
     <>
       <p className="sr-only" id="arg-alert" role="alert" />
       <HelpCard feature="argumentsTip" csrfToken={csrfToken} />
-      <div className="at-complete" id="at-complete" hidden={!data.progress.allDone}><div className="interlude"><span className="interlude-glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><h2 className="interlude-title">{msg('conv-arg-complete-title')}</h2><p className="interlude-sub">{msg('conv-arg-complete-sub')}</p></div></div>
+      <div className="at-complete" id="at-complete" hidden={!data.progress.allDone}><div className="interlude"><span className="interlude-glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><h2 className="interlude-title" ref={completeTitle} tabIndex={-1} aria-describedby="at-complete-sub">{msg('conv-arg-complete-title')}</h2><p className="interlude-sub" id="at-complete-sub">{msg('conv-arg-complete-sub')}</p></div></div>
       <div className="arg-panels">{data.featuredStatements.map((card, cardIndex) => <FeaturedPanel key={card.id} mapping={data} slug={slug} csrfToken={csrfToken} card={card} index={cardIndex} currentIndex={index} setIndex={setIndex} />)}</div>
     </>
   );
