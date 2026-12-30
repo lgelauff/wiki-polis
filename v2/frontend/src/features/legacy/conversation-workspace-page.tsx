@@ -353,7 +353,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
-          <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
+          {/* A statement on its way cannot be called back, and its answer has to land in this box. */}
+          <button type="button" className="btn-small btn-muted" disabled={mutation.isPending} onClick={onCancel}>{msg('common-cancel')}</button>
           {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !length.fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
           {/* The button's own text changes too; this says it to a screen reader. */}
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>

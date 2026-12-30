@@ -317,6 +317,35 @@ test.each([
   },
 );
 
+test('a statement on its way cannot be cancelled, so its failure shows next to the typed text', async () => {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  server.use(http.post(STATEMENTS_URL, async () => {
+    await answered;
+    return HttpResponse.json({error: {code: 'upstream_unavailable', message: SERVER_ENGLISH}}, {status: 502});
+  }));
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  const cancel = screen.getByRole('button', {name: '(common-cancel)'});
+  fireEvent.change(field, {target: {value: 'A new angle.'}});
+  expect(cancel).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+
+  await waitFor(() => expect(cancel).toBeDisabled());
+  fireEvent.click(cancel);
+  expect(field).toBeInTheDocument();
+  answer();
+  expect(await screen.findByText('(conv-err-submit-statement)')).toBeVisible();
+  expect(field).toHaveValue('A new angle.');
+  expect(cancel).toBeEnabled();
+});
+
 test('a statement over 280 characters is kept in full and waits at Submit until it fits', async () => {
   serve(workspace, {
     ...explore,
