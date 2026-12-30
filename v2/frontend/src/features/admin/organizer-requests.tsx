@@ -33,7 +33,7 @@ function RequestRow({row, csrfToken, onStart, onReviewed}: {
       <strong><bdi>{row.title}</bdi></strong> · <bdi>{row.username}</bdi>
       <p><bdi>{row.purpose}</bdi></p>
       {row.reason && <p><bdi>{row.reason}</bdi></p>}
-      <label className="admin-field">{msg('admin-proposal-reason')}
+      <label className="admin-field">{msg(row.status === 'blocked' ? 'admin-proposal-reason' : 'admin-proposal-decline-reason')}
         <input maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </label>
     </div>

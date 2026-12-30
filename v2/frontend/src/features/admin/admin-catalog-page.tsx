@@ -170,6 +170,9 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     ...defaults,
     phaseRoute: data.phaseRoutes[0]?.key ?? '',
   });
+  // The form as the page last filled it from nothing or from a request: anything else is work
+  // that "Review and create" must not replace without asking.
+  const untouched = useRef(draft);
   const proposal = data.organizerRequests?.find((row) =>
     row.id === draft.approval?.requestId && row.status === 'pending');
   const [username, setUsername] = useState('');
@@ -296,7 +299,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
 
   function resetNewForm() {
     setDuplicate(null);
-    setDraft({...defaults, phaseRoute: data.phaseRoutes[0]?.key ?? ''});
+    untouched.current = {...defaults, phaseRoute: data.phaseRoutes[0]?.key ?? ''};
+    setDraft(untouched.current);
   }
 
   function cancelDuplicate() {
@@ -398,9 +402,12 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         </Group>}
 
         <OrganizerRequests rows={data.organizerRequests ?? []} csrfToken={csrfToken} onStart={(row) => {
+          if (JSON.stringify(draft) !== JSON.stringify(untouched.current)
+            && !globalThis.confirm(msg('admin-proposal-replace-confirm'))) return;
           setDuplicate(null);
-          setDraft({...defaults, title: row.title, phaseRoute: data.phaseRoutes[0]?.key ?? '',
-            accessPolicy: 'invite_only', approval: {requestId: row.id, grantOrganizer: true}});
+          untouched.current = {...defaults, title: row.title, phaseRoute: data.phaseRoutes[0]?.key ?? '',
+            accessPolicy: 'invite_only', approval: {requestId: row.id, grantOrganizer: true}};
+          setDraft(untouched.current);
           setCreateError(null);
           setCreatedLink(null);
           setNewOpen(true);

@@ -697,3 +697,30 @@ test('reviewing a request keeps the focus in the list and is announced', async (
     confirmation.mockRestore();
   }
 });
+
+test('"Review and create" asks before it replaces a form with something in it', async () => {
+  serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    const start = () => screen.getAllByRole('button', {name: /^Review and create/});
+    const title = () => screen.getByLabelText('Title');
+    // Nothing typed yet, or only what a request filled in: no question.
+    fireEvent.click(start()[0]!);
+    fireEvent.click(start()[1]!);
+    expect(title()).toHaveValue('River paths');
+    expect(confirmation).not.toHaveBeenCalled();
+
+    fireEvent.change(title(), {target: {value: 'My own title'}});
+    fireEvent.click(start()[0]!);
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(title()).toHaveValue('My own title');
+
+    confirmation.mockReturnValue(true);
+    fireEvent.click(start()[0]!);
+    expect(title()).toHaveValue('Town trees');
+  } finally {
+    confirmation.mockRestore();
+  }
+});
