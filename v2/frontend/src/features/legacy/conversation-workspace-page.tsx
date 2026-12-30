@@ -515,7 +515,8 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
       return;
     }
     // A changed vote, a cancelled draft or a failed Next still belongs to this response.
-    if (tip) setOfferedTips([...offeredTips, tip]);
+    // A finished pack hid the tip, so that one is still to come.
+    if (tip && !pack) setOfferedTips([...offeredTips, tip]);
     movedOn.current = true;
     setReceipt(null);
     setComposer(null);

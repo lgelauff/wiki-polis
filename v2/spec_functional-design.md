@@ -629,7 +629,8 @@ do not need the account settings.
 | `reportTip` | On the closed workspace with a final report link, interpret the counts. | Reports |
 
 Explore shows a single tip on each response. Next statement comes first. If Propose
-unlocks on the same response as a later tip, the unlock takes priority. A retry or a
+unlocks on the same response as a later tip, the unlock takes priority. A finished pack
+takes the tip's place, and the tip waits for the next response. A retry or a
 changed vote stays on the same step. An explicit dismissal (switch or Escape on an
 Explore action) saves the preference. Simply voting or moving on saves no preference.
 Only the open Explore panel remembers its position in the walkthrough. No record of
