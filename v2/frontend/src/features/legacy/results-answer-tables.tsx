@@ -115,7 +115,10 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
   const first = split ?? view?.default ?? view?.pairs[0] ?? null;
   // Until the reader picks a pair the view follows `first`, so a report drawn again
   // without the reader's own answers (#327) also opens on its own default.
-  const [picked, setPicked] = useState<{rows: number; columns: number} | null>(null);
+  // A pair that is no longer in a refreshed report is dropped too.
+  const [chosen, setPicked] = useState<{rows: number; columns: number} | null>(null);
+  const picked = chosen && view?.pairs.some((pair) => (pair.a === chosen.rows && pair.b === chosen.columns)
+    || (pair.a === chosen.columns && pair.b === chosen.rows)) ? chosen : null;
   const rows = picked?.rows ?? first?.a ?? null;
   const columns = picked?.columns ?? first?.b ?? null;
   const setRows = (value: number) => setPicked({rows: value, columns: columns!});

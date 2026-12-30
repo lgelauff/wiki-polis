@@ -12,6 +12,7 @@ export class ApiContractError extends Error {
     message: string,
     readonly code: string,
     readonly details?: unknown,
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'ApiContractError';
@@ -23,9 +24,9 @@ export function requiresLogout(error: unknown): boolean {
 }
 
 export async function requireApiData<T>(
-  request: Promise<{data?: T; error?: unknown}>,
+  request: Promise<{data?: T; error?: unknown; response?: Response}>,
 ): Promise<T> {
-  const {data, error} = await request;
+  const {data, error, response} = await request;
   if (data !== undefined) return data;
   const payload = error as {
     error?: {code?: string; message?: string; details?: unknown};
@@ -34,5 +35,6 @@ export async function requireApiData<T>(
     payload.error?.message ?? 'The request could not be completed.',
     payload.error?.code ?? 'unknown_error',
     payload.error?.details,
+    response?.status,
   );
 }

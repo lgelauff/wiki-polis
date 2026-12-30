@@ -1,7 +1,7 @@
-import {Suspense} from 'react';
+import {Component, Fragment, Suspense, type ComponentType, type ReactNode} from 'react';
 import {focusManager, QueryClientProvider} from '@tanstack/react-query';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {http, HttpResponse} from 'msw';
+import {delay, http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {ResultsRoute} from '../results/results-page';
 import {afterEach, expect, test, vi} from 'vitest';
@@ -452,4 +452,104 @@ test('the copy without own answers does not say which wordings the reader submit
     statementFamilies: {list: [{wordings: [wording]}]} as unknown as NonNullable<typeof personalReport.statementFamilies>,
   });
   expect(cleaned.statementFamilies!.list[0]!.wordings[0]!.viewerSubmitted).toBe(false);
+});
+
+const RESULTS_URL = new URL('/api/v1/conversations/community-strategy/results', location.origin).toString();
+
+function openReport(client: ReturnType<typeof createQueryClient>, Boundary: ComponentType<{children: ReactNode}> = Fragment) {
+  // The real retry rule, without its waiting time.
+  client.setDefaultOptions({queries: {...client.getDefaultOptions().queries, retryDelay: 0}});
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/c/community-strategy/report']}>
+        <Suspense fallback={null}><MessageProvider locale="en"><Boundary>
+          <Routes><Route path="/c/:slug/report" element={<ResultsRoute />} /></Routes>
+        </Boundary></MessageProvider></Suspense>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** Leaves the tab, answers the recheck on return with `answer`, and waits for its last try. */
+async function returnToReport(client: ReturnType<typeof createQueryClient>, answer: () => Response) {
+  let calls = 0;
+  server.use(http.get(RESULTS_URL, async () => {
+    calls += 1;
+    await delay(50);
+    return answer();
+  }));
+  focusManager.setFocused(false);
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => {
+    expect(calls).toBeGreaterThan(0);
+    expect(client.isFetching({queryKey: ['results-report']})).toBe(0);
+  });
+}
+
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  vi.restoreAllMocks();
+});
+
+test.each([
+  ['a good answer', (full: typeof report) => HttpResponse.json({data: {...full, title: 'Renamed'}}), 'Renamed'],
+  ['a short outage', () => HttpResponse.json({error: {code: 'maintenance'}}, {status: 503}), report.title],
+  ['a server error', () => new HttpResponse('<html>', {status: 502}), report.title],
+  ['a lost connection', () => HttpResponse.error(), report.title],
+])('a recheck on returning to the tab keeps the report and its open sections: %s', async (_, answer, title) => {
+  // Enough rows that a section folds the rest away.
+  const statements = Array.from({length: 12}, (_, index) => ({
+    statementId: 40 + index, featuredStatementId: index + 1, number: index, statement: `Statement ${index}`, originalStatement: null,
+    initial: null, informed: {counts: null, percentages: {agree: 80, pass: 0, disagree: 20}, belowFloor: false},
+    agreementShift: null, clearMajority: {round: 'informed' as const, side: 'for' as const}, viewerChoice: null,
+    viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+  }));
+  const full = {...report, resultsAvailable: true, statements};
+  server.use(http.get(RESULTS_URL, () => HttpResponse.json({data: full})));
+  const client = createQueryClient();
+  openReport(client);
+  const heading = await screen.findByRole('heading', {name: report.title, level: 1});
+  const section = document.querySelector<HTMLDetailsElement>('details.report-more')!;
+  section.open = true;
+
+  await returnToReport(client, () => answer(full));
+  await waitFor(() => expect(heading).toHaveTextContent(title));
+  expect(heading).toBeInTheDocument();
+  expect(section).toBeInTheDocument();
+  expect(section.open).toBe(true);
+});
+
+class Caught extends Component<{children: ReactNode}, {failed: boolean}> {
+  state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  render() { return this.state.failed ? <p>caught</p> : this.props.children; }
+}
+
+test.each([
+  [401, 'unauthorized'], [403, 'forbidden'], [404, 'not_found'], [409, 'conflict'],
+])('a recheck refused with %i takes the report off the screen', async (status, code) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  server.use(http.get(RESULTS_URL, () => HttpResponse.json({data: report})));
+  const client = createQueryClient();
+  openReport(client, Caught);
+  await screen.findByRole('heading', {name: report.title, level: 1});
+
+  await returnToReport(client, () => HttpResponse.json({error: {code}}, {status}));
+  await waitFor(() => expect(screen.queryByRole('heading', {name: report.title, level: 1})).toBeNull());
+});
+
+test('a first read that fails never shows a copy left from an earlier reader', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const client = createQueryClient();
+  client.setQueryData(resultsReportQuery(report.slug).queryKey, {...report, title: 'Private staff copy'});
+  server.use(http.get(RESULTS_URL, () => HttpResponse.json({error: {code: 'maintenance'}}, {status: 503})));
+  const shown = vi.fn();
+  const watch = new MutationObserver(() => {
+    if (document.body.textContent!.includes('Private staff copy')) shown();
+  });
+  watch.observe(document.body, {childList: true, subtree: true, characterData: true});
+  openReport(client, Caught);
+  expect(await screen.findByText('caught')).toBeVisible();
+  watch.disconnect();
+  expect(shown).not.toHaveBeenCalled();
 });
