@@ -162,6 +162,9 @@ test('manager confirms disclosure and deletion and uses the full unfiltered assi
   expect(sent).toEqual([{name: 'Published', kind: 'shared', colour: 'lime', description: 'Public note', shareConfirmed: true}]);
   expect(confirm).toHaveBeenLastCalledWith('Delete “Published” from 2 consultations?');
   await waitFor(() => expect(screen.queryByRole('button', {name: 'Delete label — Published'})).toBeNull());
+  // Its button is gone: focus goes to the next label, and the deletion is said.
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Edit — Pilot 2026'})).toHaveFocus());
+  expect(document.querySelector('.admin-shell__announcer[aria-live="polite"]')).toHaveTextContent('Published');
 });
 
 test('editing a filtered label follows its ID and preserves the other URL filters', async () => {

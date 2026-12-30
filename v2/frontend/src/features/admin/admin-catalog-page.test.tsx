@@ -634,3 +634,66 @@ test('reviewing a request opens a private draft and assigning the requester is o
   expect(role).not.toBeChecked();
   expect(screen.queryByDisplayValue('A private planning note')).toBeNull();
 });
+
+/** What the shell's live region says. */
+const announced = () => document.querySelector('.admin-shell__announcer[aria-live="polite"]')!;
+
+test('hiding a consultation moves focus to the next row, then to the heading, and is announced', async () => {
+  let rows = [row(1), row(2)];
+  serve(rows);
+  server.use(http.put(`${CATALOG_URL}/conversations/:id/listing`, ({params}) => {
+    rows = rows.map((item) => item.id === Number(params.id)
+      ? {...item, dashboard: {...item.dashboard, listing: 'hidden'}} : item);
+    return HttpResponse.json({data: {...adminCatalogFixture(), conversations: rows}});
+  }));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', {name: 'Hide — Consultation 1'}, {timeout: 10_000}));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Labels — Consultation 2'})).toHaveFocus());
+  expect(announced()).toHaveTextContent('Consultation 1');
+  fireEvent.click(screen.getByRole('button', {name: 'Hide — Consultation 2'}));
+  await waitFor(() => expect(document.getElementById('admin-convs-heading')).toHaveFocus());
+});
+
+type Request = NonNullable<components['schemas']['AdminCatalog']['organizerRequests']>[number];
+const request = (id: number, title: string): Request => (
+  {id, username: `Editor ${id}`, purpose: 'Notes', reason: null, status: 'pending', title});
+
+/** Serves these requests and applies each review to them, as the server does. */
+function serveRequests(initial: Request[]) {
+  let rows = initial;
+  const sent: unknown[] = [];
+  server.use(
+    http.get(CATALOG_URL, () => HttpResponse.json({data: {...adminCatalogFixture(), organizerRequests: rows}})),
+    http.put(`${CATALOG_URL}/consultation-requests/:id`, async ({params, request: sentRequest}) => {
+      const body = await sentRequest.json() as {action: string};
+      sent.push(body);
+      rows = body.action === 'block'
+        ? rows.map((item) => item.id === Number(params.id) ? {...item, status: 'blocked'} : item)
+        : rows.filter((item) => item.id !== Number(params.id));
+      return HttpResponse.json({data: {status: 'declined', title: '', reason: null}});
+    }),
+  );
+  return sent;
+}
+
+test('reviewing a request keeps the focus in the list and is announced', async () => {
+  serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    fireEvent.click(screen.getAllByRole('button', {name: /^Decline request/})[0]!);
+    await waitFor(() => expect(screen.getAllByRole('button', {name: /^Review and create/})).toHaveLength(1));
+    expect(screen.getByRole('button', {name: /^Review and create/})).toHaveFocus();
+    expect(announced()).toHaveTextContent('Town trees');
+
+    // Blocking swaps the row's buttons for one; allowing requests again empties the list.
+    fireEvent.click(screen.getByRole('button', {name: /^Decline and block/}));
+    await waitFor(() => expect(screen.getByRole('button', {name: /^Allow new requests/})).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', {name: /^Allow new requests/}));
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('Editor 9'));
+    expect(document.activeElement).not.toBe(document.body);
+  } finally {
+    confirmation.mockRestore();
+  }
+});

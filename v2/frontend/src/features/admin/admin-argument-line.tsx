@@ -4,6 +4,7 @@ import {deleteAdminFeaturedArgument, putAdminFeaturedArgument} from '../../api/q
 import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
+import {useAnnounce} from './admin-announcer';
 import {AdminTime} from './admin-time';
 
 /** The start of a text, to tell one row's buttons from the next one's: every row has the
@@ -21,19 +22,27 @@ export function rowName(word: string, target: string): string {
   return `${word} — ${target}`;
 }
 
-export function ArgumentLine({argument, duplicateOf, conversationId, csrfToken, refresh, showError}: {
+export function ArgumentLine({argument, duplicateOf, conversationId, csrfToken, refresh, showError, onDone}: {
   duplicateOf?: number | undefined;
   argument: components['schemas']['AdminFeaturedSelection']['arguments'][number];
   conversationId: number;
   csrfToken: string;
   refresh: () => void;
   showError: (message: string) => void;
+  /** Called before the list is read again, so the page can move focus off a leaving row. */
+  onDone?: (change: 'hidden' | 'unhidden' | 'deleted') => void;
 }) {
   const msg = useMessage();
+  const announce = useAnnounce();
+  function done(change: 'hidden' | 'unhidden' | 'deleted') {
+    onDone?.(change);
+    announce?.(msg(`admin-argument-${change}`, argument.id));
+    refresh();
+  }
   const callbacks = {
-    onSuccess: refresh,
     onError: (error: Error) => {
       if (error instanceof ApiContractError && error.code === 'argument_not_found') {
+        onDone?.('deleted');
         refresh();
         showError(msg('admin-argument-changed'));
       } else showError(msg('adminconv-command-failed'));
@@ -45,10 +54,12 @@ export function ArgumentLine({argument, duplicateOf, conversationId, csrfToken, 
         ? {hidden: !argument.hidden}
         : {hidden: true, duplicateOf: keep}, csrfToken,
     ),
+    onSuccess: (_receipt, keep) => done(keep === undefined && argument.hidden ? 'unhidden' : 'hidden'),
     ...callbacks,
   });
   const deletion = useMutation({
     mutationFn: () => deleteAdminFeaturedArgument(conversationId, argument.id, csrfToken),
+    onSuccess: () => done('deleted'),
     ...callbacks,
   });
   const busy = visibility.isPending || deletion.isPending;

@@ -1,23 +1,34 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
 import {adminCatalogQuery, reviewConsultationRequest} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {useAnnounce} from './admin-announcer';
+import {useRowFocus} from './admin-row-focus';
 
 type Row = components['schemas']['OrganizerRequestRow'];
 type Review = components['schemas']['OrganizerRequestReview'];
 type Actions = {csrfToken: string; onStart: (row: Row) => void};
 
-function RequestRow({row, csrfToken, onStart}: {row: Row} & Actions) {
+function RequestRow({row, csrfToken, onStart, onReviewed}: {
+  row: Row; onReviewed: (row: Row, action: Review['action']) => void;
+} & Actions) {
   const msg = useMessage();
   const client = useQueryClient();
   const [reason, setReason] = useState('');
   const review = useMutation({
     mutationFn: (action: Review['action']) => reviewConsultationRequest(row.id, {action, reason}, csrfToken),
-    onSuccess: () => client.invalidateQueries({queryKey: adminCatalogQuery().queryKey}),
+    onSuccess: (_receipt, action) => {
+      onReviewed(row, action);
+      return client.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
+    },
   });
-  return <li className="admin-row">
+  // Blocking keeps the row but takes its buttons away: focus goes to the one that is left.
+  const unblock = useRef<HTMLButtonElement>(null);
+  const justBlocked = row.status === 'blocked' && review.isSuccess && review.variables === 'block';
+  useEffect(() => { if (justBlocked) unblock.current?.focus(); }, [justBlocked]);
+  return <li className="admin-row" data-row-id={row.id}>
     <div className="admin-row__text">
       <strong><bdi>{row.title}</bdi></strong> · <bdi>{row.username}</bdi>
       <p><bdi>{row.purpose}</bdi></p>
@@ -28,7 +39,7 @@ function RequestRow({row, csrfToken, onStart}: {row: Row} & Actions) {
     </div>
     <div className="admin-row__actions">
       {row.status === 'blocked'
-        ? <button type="button" className="admin-button" disabled={review.isPending}
+        ? <button type="button" ref={unblock} className="admin-button" disabled={review.isPending}
             onClick={() => review.mutate('unblock')}>{msg('admin-proposal-unblock')}</button>
         : <>
           <button type="button" className="admin-button" disabled={review.isPending}
@@ -47,9 +58,23 @@ function RequestRow({row, csrfToken, onStart}: {row: Row} & Actions) {
 
 export function OrganizerRequests({rows, ...actions}: {rows: Row[]} & Actions) {
   const msg = useMessage();
-  if (!rows.length) return null;
+  const announce = useAnnounce();
+  const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map((row) => row.id));
+  // What was done to the last request: its line takes the focus when the list is gone.
+  const [outcome, setOutcome] = useState<string | null>(null);
+  function onReviewed(row: Row, action: Review['action']) {
+    const text = msg({
+      decline: 'admin-proposal-declined', block: 'admin-proposal-blocked', unblock: 'admin-proposal-unblocked',
+    }[action], action === 'decline' ? row.title : row.username);
+    if (action !== 'block') rowRemoved(row.id);
+    setOutcome(text);
+    announce?.(text);
+  }
+  if (!rows.length) return outcome && <p className="admin-note" ref={emptyRef} tabIndex={-1}>{outcome}</p>;
   return <details className="admin-form admin-fold">
     <summary><h2>{msg('admin-proposals', rows.filter((row) => row.status === 'pending').length)}</h2></summary>
-    <ul id="organizer-requests" tabIndex={-1} className="admin-rows">{rows.map((row) => <RequestRow key={row.id} row={row} {...actions} />)}</ul>
+    <ul id="organizer-requests" tabIndex={-1} className="admin-rows" ref={listRef}>
+      {rows.map((row) => <RequestRow key={row.id} row={row} onReviewed={onReviewed} {...actions} />)}
+    </ul>
   </details>;
 }

@@ -9,8 +9,8 @@ import {useEffect, useRef} from 'react';
  *  empty-state line when nothing is left. So a keyboard or screen reader user carries on
  *  where they were. `ids` is the list as shown; the page calls `rowRemoved` when an action
  *  succeeds, and focus moves once the row is off the screen. */
-export function useRowFocus(ids: number[]) {
-  const listRef = useRef<HTMLUListElement>(null);
+export function useRowFocus<List extends HTMLElement = HTMLUListElement>(ids: number[]) {
+  const listRef = useRef<List>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const shown = useRef(ids);
   const pending = useRef<{removed: number; next: number | null} | null>(null);

@@ -1,4 +1,4 @@
-import {Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
+import {Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useNavigate} from 'react-router-dom';
 
@@ -15,6 +15,7 @@ import {LabelManager, LabelPicker} from './admin-label-controls';
 import {ConsultationLabels, useLabelFilter} from './consultation-labels';
 import {DashboardCodeUse, DashboardDetails, DashboardListing} from './admin-dashboard-details';
 import {OrganizerRequests} from './organizer-requests';
+import {useRowFocus} from './admin-row-focus';
 import {AdminReminderTest} from './admin-reminder-test';
 import {SiteTasks} from './admin-tasks';
 import {AdminShell} from './admin-shell';
@@ -76,13 +77,13 @@ function siteAdminRefusal(msg: Message, error: Error): string | null {
 }
 
 /** One row: title, who gets in, where it stands, and the three ways into it. */
-function ConversationRow({conversation, onDuplicate, catalog, csrfToken, filter}: {
-  conversation: Row; onDuplicate: (row: Row) => void;
+function ConversationRow({conversation, onDuplicate, onLeave, catalog, csrfToken, filter}: {
+  conversation: Row; onDuplicate: (row: Row) => void; onLeave: (id: number) => void;
   catalog: Catalog; csrfToken: string; filter: (key: string) => void;
 }) {
   const msg = useMessage();
   return (
-    <tr className="consultation-row">
+    <tr className="consultation-row" data-row-id={conversation.id}>
       <td>
         <InternalLink href={conversation.links.participant}>{conversation.title}</InternalLink>
         <ConsultationLabels row={conversation} filter={filter} />
@@ -111,7 +112,7 @@ function ConversationRow({conversation, onDuplicate, catalog, csrfToken, filter}
         <button type="button" className="admin-row__text-button" onClick={() => onDuplicate(conversation)}>
           {msg('admin-btn-duplicate')}<span className="sr-only">{` — ${conversation.title}`}</span>
         </button>
-        <DashboardListing row={conversation} csrfToken={csrfToken} />
+        <DashboardListing row={conversation} csrfToken={csrfToken} onLeave={onLeave} />
       </td>
     </tr>
   );
@@ -134,14 +135,16 @@ function ColumnHeads() {
  * is also archived or closed is still a practice item first -- the space it sits in is the
  * fact that decides where it belongs, not how far it got.
  */
-function Group({label, count, children}: {label: string; count: number; children: ReactNode}) {
+function Group({label, count, listRef, children}: {
+  label: string; count: number; listRef: Ref<HTMLTableSectionElement>; children: ReactNode;
+}) {
   return (
     <details className="admin-group">
       <summary>{label}{' '}<span className="admin-count">({count})</span></summary>
       <div className="admin-table-wrap">
         <table className="admin-table consultation-table">
           <ColumnHeads />
-          <tbody>{children}</tbody>
+          <tbody ref={listRef}>{children}</tbody>
         </table>
       </div>
     </details>
@@ -336,7 +339,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
 
   const {filtered, filter, bar} = useLabelFilter(data.conversations, data.labels);
   const renderRow = (conversation: Row) => <ConversationRow key={conversation.id} conversation={conversation}
-    catalog={data} csrfToken={csrfToken} filter={filter} onDuplicate={(row) => { void startDuplicate(row); }} />;
+    catalog={data} csrfToken={csrfToken} filter={filter} onDuplicate={(row) => { void startDuplicate(row); }}
+    onLeave={(id) => { for (const table of tables) table.rowRemoved(id); }} />;
   const hidden = filtered.filter((row) => row.dashboard.listing === 'hidden');
   // Stable sort preserves newest-first within each part of the list.
   const visible = filtered.filter((row) => row.dashboard.listing !== 'hidden')
@@ -350,6 +354,15 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     (row) => row.accessPolicy !== 'demo' && row.status !== 'archived',
   );
 
+  // Hiding or restoring a consultation moves its row to another table. Focus goes to the next
+  // row of the table it left, and to the heading when that table is empty.
+  const tables = [
+    useRowFocus<HTMLTableSectionElement>(consultations.map((row) => row.id)),
+    useRowFocus<HTMLTableSectionElement>(practice.map((row) => row.id)),
+    useRowFocus<HTMLTableSectionElement>(archived.map((row) => row.id)),
+    useRowFocus<HTMLTableSectionElement>(hidden.map((row) => row.id)),
+  ] as const;
+
   return (
     <AdminShell
       site={msg('admin-site-dashboard')}
@@ -360,26 +373,27 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <h1>{msg('admin-site-dashboard')}</h1>
         <SiteTasks catalog={data} />
 
-        <h2 id="admin-convs-heading">{msg('admin-convs-heading')}</h2>
+        <h2 id="admin-convs-heading" tabIndex={-1}
+          ref={(heading) => { for (const {emptyRef} of tables) emptyRef.current = heading; }}>{msg('admin-convs-heading')}</h2>
         {data.conversations.some((row) => row.dashboard.listing !== null) &&
           <p className="admin-note">{msg('admin-dashboard-list-hint')}</p>}
         {bar}
         {(!bar || consultations.length > 0) && <div className="admin-table-wrap">
           <table className="admin-table consultation-table" aria-labelledby="admin-convs-heading">
             <ColumnHeads />
-            <tbody>{consultations.map(renderRow)}</tbody>
+            <tbody ref={tables[0].listRef}>{consultations.map(renderRow)}</tbody>
           </table>
         </div>}
 
-        {practice.length > 0 && <Group label={msg('base-mode-demo')} count={practice.length}>
+        {practice.length > 0 && <Group label={msg('base-mode-demo')} count={practice.length} listRef={tables[1].listRef}>
           {practice.map(renderRow)}
         </Group>}
 
-        {archived.length > 0 && <Group label={msg('admin-site-group-other')} count={archived.length}>
+        {archived.length > 0 && <Group label={msg('admin-site-group-other')} count={archived.length} listRef={tables[2].listRef}>
           {archived.map(renderRow)}
         </Group>}
 
-        {hidden.length > 0 && <Group label={msg('admin-dashboard-hidden')} count={hidden.length}>
+        {hidden.length > 0 && <Group label={msg('admin-dashboard-hidden')} count={hidden.length} listRef={tables[3].listRef}>
           {hidden.map(renderRow)}
         </Group>}
 

@@ -5,6 +5,7 @@ import {adminCatalogQuery, putDashboardListing} from '../../api/queries';
 import {useDateFormat} from '../../i18n/dates';
 import {useMessage} from '../../i18n/messages';
 import {phaseLabel} from '../../i18n/server-labels';
+import {useAnnounce} from './admin-announcer';
 
 type Row = components['schemas']['AdminCatalog']['conversations'][number];
 type Listing = components['schemas']['DashboardListing'];
@@ -38,13 +39,24 @@ export function DashboardCodeUse({usage}: {usage: Row['dashboard']['codeUse']}) 
   </div>;
 }
 
-export function DashboardListing({row, csrfToken}: {row: Row; csrfToken: string}) {
+export function DashboardListing({row, csrfToken, onLeave}: {
+  row: Row; csrfToken: string;
+  /** Called when hiding or restoring moves the row to another table. */
+  onLeave: (id: number) => void;
+}) {
   const msg = useMessage();
+  const announce = useAnnounce();
   const client = useQueryClient();
   const {listing} = row.dashboard;
   const {mutate, isPending, isError} = useMutation({
     mutationFn: (next: Listing) => putDashboardListing(row.id, next, csrfToken),
-    onSuccess: (catalog) => { client.setQueryData(adminCatalogQuery().queryKey, catalog); },
+    onSuccess: (catalog, next) => {
+      if (next === 'hidden' || listing === 'hidden') {
+        onLeave(row.id);
+        announce?.(msg(next === 'hidden' ? 'admin-dashboard-now-hidden' : 'admin-dashboard-now-restored', row.title));
+      }
+      client.setQueryData(adminCatalogQuery().queryKey, catalog);
+    },
   });
   if (listing === null) return null;
 
