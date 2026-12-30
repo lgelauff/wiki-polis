@@ -7,7 +7,7 @@ edit whose parent was not published hangs under the nearest published ancestor, 
 its own family when there is none.
 
 An edit is compared with the wording it came from among the people who responded to both:
-agree against not agree, the paired test of the report's shift (reporting_rules.paired_shifts,
+agree against not agree, a paired test (reporting_rules.paired_shifts,
 at least the floor of people, Holm-corrected over every edit tested). Most edits have too
 few such people to test; an untested edit says nothing either way.
 

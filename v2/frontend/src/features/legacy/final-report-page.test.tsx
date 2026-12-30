@@ -603,15 +603,14 @@ test('a report whose process has no informed round leaves its sections out', asy
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
 });
 
-test('under qqx, the final report states the two-thirds rule, not the preliminary 70% (#699)', async () => {
+test('under qqx, the final report states the same 70% rule as the preliminary view (#699)', async () => {
   renderAsQqx();
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: [{...first, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
   // The heading also carries the round symbols, named on hover.
   await screen.findByRole('heading', {name: /^\(report-clear-majority\)/}, {timeout: 5000});
 
-  expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
-  expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
+  expect(screen.getByText('(report-clear-majority-rule-banded: 70%)')).toBeVisible();
 });
 
 test('a corrected statement shows the correction in its card only, named for screen readers (#600)', async () => {

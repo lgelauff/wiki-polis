@@ -287,8 +287,6 @@ function Methodology({informed, preview, floor, smallMove}: {informed: InformedR
       </>}
       <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
-      {/* An open question for the organizers, not for readers of the report. */}
-      {preview && <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>}
     </>}
     <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>

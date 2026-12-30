@@ -17,7 +17,7 @@ For review, check the denominator in each rule, the distinction between bands an
 | `conv-p6-counts-unavailable` | Keep | `Detailed counts are not available right now.` | `Detailed counts are not available right now.` |
 | `conv-preliminary-no-votes` | Keep | `No informed-vote results are available yet.` | `No informed-vote results are available yet.` |
 | `report-divisive-intro` | Keep | `Statements where agree and disagree were most evenly split.` | `Statements where agree and disagree were most evenly split.` |
-| `report-clear-majority-rule` | Shorten | `Statements that at least two thirds of the responses agreed with, then statements that at least two thirds disagreed with. Every response counts, including no opinion.` | `At least two thirds agree or at least two thirds disagree, counting all responses including no opinion.` |
+| `report-clear-majority-rule` | Shorten | `Statements that at least two thirds of the responses agreed with, then statements that at least two thirds disagreed with. Every response counts, including no opinion.` | `At least $1 agree or at least $1 disagree, counting all responses including no opinion.` (70% everywhere) |
 | `report-clear-majority-rule-banded` | Shorten | `Statements that at least $1 of the responses agreed with, then statements that at least $1 disagreed with. Every response counts, including no opinion.` | `At least $1 agree or at least $1 disagree, counting all responses including no opinion.` |
 | `report-response-floor` | Add | — | `Opinion figures require at least $1 {{PLURAL:$1\|response\|responses}}.` |
 | `results-tally-few` | Keep | `fewer than $1 {{PLURAL:$1\|response\|responses}}` | `fewer than $1 {{PLURAL:$1\|response\|responses}}` |

@@ -3,16 +3,14 @@ import {useMessage} from '../../i18n/messages';
 import {usePercentFormat} from '../../i18n/numbers';
 
 type Statement = components['schemas']['ResultsStatement'];
-type Publication = components['schemas']['ResultsReport']['publication'];
 
-/** The rule under the clear-majority heading. The live preliminary view lists at 70%, a
- *  band edge (owner, 2026-12-18); the final report and a preview at two thirds. */
-export function useClearMajorityRule(publication: Publication) {
+/** The rule under the clear-majority heading: 70% everywhere, in the preliminary view,
+ *  the preview and the final report (owner, 2026-12-24). 70% is also a band edge, so the
+ *  banded preliminary view's list says nothing its bands do not (owner, 2026-12-18). */
+export function useClearMajorityRule() {
   const msg = useMessage();
   const format = usePercentFormat();
-  return publication === 'preliminary'
-    ? msg('report-clear-majority-rule-banded', format(70, {digits: 0}))
-    : msg('report-clear-majority-rule');
+  return msg('report-clear-majority-rule-banded', format(70, {digits: 0}));
 }
 
 /** The mark on every clear-majority statement (#699): a check (agree) or a cross
