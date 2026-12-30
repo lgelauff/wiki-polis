@@ -593,7 +593,7 @@ Indexed on `(conversation_id, polis_statement_id)`.
 `id` PK · `conversation_id` FK (CASCADE) · `full_payload` JSON (as an organizer reads it) ·
 `public_payload` JSON (as the public reads it) · `built_at` · `regenerated_at` nullable (set on
 a version a site admin's regeneration built).
-- The newest row is the published report. Earlier rows are an archive for site admins only.
+- The newest row is the published report. Earlier rows are an archive that everyone can read (the full copy: organizers and site admins only).
 - Aggregates and texts the report shows anyway; never a participant's own answers, a username
   or a vote.
 

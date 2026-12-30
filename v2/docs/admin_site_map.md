@@ -67,7 +67,7 @@ role.
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
 | Moderation | Queue | `…/moderation` → `…/moderation/queue` | check how long items have waited, approve or hide them | as organizer | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
-| | Featured | `…/moderation/featured` | add by statement number, remove; correct the text between the voting rounds; hide, unhide or delete arguments | the same, without correcting the text | as organizer |
+| | Featured | `…/moderation/featured` | add by statement number, remove; correct the text of an approved statement, in any phase; hide, unhide or delete arguments | the same, without correcting the text | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open); mark a seed statement as meta | the same | as organizer |
 | | Arguments | `…/content/arguments` | search, compare possible duplicates, choose which copy to keep visible and moderate individual arguments | as organizer | as organizer |

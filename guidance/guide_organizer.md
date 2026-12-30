@@ -53,7 +53,7 @@ There are two ways to advance, both on the consultation's **Overview** page in t
 
 **Pause / Resume** is separate from phases: it temporarily disables voting without starting the identity-reveal clock, and is fully reversible. Pausing before informed voting is a good way to buy time to re-invite participants. Only a site admin can pause and resume, so ask one.
 
-**Publishing early.** In Featured selection and in Cleanup you can publish the report without going through the remaining phases (see [section 8](#8-publish-the-final-report-and-identity-reveal)).
+**Ending participation early.** In Featured selection and in Cleanup you can go straight to Report without going through the remaining phases (see [section 8](#8-publish-the-final-report-and-identity-reveal)).
 
 **Closing new statements before Explore ends.** To give participants time to vote on
 late proposals, tick **Close new statements 24 hours before Explore ends** when you set
@@ -112,7 +112,7 @@ consistent later. See [`research/06`](../docs/research/06-scope-and-topic.md).
 
 A **site admin** creates the consultation and makes you its organizer; ask one with the
 title, the slug (the short name in the address) and the route you want. The route can't be
-changed afterwards, except to a shorter one by publishing early. A site admin can also
+changed afterwards, except to a shorter one by ending participation early. A site admin can also
 start from a copy of an earlier consultation, with or without its statements.
 
 Then fill in the settings yourself:
@@ -212,16 +212,15 @@ This seeds statements the same way the manual "add statement" form does; everyth
 
 ### Correcting a statement
 
-You **cannot edit** a statement while people can vote on it. Hide the original and add a
+To change the meaning of a statement, hide the original and add a
 corrected version. The "Add seed statement" form has an optional **"Corrects statement #"**
 field: enter the number of the statement you're replacing. This records that the new
 statement comes from the original ([#143]) and shows as a small `↳ #id` note in the admin
 list. Leave the field blank for a new statement.
 
-**Featured statements are the exception.** Between the voting rounds, in Featured selection
-and in Cleanup, an organizer can fix spelling and grammar with **Correct text** under
-**Moderation › Featured**. Don't change the meaning. It is possible only until the
-informed-voting round has been set up. The report shows both the original text and the
+To fix only spelling and grammar, an organizer can use **Correct text** on any approved
+statement, in any phase (see [Correcting spelling and grammar](#correcting-spelling-and-grammar)).
+Don't change the meaning. The report shows both the original text and the
 correction. Moderators can't do this.
 
 Participants have a path of their own: right after voting on a statement they can choose
@@ -328,10 +327,9 @@ with the **Cleanup phase** in step 5, which comes *before* the informed vote.)
 - If someone broke the rules, you can **block** them under **Moderation › People**. The
   moderation log records it. Blocking stops them from taking part, but **does not remove the
   votes they already cast**: those still count in the report. Hiding a statement
-  leaves it out only of a report **without** an informed vote. After an informed vote, hiding a
-  featured statement does **not** take it out of the report. To take it out, remove it under
-  **Moderation › Featured**, preferably while the informed vote is still open. If you remove it
-  later, it leaves the report's list of statements, but its text can still appear in the
+  leaves it out of the report, also after an informed vote. Hide it rather than remove it
+  under **Moderation › Featured**: if you remove it after the informed vote, it leaves the
+  report's list of statements, but its text can still appear in the
   description of an opinion group. Removing it also deletes its arguments.
 - When you are satisfied, publish the final report (section 8).
 
@@ -377,13 +375,14 @@ and starts the clock for revealing usernames.
 
 **If the published report has a mistake,** ask a site admin. Only a site admin can regenerate
 it from the current data. The new version replaces the published one and carries that day's
-date, and the moderation log shows publicly that it happened. Site admins can still read the
+date, and the moderation log shows publicly that it happened. Everyone can still read the
 earlier versions.
 
-**Publishing early.** You don't have to finish every phase:
-- From **Featured selection** you can publish a report on Explore alone. You need at least
+**Ending participation early.** You don't have to finish every phase. **End participation** moves
+the consultation to Report. It publishes nothing: you review and publish from there.
+- From **Featured selection** you get a report on Explore alone. You need at least
   one confirmed featured statement.
-- From **Cleanup** you can publish without the informed vote.
+- From **Cleanup** you get a report without the informed vote.
 
 The page names the phases that will not take place. They can't be added back later.
 
@@ -414,8 +413,8 @@ Not every consultation needs every phase. There are three routes:
 | **Arguments, no informed opinion round** | Explore, Featured selection, Arguments, Cleanup, Report | opinions and arguments, but no measure of whether the arguments changed anyone's mind |
 | **Short path to report** | Explore, Featured selection, Report | an opinion poll. Opinion groups are shown only before you publish (in the intermediate results and the preliminary report), not in the final report |
 
-If you're unsure, take the longer route: you can still switch to a shorter one by publishing
-early, but never to a longer one.
+If you're unsure, take the longer route: you can still switch to a shorter one by ending
+participation early, but never to a longer one.
 
 ## Good-practice checklist
 
