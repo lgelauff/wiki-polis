@@ -11,10 +11,17 @@ STATEMENT_DECISION = 'statement.moderate'
 ARGUMENT_DECISION = 'argument.moderate'
 ARGUMENT_DELETE = 'argument.delete'
 POLICY_CHANGE = 'statement.moderation_policy.set'
+POLICY_BASELINE = 'statement.moderation.baseline'
 CORRECTION = 'featured.correct'
 REPORT_REGENERATION = 'report.regenerate'
 QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION,
                       REPORT_REGENERATION, ARGUMENT_DECISION, ARGUMENT_DELETE)
+
+# A participant's submission can also set an older consultation's moderation setting up.
+# Rows from before that was told apart may hold the participant as the actor, so these two
+# operations name one only when the row is marked as a staff decision.
+MARKED_OPERATIONS = (POLICY_CHANGE, POLICY_BASELINE)
+STAFF_DECISION = {'decided_by': 'staff'}
 
 STATEMENT_ACTIONS = {1: 'StatementApproved', -1: 'StatementRejected', 0: 'StatementWaiting'}
 
@@ -39,6 +46,11 @@ def action(event: AuditEvent) -> str | None:
     if event.operation == ARGUMENT_DELETE:
         return 'ArgumentDeleted'
     return None
+
+
+def names_actor(event: AuditEvent) -> bool:
+    return (event.operation not in MARKED_OPERATIONS
+            or (event.detail or {}).get('decided_by') == STAFF_DECISION['decided_by'])
 
 
 def listed_events(conversation_id: int) -> list[AuditEvent]:

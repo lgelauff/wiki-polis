@@ -6857,8 +6857,11 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
 
 
 def _set_statement_moderation_policy_command(
-    conv: Conversation, policy: str, *, sources=None,
+    conv: Conversation, policy: str, *, sources=None, by_staff: bool,
 ):
+    # A participant's submission can bring this about: the audit rows then name no one.
+    audit = (functools.partial(record_audit, **moderation_log.STAFF_DECISION) if by_staff
+             else functools.partial(record_audit, system=True))
     result, upstream_strict = sources or _load_admin_statement_sources(conv)
     pending = None if result is None else result[0]
     server = _polis_server_client()
@@ -6870,12 +6873,12 @@ def _set_statement_moderation_policy_command(
         moderate_upstream=server.moderate,
         set_upstream_strict=server.set_strict_moderation,
         session=db.session,
-        audit_reconciled=lambda statement_id: record_audit(
-            'statement.moderation.baseline', conv_id=conv.id,
+        audit_reconciled=lambda statement_id: audit(
+            moderation_log.POLICY_BASELINE, conv_id=conv.id,
             target_type='statement', target_id=statement_id, decision=1,
         ),
-        audit_policy=lambda policy, reconciled: record_audit(
-            'statement.moderation_policy.set', conv_id=conv.id,
+        audit_policy=lambda policy, reconciled: audit(
+            moderation_log.POLICY_CHANGE, conv_id=conv.id,
             policy=policy, reconciled_statements=reconciled,
         ),
         upstream_errors=(PolisServerError,),
@@ -6894,14 +6897,14 @@ def _ensure_statement_moderation_policy(conv: Conversation) -> str:
         conversation=conv, upstream_strict=upstream_strict,
     ) or 'moderate'
     return _set_statement_moderation_policy_command(
-        conv, policy, sources=(current_rows, upstream_strict),
+        conv, policy, sources=(current_rows, upstream_strict), by_staff=False,
     ).policy
 
 
 def _set_admin_statement_policy_api_payload(conv_id: int, body: dict) -> dict:
     # Strict moderation is a consultation setting: organizers (and site admins) only.
     conv = _require_organizer_for_conv(conv_id)
-    outcome = _set_statement_moderation_policy_command(conv, body['mode'])
+    outcome = _set_statement_moderation_policy_command(conv, body['mode'], by_staff=True)
     return {
         'mode': outcome.policy,
         'changed': outcome.changed,
@@ -8446,7 +8449,7 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
                 target_ids.append(int(event.target_id))
             except (TypeError, ValueError):
                 pass
-        if event.actor_participant_id:
+        if event.actor_participant_id and moderation_log.names_actor(event):
             actor_ids.append(event.actor_participant_id)
 
     pseudonyms = {
@@ -8485,7 +8488,8 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             'statement_id': None,
             'statement_text': None,
             'statement_count': None,
-            'actor': actors.get(event.actor_participant_id) or None,
+            'actor': (actors.get(event.actor_participant_id) or None
+                      if moderation_log.names_actor(event) else None),
             # record_audit marks an action by an env-listed admin, who has no Participant
             # row, so the page can name them rather than show an unknown moderator.
             'actor_kind': ('site_admin'
@@ -8716,7 +8720,7 @@ _REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
 
 def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
-                 outcome='ok', **detail):
+                 outcome='ok', system=False, **detail):
     """Append an AuditEvent (#135) and emit a correlated structured log line.
 
     Table-primary, log-as-backstop: the row is the system of record; the log line is the
@@ -8728,9 +8732,13 @@ def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
     PRIVACY CONTRACT: `detail` and target_* may contain ONLY ids / enums / counts — never
     statement text, vote values, usernames, xid, or any PII. The row is not redaction-filtered;
     this contract is the control (enforced by tests).
+
+    `system`: the app did this by itself during someone's request; that person is not the actor.
     """
-    participant = g.get('participant')
-    if participant is None and has_request_context():
+    participant = None if system else g.get('participant')
+    if system:
+        detail['actor_kind'] = 'system'
+    elif participant is None and has_request_context():
         # An ADMIN_USERS admin passes _is_global_admin without g.participant ever being
         # loaded (#309), so resolve it here rather than record a NULL actor. A failed
         # lookup must not break the caller. It runs in a savepoint, so a failure rolls back
@@ -8742,7 +8750,7 @@ def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
             participant = None
             current_app.logger.exception('audit actor lookup failed: %s', operation)
     actor = getattr(participant, 'id', None)
-    if actor is None and has_request_context() and session.get('username'):
+    if actor is None and not system and has_request_context() and session.get('username'):
         # Authenticated admin with no Participant row (env-listed ADMIN_USERS superadmin).
         # Mark the row so a NULL actor is explained, not ambiguous — without storing the
         # username (PII). See _is_global_admin's ADMIN_USERS branch.

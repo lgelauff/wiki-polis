@@ -136,6 +136,10 @@ Admin/moderation **write** actions are recorded in the append-only `audit_events
   usernames, `xid`, or any PII in `target_id` or `detail`. The audit *row* is not run through
   the RedactingFormatter (that only scrubs the log line) — this discipline is the control, and
   `tests/test_audit.py` enforces it. Reference participants by internal `participant_id`.
+- **The app acting by itself is not the requester's action.** When a participant's submission sets
+  an older consultation's moderation setting up, the rows are written with `system=True`: no actor,
+  `actor_kind: system`. Staff changes of that setting carry `decided_by: staff`; the logs name an
+  actor for `statement.moderation_policy.set` and `statement.moderation.baseline` only with it.
 - **Admin identity is recorded openly** (`actor_participant_id`): an admin acting in an official
   capacity has a reduced expectation of privacy (privacy-statement disclosure #2). This is the
   one place a name-resolvable id is deliberately retained long-term.

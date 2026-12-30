@@ -36,7 +36,7 @@ _ORGANIZER_CATEGORIES = {
         *moderation_log.BAN_OPERATIONS, moderation_log.STATEMENT_DECISION,
         moderation_log.ARGUMENT_DECISION, moderation_log.ARGUMENT_DELETE,
         moderation_log.CORRECTION, moderation_log.REPORT_REGENERATION,
-        'statement.moderation.baseline', 'content_flag.resolve', 'statement.meta',
+        moderation_log.POLICY_BASELINE, 'content_flag.resolve', 'statement.meta',
         'statement.seed_import', 'statement.seed', 'featured.select', 'featured.remove',
         'report.preview',
     ),
@@ -63,11 +63,15 @@ def _positive_number(raw, default):
 
 
 def staff_events(conversation_id, operations):
-    """Only join the accounts of staff actions, never a request that ran a scheduler."""
+    """Only join the accounts of staff actions, never a request that ran a scheduler or a
+    submission that set the moderation setting up (moderation_log.names_actor)."""
+    marked = AuditEvent.detail['decided_by'].as_string() == moderation_log.STAFF_DECISION['decided_by']
     return (
         db.session.query(AuditEvent, Participant.mw_username)
         .outerjoin(Participant, db.and_(AuditEvent.actor_participant_id == Participant.id,
-                                        AuditEvent.operation.notin_(_AUTOMATIC)))
+                                        AuditEvent.operation.notin_(_AUTOMATIC),
+                                        db.or_(AuditEvent.operation.notin_(moderation_log.MARKED_OPERATIONS),
+                                               marked)))
         .filter(AuditEvent.conversation_id == conversation_id,
                 AuditEvent.operation.in_(tuple(operations)))
     )
@@ -76,9 +80,10 @@ def staff_events(conversation_id, operations):
 def actor_kind(event, username):
     if username:
         return 'account'
-    if event.operation in _AUTOMATIC:
+    kind = (event.detail or {}).get('actor_kind')
+    if event.operation in _AUTOMATIC or kind == 'system':
         return 'system'
-    if (event.detail or {}).get('actor_kind') == 'env_admin':
+    if kind == 'env_admin':
         return 'site_admin'
     return 'unknown'
 

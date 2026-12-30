@@ -110,6 +110,8 @@ def test_policy_change_explicitly_approves_visible_pending_before_strict_baselin
         'statement.moderation.baseline',
         'statement.moderation_policy.set',
     ]
+    assert all(event.actor_participant_id and event.detail['decided_by'] == 'staff'
+               for event in events)
 
 
 def test_auto_approve_policy_establishes_strict_baseline_without_settings_read(
