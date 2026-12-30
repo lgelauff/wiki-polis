@@ -10166,6 +10166,12 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
                'polis_pg_configured': bool(app.config.get('POLIS_DATABASE_URL')),
                'git_version': _GIT_VERSION})
 
+    if web_only:
+        # uWSGI loads the app once and then forks its workers. Setting up the session store
+        # opened a database connection; close it, or every worker talks over the same one.
+        with app.app_context():
+            db.engine.dispose()
+
     return app
 
 
