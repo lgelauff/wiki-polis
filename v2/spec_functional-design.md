@@ -65,8 +65,10 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | **Report and publishing** | | | | |
 | Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | — |
 | Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | — |
-| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
-| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Preview the report before it is published | no | yes | yes | yes |
+| Preview the report as participants would see it | no | no | yes | yes |
+| Regenerate the published report (#759) | no | no | yes | yes |
+| Publish the report at the end (this closes the consultation) | no | yes | yes | yes |
 | End participation early (from Featured selection or Cleanup, onto a shorter route to the Report phase; publishes nothing) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738); as End participation 2026-12-24, in [#770](https://github.com/lgelauff/wiki-polis/issues/770))* | yes | yes |
 | **Danger section** | | | | |
 | See the danger section ("Ending the consultation") | no | yes | yes | yes |
@@ -429,7 +431,7 @@ sets the same flag as Settings → Basics. Votes and rewording suggestions stay 
 or cancelled schedule cannot trigger the closure. The closure runs once, so an organizer
 can reopen submissions by hand without changing the phase schedule.
 
-**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
+**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — an organizer or a site admin explicitly publishes the final report as a deliberate action.
 
 **Ending participation early** ([#770](https://github.com/lgelauff/wiki-polis/issues/770); owner, 2026-12-24). Publishing is only offered in the Report phase: every route is end participation, review in Report, publish. In Featured selection and in Cleanup, "End participation" in the danger section ("Ending the consultation") takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one (`POST /api/v1/admin/conversations/{id}/participation-end`). The row names the rounds that will be dropped and the confirmation warns that they can't be added back. It sets `phase_route` to the shorter route and moves to the Report phase, publishing nothing: the consultation stays active and unpublished with the Report window open, and the team publishes from there as at the end. From Featured selection it needs a confirmed featured statement. The preliminary report preview linked from the Publish row (`?route=`) shows the report on that shorter route. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase. It is open to the consultation's organizers and to site admins; a moderator gets neither the row nor the action. The publication API publishes only from the Report window (owner, 2026-12-24): its request has no `phaseRoute`, a request with one is refused as invalid (400 `validation_failed`), and a publish from any other phase answers 409 `publication_unavailable`. Nothing changes either way.
 
@@ -448,10 +450,10 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 
 | Guard | Trigger | Message / effect |
 |---|---|---|
-| Featured required for argument mapping | Enabling `phase_argument_mapping` with 0 featured statements | "Cannot enable argument mapping — add at least one featured statement first." |
-| Readiness checklist | "Move on" POST with any unchecked / unmet precondition | "Confirm every readiness check before moving on." / "A readiness condition is not met yet…" |
-| Non-linear state in simple mode | Simple advance while multiple flags are on | "Phases are in a custom state — use Advanced controls to adjust." |
-| Already final | Simple advance at public results | "Already at the final phase (public results)." |
+| Featured required for argument mapping | "Move on" to Arguments with no confirmed featured statement (the Advanced toggles do not check this yet; *decided 2026-12-21: they should refuse too, pending*) | 409 `readiness_blocked` |
+| Readiness checklist | "Move on" POST with any unchecked / unmet precondition | 409 `readiness_unconfirmed` / `readiness_blocked` |
+| Non-linear state in simple mode | Simple advance while multiple flags are on | 409 `nonlinear_phase_state` |
+| Already final | Simple advance at public results | 409 `final_phase` |
 | Publishing — window | Publish outside the Report window: there is no early publish (owner, 2026-12-24) | 409 `publication_unavailable`; a request with a `phaseRoute` is 400 `validation_failed` |
 | Publishing — status | Publish on a closed or archived conversation | 409 `conversation_closed` |
 | Publishing — readiness | Publish with an unconfirmed readiness check | 409 `readiness_unconfirmed` |

@@ -253,6 +253,9 @@ off-topic or duplicate statements. **Consequences either way:** over-moderating 
 the opinion map toward your own framing and loses real perspectives; under-moderating
 lets abuse and noise degrade the data. When in doubt, leave a non-abusive statement in.
 
+When you have enough statements, you can close **new** statements under **Settings ›
+Basics** while voting goes on. Participants can then still vote and suggest a different wording.
+
 ### Correcting spelling and grammar
 
 Organizers and site admins can open **Content → Statements**, choose the approved

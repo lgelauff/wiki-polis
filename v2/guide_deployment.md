@@ -477,7 +477,7 @@ If the first command prints anything but `0`, or the second prints nothing, the 
 
 This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
 
-The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with the load test** (`synthetic_traffic.py`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (set `mem` and `cpu` in `~/webservice.yaml` on a jobs service). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
+The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with a load test** (`synthetic_traffic.py` is out of date and must be moved to `/api/v1` first, see `ops/staging-load-test.md`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (set `mem` and `cpu` in `~/webservice.yaml` on a jobs service). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
 
 Opening a connection to Polis Postgres is limited to 5 seconds (`POLIS_PG_CONNECT_TIMEOUT`, in seconds), for every Polis Postgres read. Without it an unreachable database host holds each request for the system's TCP timeout. A `connect_timeout` written in `POLIS_DATABASE_URL` itself takes precedence.
 
@@ -913,9 +913,9 @@ app. No per-secret calls, value parsing, or exports on the bastion are needed.
 
 ### Migration history
 
-Selected historical revisions follow in chronological order. Use `flask --app app db heads` in the reviewed checkout for the current target. Run `flask --app app db upgrade` to apply everything up to the head — you do not apply these individually.
+Ordered chain (oldest → newest); the current head is `dfc92a465b81`. Run `flask --app app db upgrade` to apply everything up to the head — you do not apply these individually.
 
-The chain is linear except for one fork (rows 29 onwards are linear again): rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
+The chain is linear except for one fork (rows 28 onwards are linear again): rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
 
 | Order | Revision | Description |
 |---|---|---|
@@ -947,8 +947,35 @@ The chain is linear except for one fork (rows 29 onwards are linear again): rows
 | 26 | `6a7090c4c5d7` | ↳ *Branch B.* Adds `participants.account_kind` (default `wikimedia`) and `participants.conversation_id`; makes `mw_user_id`/`mw_username` nullable for voucher identities (PR #426). |
 | 27 | `c1d2e3f4a5b6` | **Merge revision** of `b0c1d2e3f4a5` + `6a7090c4c5d7` — no schema change (PR #439). |
 | 28 | `d3e4f5a6b7c8` | Adds the `voucher_batches` and `voucher_codes` tables (codes stored only as an HMAC; at most one code per participant) (PR #442). |
+| 29 | `e1f2a3b4c5d6` | Stores the fixed access answers of practice (demo) consultations on every demo conversation. |
+| 30 | `a7b8c9d0e1f2` | Adds the `reminders` and `reminder_deliveries` tables, and `conversations.reminder_wiki` and `reminder_talk_names_consultation` (#577). |
+| 31 | `b8c9d0e1f2a3` | Rewrites five stored plain-text columns (arguments, ban summaries, flag notes) clean instead of HTML-escaped, and widens `arguments.body` from 280 to 1000 (#616). Dump the affected rows first (query in the migration). |
+| 32 | `c9d0e1f2a3b4` | Adds `voucher_batches.link_resume_until` (#412). |
+| 33 | `d0e1f2a3b4c5` | Adds `participations.consent_at` and `consent_version` (#517). |
+| 34 | `e2f3a4b5c6d7` | Adds the `eligibility_verdicts` table, one verdict per account and policy (#406 part a). |
+| 35 | `f3a4b5c6d7e8` | Adds the `reminder_optins` table (reminder choices per channel and message type) (#576 part b). |
+| 36 | `a5b6c7d8e9f1` | Adds the `reminder_mail_states` table (accounts wiki-mail cannot reach: one talk-page note, then a pause) and the delivery status `delayed_not_emailable`; widens `reminder_deliveries.status` to 32 (#579). |
+| 37 | `b6c7d8e9f0a1` | Adds `reminders.staff_run`: a staff run counts as a reminder of its own (#576). |
+| 38 | `c7d8e9f0a1b2` | Adds `conversations.reminder_channels`, chosen by the organizer. |
+| 39 | `d8e9f0a1b2c3` | Adds `conversations.new_statements_closed` (#304 part a). |
+| 40 | `ec8d7db6715c` | Adds `conversations.short_title` (#688). |
+| 41 | `e9f0a1b2c3d4` | Adds the `statement_revisions` table (corrections of featured statements) (#600). |
+| 42 | `9461d309d17e` | Rewrites stored introduction and closing texts from HTML to Markdown (#631 part a). **On a database below this row, check first:** `flask --app app db upgrade e9f0a1b2c3d4`, then `flask --app app markdown-check` (read-only); fix the texts it lists, then upgrade to the head. |
+| 43 | `4a0816c3d9e2` | Adds the `copied_statements` table (where a duplicated consultation's statements came from) (#408). |
+| 44 | `b759c0de0001` | Adds the `published_reports` table (the report as stored at publication) (#759). |
+| 45 | `ab304e3a79cd` | Adds `conversations.scheduled_close_statements` (close new statements 24 hours before a scheduled end of Explore) (#304). |
+| 46 | `ab287f1a900d` | Adds the category `unclear` to `content_flags.category` (#287). |
+| 47 | `ab677fe19a0d` | Adds the `feature_preferences` table (optional interface settings per account) (#677). |
+| 48 | `89f1bace2d47` | Adds the `consultation_labels`, `conversation_labels` and `consultation_counts` tables (#499, #500). |
+| 49 | `c2714e8fb3a0` | Adds the `dashboard_preferences` table, and `conversations.code_entries_accepted` and `code_entries_invalid` (#664). |
+| 50 | `71bca1ea23d4` | Adds the `consultation_requests` table (requests to organize a consultation) (#291). |
+| 51 | `d87e5a4509ba` | Adds `consultation_counts.generation` and makes the counts and `taken_at` nullable, so an attempt without counts can be kept (#500). |
+| 52 | `2a67bade013c` | Adds the `reminder_wiki_approvals` and `reminder_mail_slots` tables (#725, #589). |
+| 53 | `47f2e65ab09c` | Adds the `recognition_links` table (#486). |
+| 54 | `b84afc5812ad` | Adds the `published_report_pdfs` table (one public PDF per report version) (#766). |
+| 55 | `dfc92a465b81` | Adds `published_reports.pdf_last_attempt_at` (#766). **Current head.** |
 
-Verify the live head with `flask --app app db current` and confirm it matches the target after deploying. `flask --app app db heads` must print exactly one revision; if it prints two, parallel branches have each added a migration and a merge revision (`flask --app app db merge -m "..." <head1> <head2>`) is needed before deploying.
+Verify the live head with `flask --app app db current` and confirm it matches the last row of the table after deploying. When new migrations land, append them here. `flask --app app db heads` must print exactly one revision; if it prints two, parallel branches have each added a migration and a merge revision (`flask --app app db merge -m "..." <head1> <head2>`) is needed before deploying.
 
 > **If `db upgrade`/`db stamp` ever fails with `Can't locate revision identified by '...'`:** the live `alembic_version` table is stamped at a revision that no longer exists in this chain — almost certainly a squashed/renamed migration from a branch that was reconciled differently than what actually got deployed (this happened once, 2026-07-10, after a long-overdue big-bang deploy). Diagnose with `flask --app app db history` and compare against the table above to find where the live stamp actually sits in the *real* chain, then re-point it with `flask --app app db stamp --purge <correct-revision>` (`--purge` is required — a plain `stamp` still tries to resolve the invalid current value and fails the same way) before running `db upgrade` again. Back up any table a skipped/renamed migration touches first.
 
@@ -1018,8 +1045,8 @@ tail -50 /data/project/wiki-polis/uwsgi.log | grep -v lseek
 
 ### If something goes wrong — rollback
 
-**A downgrade can delete data.** From the current head, one step drops `published_reports`: all
-stored reports and their earlier versions. Read the migration's docstring first and dump the
+**A downgrade can delete data.** For example, undoing `b84afc5812ad` drops all stored
+report PDFs, and undoing `b759c0de0001` drops all stored reports and their earlier versions. Read the migration's docstring first and dump the
 tables it touches. Often rolling back only the code is enough; the docstring says when the
 downgrade is needed too.
 
@@ -1135,7 +1162,15 @@ export DATABASE_URL
 | `LOKI_TIMEOUT` | optional | Loki POST timeout in seconds; default `2.0` |
 | `WIKI_POLIS_ENV` | optional | Environment label for logs and staging-only operational gates, e.g. `staging` or `prod` |
 | `STAGING_LOWER_REPORT_MINIMUMS` | no, staging only | Lowers the report's minimums for testing with a few users (#741): a figure from 3 responses, an opinion group from 3 members, intermediate opinion groups and the answer-pair tables from 3 participants (25 in production), a participant's own cross tables from 3 own responses (10), and no "fewer than 5" in the tables per opinion group, the flows' small moves or the opinion landscape's small boxes. Read only when the app runs as staging (`TOOL_NAME=wiki-polis-dev`, `WIKI_POLIS_ENV=staging`, or the staging host in `TRUSTED_HOSTS`); production ignores it, and `TOOL_NAME=wiki-polis` or `WIKI_POLIS_ENV=prod`/`production` switches it off whatever else is set. Any true value (`1`, `true`) switches it on at the next restart. Every results page and stored report built with it carries a "Test settings" banner. A report published while it was on keeps the lowered figures in its stored copy until a site admin regenerates it |
-| `EMBEDDING_SIDECAR_URL` | future optional | Internal URL for the VPS embedding sidecar once semantic similarity is wired |
+| `STATEMENT_SIMILARITY_URL` | optional | Full URL of the embedding sidecar's similarity endpoint, for example `http://<vps-private-ip>:8015/similarity`. Used only to score a rewording against its original. Unset or unreachable → the built-in score. (`EMBEDDING_SIDECAR_URL` is read only by the smoke test `microservice_smoke.py`, not by the app) |
+| `STATEMENT_SIMILARITY_TIMEOUT` | optional | Seconds to wait for the sidecar; default `1.5` |
+| `STATEMENT_DERIVATIVE_MIN_SIMILARITY` | optional | Below this score (0 to 1) a participant is asked to confirm a suggested rewording; default `0` = off |
+| `STATEMENT_DUPLICATE_MIN_SIMILARITY` | optional | From this score on, the check before submitting shows the participant a similar existing statement; advice only; default `0` = off. Uses the built-in comparison, never the sidecar |
+| `STATEMENT_SIBLING_MIN_SIMILARITY` | optional | The same, for a rewording compared with other rewordings of the same statement; default `0` = off. Uses the built-in comparison, never the sidecar |
+| `XID_HASH_SECRET` | recommended (prod) | Key for the participant identifier sent to the voting service. Unset → `SECRET_KEY` is used. It is used only when an account is first seen: existing accounts keep the identifier they have |
+| `PHASE6_RESULTS_CACHE_TTL` | optional | Seconds that result figures are kept in memory; default `30` |
+| `TOOLSDB_POOL_TIMEOUT` | optional | Seconds to wait for a free ToolsDB connection; default `10` |
+| `POLIS_PG_FALLBACK_MAX` | optional | Most Polis Postgres connections opened outside the pool when it is full; default: the pool size (`POLIS_PG_POOL_MAXCONN`) |
 | `DEV_LOGIN_USER` | dev only | Bypasses OAuth in local dev; never set in production |
 | `DEV_FAKE_LOGIN` | dev only | Set to `1` to show hardcoded test-user badges on the home page; never set in production |
 | `STAGING_DEV_TOKEN` | staging only | HMAC secret for `/dev/login/<username>?token=...` on `wiki-polis-dev`; never set on production |

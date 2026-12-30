@@ -24,6 +24,14 @@ The public report includes eligible percentages, cross-round shifts and the kept
 
 Results are aggregate. They contain no voter pseudonyms, individual votes or membership lists. A personal results view belongs only to the participant it describes.
 
+## The published report is a stored copy
+
+Decided in [#759](https://github.com/lgelauff/wiki-polis/issues/759). Publishing builds the report once and stores two copies of it: one as an organizer reads it and one as the public reads it. The report page is served from the copy, so moderation after publication does not change it. Joined participants read the organizers' copy without the parts reserved for organizers; their own answers are added per request and never stored.
+
+Only a site admin can regenerate the report from the current data. That adds a new version, which replaces the published one and gives its own date as the publication date. It is audited as `report.regenerate` and listed in the public moderation log. Earlier versions stay available with their dates ([#766](https://github.com/lgelauff/wiki-polis/issues/766)): organizers and site admins read the organizers' copy of an earlier version, and everyone else, joined participants included, reads its public copy.
+
+A report published before copies were stored, or whose copy could not be made, is still computed live. The page says so to organizers and site admins.
+
 ## Participant removals (#660)
 
 A ban prevents future participation. All existing responses still count in both rounds,
@@ -102,8 +110,10 @@ The server's shared reporting rules apply the floors, rounding, bands, ranges an
 ## Admin views
 
 - Opinion results in admin views come from finished rounds only, including the Largest shift figure, which waits for informed voting to end. Before close it names the statement without the size of its shift. Featured selection withholds the agree/pass/disagree split as well as the agreement share when the applicable base is too small. The moderation Statements page retains exact tallies for its moderation work.
-- The site-admin report preview shows the phases that have finished under the live moderation filter, including Phase 2 opinion groups. The same participant policy applies to the preview and the final report. Each group with at least 10 members can show a rough size and its two or three most distinguishing statements, subject to the response floor. A smaller group appears only as “fewer than 10 people”. The preview has no full per-statement group table. It warns site admins to share groups only if the preview is intended as the final report. Its percentages are bands and it shows no shift, as above. Before close the preview sends site admins no agree, pass or disagree counts, and the number of responses per statement as a range of five such as “20–24” (owner decisions 2026-12-11 and 2026-12-12): bands beside an exact number of responses would give the exact counts back. After close the number is exact.
-- The preview is provisional. Opening it before publication is audited as `report.preview`. After publication, the link opens the published report.
+- The preliminary report preview shows the phases that have finished under the live moderation filter, including Phase 2 opinion groups. The same participant policy applies to the preview and the final report. Each group with at least 10 members can show a rough size and its two or three most distinguishing statements, subject to the response floor. A smaller group appears only as “fewer than 10 people”. The preview has no full per-statement group table. It warns its readers to share groups only if the preview is intended as the final report. Its percentages are bands and it shows no shift, as above. Before close the preview sends no agree, pass or disagree counts, and the number of responses per statement as a range of five such as “20–24” (owner decisions 2026-12-11 and 2026-12-12): bands beside an exact number of responses would give the exact counts back. After close the number is exact.
+- The final report preview (`?mode=final`) shows the report as Publish would publish it now: whole percentages, exact counts, shifts and the tables that cross two answers. It is offered in the Report phase, once no participation phase is open.
+- Both previews are open to the consultation's organizers and to site admins, with the same content; moderators can't open them. They are provisional. Opening one before publication is audited as `report.preview`. After publication, the link opens the published report.
+- Site admins can also preview the report as participants would see it (`?view=participant`), in any phase and without anyone's own answers. They can switch between the preliminary results and the report at publication.
 
 The standalone `polis_report` tool has its own [methodology](tools/polis_report/METHODOLOGY.md).
 
