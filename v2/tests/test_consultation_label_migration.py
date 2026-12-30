@@ -1,10 +1,10 @@
 """Upgrade an existing schema with no labels. Check MariaDB types and SQLite rollback."""
+import io
 from importlib import import_module
 
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy.dialects import mysql
 
 
 def test_label_migration_and_rollback():
@@ -22,10 +22,8 @@ def test_label_migration_and_rollback():
             assert set(sa.inspect(conn).get_table_names()) == {'conversations', 'participants'}
             assert conn.exec_driver_sql('SELECT id FROM conversations').scalar() == 7
 
-    statements = []
-    dialect = mysql.dialect()
-    engine = sa.create_mock_engine('mysql+pymysql://',
-        lambda sql, *_args, **_kwargs: statements.append(str(sql.compile(dialect=dialect))))
-    with Operations.context(MigrationContext.configure(engine)):
+    sql = io.StringIO()
+    with Operations.context(MigrationContext.configure(
+            dialect_name='mysql', opts={'as_sql': True, 'output_buffer': sql})):
         migration.upgrade()
-    assert 'utf8mb4_bin' in statements[0]
+    assert 'utf8mb4_bin' in sql.getvalue().split(';')[0]

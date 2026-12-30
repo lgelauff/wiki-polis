@@ -5,6 +5,8 @@ Only explicit choices get a row. Downgrade discards those choices.
 from alembic import op
 import sqlalchemy as sa
 
+from migrations.rerun import create_table
+
 
 revision = 'ab677fe19a0d'
 down_revision = 'ab287f1a900d'
@@ -13,7 +15,7 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
+    create_table(
         'feature_preferences',
         sa.Column('participant_id', sa.Integer(), sa.ForeignKey('participants.id', ondelete='CASCADE'),
                   primary_key=True),

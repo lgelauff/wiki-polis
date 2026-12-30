@@ -3,6 +3,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 
+from migrations.rerun import create_table
+
 
 revision = '89f1bace2d47'
 down_revision = 'ab677fe19a0d'
@@ -11,7 +13,7 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
+    create_table(
         'consultation_labels',
         sa.Column('id', sa.Integer(), primary_key=True),
         sa.Column('name', sa.String(50), nullable=False),
@@ -24,14 +26,14 @@ def upgrade():
         sa.Column('created_by', sa.Integer(), sa.ForeignKey('participants.id', ondelete='SET NULL')),
         sa.Column('created_at', sa.DateTime(), nullable=False),
     )
-    op.create_table(
+    create_table(
         'conversation_labels',
         sa.Column('conversation_id', sa.Integer(), sa.ForeignKey('conversations.id', ondelete='CASCADE'),
                   primary_key=True),
         sa.Column('label_id', sa.Integer(), sa.ForeignKey('consultation_labels.id', ondelete='CASCADE'),
                   primary_key=True),
     )
-    op.create_table(
+    create_table(
         'consultation_counts',
         sa.Column('conversation_id', sa.Integer(), sa.ForeignKey('conversations.id', ondelete='CASCADE'),
                   primary_key=True),
