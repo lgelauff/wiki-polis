@@ -138,6 +138,7 @@ def create_api_v1_blueprint(
     resolve_intermediate_results: Callable[[str], dict],
     resolve_results_report: Callable[[str, bool], dict],
     regenerate_results_report: Callable[[str], dict],
+    withdraw_results_report_version: Callable[[str, int], dict],
     resolve_results_report_version: Callable[[str, int, bool], dict],
     resolve_results_report_pdf: Callable[[str, int], tuple[bytes, str]],
     resolve_admin_catalog: Callable[[], dict],
@@ -740,6 +741,14 @@ def create_api_v1_blueprint(
         # One dated version of a published report, without personal overlays (#766).
         return _no_store(jsonify({
             'data': resolve_results_report_version(slug, version_id, request.args.get('anon') == '1'),
+        }))
+
+    @bp.post('/conversations/<slug>/results/versions/<int:version_id>/withdrawal')
+    @limiter.limit('10 per minute')
+    def create_results_report_withdrawal(slug: str, version_id: int):
+        # Site admins only: an earlier version stops being public, for good.
+        return _no_store(jsonify({
+            'data': withdraw_results_report_version(slug, version_id),
         }))
 
     @bp.get('/conversations/<slug>/results/versions/<int:version_id>/pdf')

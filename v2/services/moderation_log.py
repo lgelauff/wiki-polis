@@ -14,8 +14,9 @@ POLICY_CHANGE = 'statement.moderation_policy.set'
 POLICY_BASELINE = 'statement.moderation.baseline'
 CORRECTION = 'featured.correct'
 REPORT_REGENERATION = 'report.regenerate'
+REPORT_WITHDRAWAL = 'report.version.withdraw'
 QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION,
-                      REPORT_REGENERATION, ARGUMENT_DECISION, ARGUMENT_DELETE)
+                      REPORT_REGENERATION, REPORT_WITHDRAWAL, ARGUMENT_DECISION, ARGUMENT_DELETE)
 
 # A participant's submission can also set an older consultation's moderation setting up.
 # Rows from before that was told apart may hold the participant as the actor, so these two
@@ -41,6 +42,8 @@ def action(event: AuditEvent) -> str | None:
         return 'StatementCorrected'
     if event.operation == REPORT_REGENERATION:
         return 'ReportRegenerated'
+    if event.operation == REPORT_WITHDRAWAL:
+        return 'ReportVersionWithdrawn'
     if event.operation == ARGUMENT_DECISION and isinstance(detail.get('hidden'), bool):
         return 'ArgumentHidden' if detail['hidden'] else 'ArgumentRestored'
     if event.operation == ARGUMENT_DELETE:

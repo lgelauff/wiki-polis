@@ -36,6 +36,7 @@ _ORGANIZER_CATEGORIES = {
         *moderation_log.BAN_OPERATIONS, moderation_log.STATEMENT_DECISION,
         moderation_log.ARGUMENT_DECISION, moderation_log.ARGUMENT_DELETE,
         moderation_log.CORRECTION, moderation_log.REPORT_REGENERATION,
+        moderation_log.REPORT_WITHDRAWAL,
         moderation_log.POLICY_BASELINE, 'content_flag.resolve', 'statement.meta',
         'statement.seed_import', 'statement.seed', 'featured.select', 'featured.remove',
         'report.preview',

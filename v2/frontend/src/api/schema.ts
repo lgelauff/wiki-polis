@@ -860,6 +860,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/results/versions/{versionId}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw an earlier version of a published report (site admins only)
+         * @description The version stays stored, but only site admins can read it: for everyone else it leaves earlierVersions, and its page and PDF answer 404. There is no undo; repeating the call changes nothing. Recorded in the public moderation log (ReportVersionWithdrawn). Returns the current report as the caller reads it.
+         */
+        post: operations["createResultsReportWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/results/versions/{versionId}/pdf": {
         parameters: {
             query?: never;
@@ -3906,7 +3926,7 @@ export interface components {
             /** Format: date-time */
             occurredAt: string | null;
             /** @enum {string} */
-            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected" | "ReportRegenerated" | "ArgumentHidden" | "ArgumentRestored" | "ArgumentDeleted";
+            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected" | "ReportRegenerated" | "ReportVersionWithdrawn" | "ArgumentHidden" | "ArgumentRestored" | "ArgumentDeleted";
             /** @description Ban rows only. Statement rows never name a participant (#549 part a). */
             pseudonym: string | null;
             /** @description A moderator's decision on one statement: its number. */
@@ -4445,13 +4465,20 @@ export interface components {
              * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
              */
             regeneratedAt?: string;
-            /** @description On the current stored report, every reader gets the earlier versions in reverse publication order (#766). */
+            /** @description On the current stored report, every reader gets the earlier versions in reverse publication order (#766). Withdrawn versions are listed for site admins only. */
             earlierVersions?: {
                 id: number;
                 /** Format: date-time */
                 builtAt: string;
                 /** @description The report page showing this version */
                 link: string;
+                /**
+                 * @description Site admins only: this version was withdrawn, and only site admins can read it.
+                 * @constant
+                 */
+                withdrawn?: true;
+                /** @description Site admins only: POST here to withdraw this version. */
+                withdraw?: string;
             }[];
             /** @description Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one. */
             version?: {
@@ -8158,8 +8185,68 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Unknown consultation, report not yet published, no such version of this report, or a withdrawn version (except for site admins) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
+    createResultsReportWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                versionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsReportResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unknown consultation, report not yet published, or no such version of this report */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This is the current version; regenerate the report first */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8200,7 +8287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Unpublished, missing, disabled or not available for this consultation */
+            /** @description Unpublished, missing, disabled, withdrawn (except for site admins) or not available for this consultation */
             404: {
                 headers: {
                     [name: string]: unknown;

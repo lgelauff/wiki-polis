@@ -169,6 +169,7 @@ const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']
   StatementsApprovedBySetting: 'modlog-action-setting-approved',
   StatementCorrected: 'modlog-action-statement-corrected',
   ReportRegenerated: 'modlog-action-report-regenerated',
+  ReportVersionWithdrawn: 'modlog-action-report-version-withdrawn',
   ArgumentHidden: 'modlog-action-argument-hidden',
   ArgumentRestored: 'modlog-action-argument-restored',
   ArgumentDeleted: 'modlog-action-argument-deleted',

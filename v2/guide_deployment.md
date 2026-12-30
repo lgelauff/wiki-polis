@@ -993,7 +993,8 @@ The chain is linear except for one fork (rows 28 onwards are linear again): rows
 | 52 | `2a67bade013c` | Adds the `reminder_wiki_approvals` and `reminder_mail_slots` tables (#725, #589). |
 | 53 | `47f2e65ab09c` | Adds the `recognition_links` table (#486). |
 | 54 | `b84afc5812ad` | Adds the `published_report_pdfs` table (one public PDF per report version) (#766). |
-| 55 | `dfc92a465b81` | Adds `published_reports.pdf_last_attempt_at` (#766). **Current head.** |
+| 55 | `dfc92a465b81` | Adds `published_reports.pdf_last_attempt_at` (#766). |
+| 56 | `c1d766ab40e2` | Adds `published_reports.withdrawn_at` (earlier report versions a site admin withdrew) (#766). Undoing it makes those versions public again. **Current head.** |
 
 Verify the live head with `flask --app app db current` and confirm it matches the last row of the table after deploying. When new migrations land, append them here. `flask --app app db heads` must print exactly one revision; if it prints two, parallel branches have each added a migration and a merge revision (`flask --app app db merge -m "..." <head1> <head2>`) is needed before deploying.
 

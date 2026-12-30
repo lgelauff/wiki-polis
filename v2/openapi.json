@@ -1068,7 +1068,26 @@
           "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "The stored version", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
           "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "Unknown consultation, report not yet published, or no such version of this report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "404": {"description": "Unknown consultation, report not yet published, no such version of this report, or a withdrawn version (except for site admins)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/conversations/{slug}/results/versions/{versionId}/withdrawal": {
+      "post": {
+        "operationId": "createResultsReportWithdrawal",
+        "summary": "Withdraw an earlier version of a published report (site admins only)",
+        "description": "The version stays stored, but only site admins can read it: for everyone else it leaves earlierVersions, and its page and PDF answer 404. There is no undo; repeating the call changes nothing. Recorded in the public moderation log (ReportVersionWithdrawn). Returns the current report as the caller reads it.",
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {"description": "The current report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unknown consultation, report not yet published, or no such version of this report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "This is the current version; regenerate the report first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"}
         }
       }
     },
@@ -1084,7 +1103,7 @@
         "responses": {
           "200": {"description": "Dated report attachment", "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
           "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "Unpublished, missing, disabled or not available for this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unpublished, missing, disabled, withdrawn (except for site admins) or not available for this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "503": {"$ref": "#/components/responses/ModerationUnavailable"}
         }
       }
@@ -3279,7 +3298,7 @@
         "additionalProperties": false,
         "properties": {
           "occurredAt": {"type": ["string", "null"], "format": "date-time"},
-          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected", "ReportRegenerated", "ArgumentHidden", "ArgumentRestored", "ArgumentDeleted"]},
+          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected", "ReportRegenerated", "ReportVersionWithdrawn", "ArgumentHidden", "ArgumentRestored", "ArgumentDeleted"]},
           "pseudonym": {"type": ["string", "null"], "description": "Ban rows only. Statement rows never name a participant (#549 part a)."},
           "statementId": {"type": ["integer", "null"], "description": "A moderator's decision on one statement: its number."},
           "statementText": {"type": ["string", "null"], "description": "The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read."},
@@ -4113,7 +4132,7 @@
           "frozen": {"type": "boolean", "description": "Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews."},
           "organizes": {"type": "boolean", "const": true, "description": "Only on a published report still computed live (frozen false, #759), and only when the reader is an organizer of the consultation or a site admin: the page then says the report still changes. Absent everywhere else."},
           "regeneratedAt": {"type": "string", "format": "date-time", "description": "Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated."},
-          "earlierVersions": {"type": "array", "description": "On the current stored report, every reader gets the earlier versions in reverse publication order (#766).", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
+          "earlierVersions": {"type": "array", "description": "On the current stored report, every reader gets the earlier versions in reverse publication order (#766). Withdrawn versions are listed for site admins only.", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}, "withdrawn": {"type": "boolean", "const": true, "description": "Site admins only: this version was withdrawn, and only site admins can read it."}, "withdraw": {"type": "string", "description": "Site admins only: POST here to withdraw this version."}}}},
           "version": {"type": "object", "description": "Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one.", "required": ["builtAt", "current"], "additionalProperties": false, "properties": {"builtAt": {"type": "string", "format": "date-time"}, "current": {"type": "boolean"}}},
           "participantVisibility": {"type": "string", "enum": ["visible", "after_informed", "skipped", "publication"], "description": "Only in a site administrator's participant preview. Indicates when participants can see the version."},
           "notPublished": {"type": "boolean", "const": true, "description": "Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else."},

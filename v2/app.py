@@ -492,6 +492,7 @@ def _protect_voucher_account():
     if slug and request.path.startswith('/api/v1/conversations/') and request.endpoint not in {
         'api_v1.get_identity_reveal', 'api_v1.create_identity_reveal',
         'api_v1.create_results_report_regeneration',
+        'api_v1.create_results_report_withdrawal',
     }:
         conversation = Conversation.query.filter_by(slug=slug).first_or_404()
         if conversation.id == account.conversation_id:
@@ -4645,15 +4646,22 @@ def _stored_report_payload(
         links['identityReveal'] = _path_conversation(slug, page='reveal')
     if site_admin:
         links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
-    # Every reader can open earlier versions (#766). Don't load their report bodies.
+    # Every reader can open earlier versions (#766), except those a site admin withdrew.
+    # Don't load their report bodies.
     earlier = (_published_report_versions(conv)
-               .with_entities(PublishedReport.id, PublishedReport.built_at)
+               .with_entities(PublishedReport.id, PublishedReport.built_at,
+                              PublishedReport.withdrawn_at)
                .filter(PublishedReport.id < stored.id))
+    if not site_admin:
+        earlier = earlier.filter(PublishedReport.withdrawn_at.is_(None))
     report_path = _path_conversation(slug, page='report')
     suffix = '&anon=1' if anonymous else ''
     payload['earlierVersions'] = [
         {'id': row.id, 'builtAt': utc_iso(row.built_at),
-         'link': f"{report_path}?version={row.id}{suffix}"}
+         'link': f"{report_path}?version={row.id}{suffix}",
+         **({} if not site_admin else {'withdrawn': True} if row.withdrawn_at else {
+             'withdraw': url_for('api_v1.create_results_report_withdrawal',
+                                 slug=slug, version_id=row.id)})}
         for row in earlier
     ]
     _add_report_pdf_link(links, slug, stored.id)
@@ -4669,7 +4677,11 @@ def _published_version(slug: str, version_id: int):
     if not conv.closed_at or version_id > 2**63 - 1:
         abort(404)
     Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
-    return conv, _published_report_versions(conv).filter_by(id=version_id).first_or_404()
+    versions = _published_report_versions(conv).filter_by(id=version_id)
+    if not _is_global_admin():
+        # A withdrawn version answers exactly as an unknown one.
+        versions = versions.filter(PublishedReport.withdrawn_at.is_(None))
+    return conv, versions.first_or_404()
 
 
 def _results_report_pdf(slug: str, version_id: int) -> tuple[bytes, str]:
@@ -4733,6 +4745,28 @@ def _regenerate_results_report_api_payload(slug: str) -> dict:
     # Ids only (record_audit's privacy contract).
     record_audit('report.regenerate', conv_id=conv.id,
                  target_type='conversation', target_id=conv.id)
+    return _results_report_api_payload(slug)
+
+
+def _withdraw_results_report_version_api_payload(slug: str, version_id: int) -> dict:
+    """Withdraw an earlier version of a published report: site admins only, no undo.
+
+    The row stays, and only site admins can read it from now on. Repeating it changes
+    nothing. The published version itself can't be withdrawn: regenerate it first.
+    """
+    if not _is_global_admin():
+        _refuse_admin()
+    conv, row = _published_version(slug, version_id)
+    if row.id == _current_published_report(conv).id:
+        abort(409, description='The current version cannot be withdrawn. Regenerate the report first.')
+    # Conditional, so that two requests at once leave one date and one audit row.
+    withdrawn = PublishedReport.query.filter_by(id=row.id, withdrawn_at=None).update(
+        {'withdrawn_at': datetime.now(timezone.utc)}, synchronize_session=False)
+    db.session.commit()
+    if withdrawn:
+        # Ids only (record_audit's privacy contract).
+        record_audit('report.version.withdraw', conv_id=conv.id,
+                     target_type='conversation', target_id=conv.id, version_id=version_id)
     return _results_report_api_payload(slug)
 
 
@@ -10153,6 +10187,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         resolve_intermediate_results=_intermediate_results_api_payload,
         resolve_results_report=_results_report_api_payload,
         regenerate_results_report=_regenerate_results_report_api_payload,
+        withdraw_results_report_version=_withdraw_results_report_version_api_payload,
         resolve_results_report_version=_results_report_version_api_payload,
         resolve_results_report_pdf=_results_report_pdf,
         resolve_admin_catalog=_admin_catalog_api_payload,

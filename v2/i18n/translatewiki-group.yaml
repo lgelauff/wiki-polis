@@ -335,6 +335,7 @@ TAGS:
     - admin-log-action-reminder-staff-send
     - admin-log-action-report-preview
     - admin-log-action-report-regenerate
+    - admin-log-action-report-version-withdraw
     - admin-log-action-role-grant
     - admin-log-action-role-grant-moderator
     - admin-log-action-role-grant-organizer

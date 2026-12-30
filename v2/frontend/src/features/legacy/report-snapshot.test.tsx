@@ -143,6 +143,52 @@ test('a reader sees the earlier versions, each opening on the report page', asyn
     .toHaveAttribute('href', '/c/community-strategy/report?version=4');
 });
 
+test('a site admin withdraws an earlier version after a confirmation; the list then marks it', async () => {
+  const version = {id: 4, builtAt: '2026-07-01T12:00:00Z', link: '/c/community-strategy/report?version=4'};
+  const path = '/api/v1/conversations/community-strategy/results/versions/4/withdrawal';
+  const results = new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString();
+  const posted: (string | null)[] = [];
+  let withdrawn = false;
+  const current = () => ({...report, earlierVersions: [
+    {id: 5, builtAt: '2026-07-02T12:00:00Z', link: '/c/community-strategy/report?version=5'},
+    {...version, ...(withdrawn ? {withdrawn: true} : {withdraw: path})},
+  ]});
+  server.use(
+    http.get(results, () => HttpResponse.json({data: current()})),
+    http.post(new URL(path, globalThis.location.origin).toString(), ({request}) => {
+      posted.push(request.headers.get('X-CSRFToken'));
+      withdrawn = true;
+      return HttpResponse.json({data: current()});
+    }),
+  );
+  const answers = [false, true];
+  const confirm = vi.fn((_question: string) => answers.shift());
+  vi.stubGlobal('confirm', confirm);
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={['/c/community-strategy/report']}>
+        <Suspense fallback={null}><MessageProvider locale="en">
+          <Routes><Route path="/c/:slug/report" element={<ResultsRoute />} /></Routes>
+        </MessageProvider></Suspense>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  // One control: the version without a withdraw link, as every other reader gets it, has none.
+  const button = await screen.findByRole('button', {name: message('report-version-withdraw')}, {timeout: 5000});
+  const date = formatDateTime('en', version.builtAt);
+  expect(button).toHaveAccessibleDescription(date);
+  expect(screen.queryByText(message('report-version-withdrawn'), {exact: false, selector: 'span'})).toBeNull();
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledWith(message('report-version-withdraw-confirm').replace('$1', date));
+  expect(posted).toEqual([]);
+  fireEvent.click(button);
+  expect(await screen.findByText(message('report-version-withdrawn'), {exact: false, selector: 'span'})).toBeVisible();
+  expect(posted).toEqual(['test-csrf-token']);
+  expect(screen.queryByRole('button', {name: message('report-version-withdraw')})).toBeNull();
+  expect(screen.getByRole('link', {name: date})).toHaveAttribute('href', version.link);
+});
+
 test('an earlier version is marked as such and offers no Regenerate', async () => {
   renderReport({...report, links: {...report.links, regenerate: '/r'}, version: {builtAt: '2026-07-01T12:00:00Z', current: false}});
   const banner = await screen.findByRole('note', {}, {timeout: 5000});

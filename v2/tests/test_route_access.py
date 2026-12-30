@@ -146,6 +146,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/report-preview'): ORGANIZER,
     # Regenerating the published report (#759).
     ('POST', f'{_PART}/results/regeneration'): SITE_ADMIN,
+    ('POST', f'{_PART}/results/versions/<int:version_id>/withdrawal'): SITE_ADMIN,
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
@@ -353,6 +354,7 @@ NO_BODY = {
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
     ('POST', '/api/v1/reminder-mail-check'),
     ('POST', f'{_PART}/results/regeneration'),
+    ('POST', f'{_PART}/results/versions/<int:version_id>/withdrawal'),
 }
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
