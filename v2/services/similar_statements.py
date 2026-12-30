@@ -54,7 +54,7 @@ def closest(draft: str, candidates: Iterable[Candidate], threshold: float) -> Ma
     if not threshold:
         return None
     deadline = monotonic() + SCORING_TIMEOUT_MS / 1000
-    matcher = difflib.SequenceMatcher(None)
+    matcher = difflib.SequenceMatcher(None, autojunk=False)
     matcher.set_seq2(_normal(draft))
     best: Match | None = None
     for candidate in islice(candidates, MAX_CANDIDATES):

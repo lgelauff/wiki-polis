@@ -170,6 +170,12 @@ The old comparison sorted every candidate before taking the first 2,000.
 The new one consumes only the newest 2,000 and skips full scoring when the
 similarity upper bound cannot beat the newest matching statement.
 
+Both columns were measured while the comparison still ignored common letters in texts of
+200 characters or more (`autojunk`), which made long near-matches score far too low. With
+that switched off, a run on another machine (2026-12-30) gave 2.5 ms for 32 near-matches,
+89 ms for 2,000 and 94 ms for 20,000, against 1.6, 92 and 91 ms before on the same machine:
+no real difference, and still within the 150 ms.
+
 ## Admin — `/api/v1/admin/*`
 
 Every route here needs a role: site admin, or a moderator or organizer role on that

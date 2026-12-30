@@ -272,6 +272,18 @@ def test_a_rewording_is_compared_with_the_other_rewordings_only(
     assert response.get_json()['data']['existing']['text'] == 'Meetings should be shorter.'
 
 
+def test_a_near_copy_of_a_long_statement_scores_as_one():
+    from app import _char_similarity
+    from services import similar_statements as s
+    text = ('A council should publish the reasons for each planning decision within ten working '
+            'days, in plain language, and let every resident comment on them before the plan is '
+            'final. It should also explain what changed after the comments and who decided it.')
+    copy = text.replace('ten working days', 'two weeks')
+    assert len(copy) > 200
+    assert s.closest(copy, [s.Candidate(1, text)], 0.9) is not None
+    assert _char_similarity(copy, text) > 0.9
+
+
 def test_case_and_spacing_do_not_hide_a_similar_statement():
     from services import similar_statements as s
     match = s.closest('meetings  SHOULD be shorter',

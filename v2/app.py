@@ -8786,7 +8786,9 @@ def _char_similarity(new_text, parent_text):
     """Cheap, always-available character-level similarity (stdlib difflib; no dependency,
     language-agnostic). 1.0 = identical, 0.0 = no overlap."""
     import difflib
-    return round(difflib.SequenceMatcher(None, parent_text or '', new_text or '').ratio(), 4)
+    # autojunk would ignore every common letter from 200 characters on.
+    return round(difflib.SequenceMatcher(
+        None, parent_text or '', new_text or '', autojunk=False).ratio(), 4)
 
 
 def _semantic_similarity(new_text, parent_text):
