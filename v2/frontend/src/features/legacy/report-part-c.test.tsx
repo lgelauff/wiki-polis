@@ -159,7 +159,9 @@ test('opinion groups sit in the landscape, marked experimental', async () => {
 test('Highlights: statements whose agreement rose by 10 points or more, largest first, and the opinion groups', async () => {
   const rise = (id: number, number: number, before: ReturnType<typeof tally>, after: ReturnType<typeof tally>, shift: number | null = null) =>
     ({...statement(id, number, after, shift), initial: before});
-  renderReport({...base, statements: [
+  // With the section about people who answered in both rounds on the page, too.
+  const answerChanges = [{featuredStatementId: 1, belowFloor: false, counts: [[10, 0, 0], [0, 5, 0], [5, 0, 10]]}];
+  renderReport({...base, answerChanges, statements: [
     rise(1, 7, tally(50, 0, 50), tally(60, 0, 40)),
     rise(2, 4, tally(50, 0, 50), tally(59, 0, 41), 20),  // 9 points: left out, whatever the tested shift says
     rise(3, 9, tally(30, 0, 70), tally(65, 0, 35)),
@@ -171,12 +173,22 @@ test('Highlights: statements whose agreement rose by 10 points or more, largest 
 
   const risen = items.find((item) => item.textContent!.includes('(report-hl-risen: 2, 10)'))!;
   expect([...risen.querySelectorAll('tbody th .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 10)', '(report-statement-number: 8)']);
+  // It compares everyone in each round, as the statement cards do.
+  expect(within(risen as HTMLElement).getByRole('link', {name: /\(report-hl-details\)/})).toHaveAttribute('href', '#report-responses');
   const groups = items.find((item) => item.textContent!.includes('(report-hl-groups: 2,'))!;
   expect(groups).toHaveTextContent('(report-groups-experimental)');
   expect(within(groups as HTMLElement).getByRole('link', {name: /\(report-hl-details\)/})).toHaveAttribute('href', '#report-groups');
   expect([...groups.querySelectorAll('tbody tr')].map((row) => row.querySelector('th')!.textContent)).toEqual([
     'Statement 1. ((report-group-label: 1))', 'Statement 3. ((report-group-label: 2))',
   ]);
+});
+
+test('Highlights: the rest of a long list of rises is in the statement cards', async () => {
+  const answerChanges = [{featuredStatementId: 1, belowFloor: false, counts: [[10, 0, 0], [0, 5, 0], [5, 0, 10]]}];
+  renderReport({...base, answerChanges, statements: [1, 2, 3, 4].map((id) => ({...statement(id, id, tally(80, 0, 20)), initial: tally(20, 0, 80)}))});
+  const part = await sectionOf('report-hl-heading');
+  const risen = [...part.querySelectorAll<HTMLElement>('.report-hl-list > li')].find((item) => item.textContent!.includes('(report-hl-risen: 4, 10)'))!;
+  expect(within(risen).getByRole('link', {name: '(report-hl-more: 1)'})).toHaveAttribute('href', '#report-responses');
 });
 
 test('Highlights in a preview, where percentages are ranges, leave out the rise in agreement', async () => {

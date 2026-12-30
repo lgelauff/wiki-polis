@@ -283,9 +283,10 @@ export function ReportHighlights({report}: {report: Report}) {
       {shownRounds(report).length > 1 && report.publication === 'final' && <li>
         <p className="report-hl-line"><strong>{risen.length ? msg('report-hl-risen', risen.length, RISE_POINTS) : msg('report-hl-risen-none', RISE_POINTS)}</strong></p>
         {risen.length > 0 && <>
-          <p className="report-hl-meta"><HighlightPhases report={report} /><Details target={report.answerChanges ? 'report-changed' : 'report-responses'} /></p>
+          <p className="report-hl-meta"><HighlightPhases report={report} /><Details target="report-responses" /></p>
           <HighlightTable report={report} statements={risen.slice(0, HIGHLIGHT_ROWS)} side="agree" />
-          {more(risen, report.answerChanges ? 'report-changed' : 'report-responses')}
+          {/* The rise compares everyone in each round, not the people who answered in both. */}
+          {more(risen, 'report-responses')}
         </>}
       </li>}
       {report.opinionGroups.length > 0 && <GroupsHighlight report={report} />}
