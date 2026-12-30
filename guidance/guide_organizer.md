@@ -376,7 +376,8 @@ and starts the clock for revealing usernames.
 **If the published report has a mistake,** ask a site admin. Only a site admin can regenerate
 it from the current data. The new version replaces the published one and carries that day's
 date, and the moderation log shows publicly that it happened. Everyone can still read the
-earlier versions.
+earlier versions, until a site admin withdraws one. Ask for that too if the old version should not
+stay public. A withdrawn version can't be put back.
 
 **Ending participation early.** You don't have to finish every phase. **End participation** moves
 the consultation to Report. It publishes nothing: you review and publish from there.

@@ -771,7 +771,7 @@ class PublishedReport(db.Model):
     regenerates it. The newest row is the published report: the report page is served from
     it, not computed again, so moderation after publication no longer changes what readers
     see or quote. Every reader can open earlier versions (#766), with the organizers'
-    copy reserved for organizers and site admins.
+    copy reserved for organizers and site admins, until a site admin withdraws one.
 
     Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
     who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,
@@ -794,6 +794,8 @@ class PublishedReport(db.Model):
     regenerated_at  = db.Column(db.DateTime, nullable=True)
     # Queue order only. Retrying a PDF must never redate the snapshot.
     pdf_last_attempt_at = db.Column(db.DateTime, nullable=True)
+    # Set when a site admin withdrew this earlier version: only site admins can read it.
+    withdrawn_at    = db.Column(db.DateTime, nullable=True)
 
 
 class PublishedReportPDF(db.Model):

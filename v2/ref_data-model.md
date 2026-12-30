@@ -118,6 +118,7 @@ Migration `b84afc5812ad` adds one optional PDF per version. The sole key,
 `content` holds the immutable public file (MEDIUMBLOB on MariaDB). A missing row
 means no file is available. Migration `dfc92a465b81` adds the nullable
 `published_reports.pdf_last_attempt_at` to rotate failed worker batches.
+Migration `c1d766ab40e2` adds the nullable `published_reports.withdrawn_at`.
 See [PDF operations](docs/guide_pdf-preflight.md).
 
 ### `participations` — one row per (participant, conversation)
@@ -592,8 +593,9 @@ Indexed on `(conversation_id, polis_statement_id)`.
 ### `published_reports` — the final report as published (#759)
 `id` PK · `conversation_id` FK (CASCADE) · `full_payload` JSON (as an organizer reads it) ·
 `public_payload` JSON (as the public reads it) · `built_at` · `regenerated_at` nullable (set on
-a version a site admin's regeneration built).
-- The newest row is the published report. Earlier rows are an archive that everyone can read (the full copy: organizers and site admins only).
+a version a site admin's regeneration built) · `withdrawn_at` nullable (set when a site admin
+withdrew this earlier version).
+- The newest row is the published report. Earlier rows are an archive that everyone can read (the full copy: organizers and site admins only), except withdrawn ones, which only site admins can read.
 - Aggregates and texts the report shows anyway; never a participant's own answers, a username
   or a vote.
 

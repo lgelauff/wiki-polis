@@ -13,8 +13,9 @@ ARGUMENT_DELETE = 'argument.delete'
 POLICY_CHANGE = 'statement.moderation_policy.set'
 CORRECTION = 'featured.correct'
 REPORT_REGENERATION = 'report.regenerate'
+REPORT_WITHDRAWAL = 'report.version.withdraw'
 QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION,
-                      REPORT_REGENERATION, ARGUMENT_DECISION, ARGUMENT_DELETE)
+                      REPORT_REGENERATION, REPORT_WITHDRAWAL, ARGUMENT_DECISION, ARGUMENT_DELETE)
 
 STATEMENT_ACTIONS = {1: 'StatementApproved', -1: 'StatementRejected', 0: 'StatementWaiting'}
 
@@ -34,6 +35,8 @@ def action(event: AuditEvent) -> str | None:
         return 'StatementCorrected'
     if event.operation == REPORT_REGENERATION:
         return 'ReportRegenerated'
+    if event.operation == REPORT_WITHDRAWAL:
+        return 'ReportVersionWithdrawn'
     if event.operation == ARGUMENT_DECISION and isinstance(detail.get('hidden'), bool):
         return 'ArgumentHidden' if detail['hidden'] else 'ArgumentRestored'
     if event.operation == ARGUMENT_DELETE:

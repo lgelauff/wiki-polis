@@ -144,7 +144,7 @@ Canonical operation names (keep stable; add here when you add a route):
 `conversation.create|duplicate|settings.update|pause|close|archive|reopen|delete`,
 `conversation.new_statements_closed.set`, `conversation.reminder_channels.set`,
 `recommendations.set`, `phase.set`, `phase.advance`, `phase.route.shorten`,
-`phase.schedule.set|cancel|abort|fire`, `phase6.init`, `report.preview|regenerate`,
+`phase.schedule.set|cancel|abort|fire`, `phase6.init`, `report.preview|regenerate`, `report.version.withdraw`,
 `global_admin.grant|revoke`, `role.grant|revoke`, `invite.add|remove`,
 `access_code.generate|import|withdraw_batch|withdraw_code|withdraw_participant`,
 `participant.ban|unban`, `content_flag.create|resolve`,

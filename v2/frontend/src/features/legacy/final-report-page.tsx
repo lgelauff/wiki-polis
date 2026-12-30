@@ -7,7 +7,7 @@ import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-que
 
 import type {ReactNode} from 'react';
 import type {components} from '../../api/schema';
-import {regenerateResultsReport, resultsReportQuery, sessionQuery} from '../../api/queries';
+import {regenerateResultsReport, resultsReportQuery, sessionQuery, withdrawResultsReportVersion} from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
@@ -468,9 +468,29 @@ function EarlierVersions({report}: {report: Report}) {
   return <div className="report-versions">
     <p className="muted">{msg('report-versions-heading')}</p>
     <ul>{report.earlierVersions!.map((version) => <li key={version.id}>
-      <InternalLink href={version.link}>{dates.dateTime(version.builtAt)}</InternalLink>
+      <InternalLink id={`report-version-${version.id}`} href={version.link}>{dates.dateTime(version.builtAt)}</InternalLink>
+      {version.withdrawn && <span className="muted"> · {msg('report-version-withdrawn')}</span>}
+      {version.withdraw && <> <WithdrawVersion slug={report.slug} id={version.id} date={dates.dateTime(version.builtAt)} /></>}
     </li>)}</ul>
   </div>;
+}
+
+/** A site admin's "Withdraw this version", after a confirmation: there is no undo. */
+function WithdrawVersion({slug, id, date}: {slug: string; id: number; date: string}) {
+  const msg = useMessage();
+  const queryClient = useQueryClient();
+  const {data: session} = useSuspenseQuery(sessionQuery());
+  const withdraw = useMutation({
+    mutationFn: () => withdrawResultsReportVersion(slug, id, session.csrfToken),
+    onSuccess: (data) => queryClient.setQueryData(resultsReportQuery(slug).queryKey, data),
+  });
+  return <>
+    <button type="button" className="btn-small" disabled={withdraw.isPending} aria-describedby={`report-version-${id}`}
+      onClick={() => { if (globalThis.confirm(msg('report-version-withdraw-confirm', date))) withdraw.mutate(); }}>
+      {msg('report-version-withdraw')}
+    </button>
+    {withdraw.isError && <p className="error" role="alert">{msg('report-version-withdraw-failed')}</p>}
+  </>;
 }
 
 /** The shared page, saved HTML and publication PDF. The PDF supplies no reader controls. */

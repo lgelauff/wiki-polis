@@ -74,3 +74,13 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
     }))
   ).data;
 }
+
+/** Site admins only: withdraw an earlier version of the published report, for good. */
+export async function withdrawResultsReportVersion(slug: string, versionId: number, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/results/versions/{versionId}/withdrawal', {
+      params: {path: {slug, versionId}},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}

@@ -207,6 +207,7 @@ def test_readers_can_open_dated_versions_without_personal_overlays(
 
     _publish_then_regenerate(admin_client, conversation)
     [earlier] = _report(admin_client)['earlierVersions']
+    del earlier['withdraw']   # site admins only (tests/test_report_version_withdrawal.py)
     other = Conversation(slug='other', polis_id='other123', title='Other',
                          active=False, closed_at=conversation.closed_at)
     db.session.add(other)
@@ -224,7 +225,9 @@ def test_readers_can_open_dated_versions_without_personal_overlays(
     url = f"{RESULTS}/versions/{earlier['id']}"
 
     def read_version(client):
-        assert _report(client)['earlierVersions'] == [earlier]
+        [listed] = _report(client)['earlierVersions']
+        assert ('withdraw' in listed) == (client is admin_client)
+        assert {key: listed[key] for key in earlier} == earlier
         g.pop('participant', None)
         response = client.get(url)
         assert response.status_code == 200
