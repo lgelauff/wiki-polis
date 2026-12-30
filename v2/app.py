@@ -5893,7 +5893,6 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         copied['recommended_quantities'] = consultation_setup.quantities(
             current.get('tier', _DEFAULT_RECOMMENDATION_TIER), current, body,
         )
-    moderation_policy = copied.get('statement_moderation_policy', 'moderate')
 
     def new_conversation(polis_id):
         conversation = Conversation(
@@ -5922,7 +5921,7 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         existing_slug=Conversation.query.filter_by(slug=body['slug']).first() is not None,
         managed_creation=managed,
         create_upstream=lambda title: _polis_server_client().create_conversation(
-            title, strict_moderation=moderation_policy == 'moderate',
+            title, strict_moderation=True,
         ),
         conversation_factory=new_conversation,
         session=db.session,
@@ -9634,6 +9633,49 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
             db.session.commit()
             click.echo(f'{refreshed} cache row(s) refreshed.', err=True)
         click.echo(f'{found} escaped text(s) found.', err=True)
+
+    @app.cli.command('waiting-visible')
+    @click.option('--fix', 'fix_slug', metavar='SLUG',
+                  help='Hide waiting statements in this one consultation from now on.')
+    def waiting_visible_cmd(fix_slug):
+        """List consultations whose Polis conversation shows waiting statements to participants.
+
+        A duplicate of a consultation that approves statements automatically used to get
+        such a Polis conversation. Prints, tab-separated: the slug, the approval setting,
+        and how many statements wait for approval now. Read-only without --fix.
+
+        --fix SLUG makes Polis hide waiting statements in that consultation, and changes
+        nothing else: no statement is approved or hidden, and the approval setting stays.
+        (Changing the approval setting on the console would approve the waiting ones.)
+        """
+        query = Conversation.query.filter(Conversation.polis_id.isnot(None),
+                                          Conversation.statement_moderation_policy.isnot(None))
+        if fix_slug:
+            query = query.filter_by(slug=fix_slug)
+        conversations = query.order_by(Conversation.slug).all()
+        if fix_slug and not conversations:
+            raise click.ClickException(
+                f'No conversation with slug {fix_slug!r} and a stored approval setting.')
+        found = 0
+        for conv in conversations:
+            buckets, strict = _load_admin_statement_sources(conv)
+            if strict is None:
+                click.echo(f'{conv.slug}: Polis could not be reached; not checked.', err=True)
+                continue
+            if strict:
+                continue
+            found += 1
+            waiting = 'unknown' if buckets is None else len(buckets[0])
+            click.echo(f'{conv.slug}\t{conv.statement_moderation_policy}\t{waiting}')
+            if fix_slug:
+                try:
+                    _polis_server_client().set_strict_moderation(conv.polis_id, True)
+                except PolisServerError as exc:
+                    raise click.ClickException('Polis did not accept the change.') from exc
+                record_audit('statement.moderation_policy.set', conv_id=conv.id,
+                             policy=conv.statement_moderation_policy, reconciled_statements=0)
+                click.echo(f'{conv.slug}: waiting statements are now hidden.', err=True)
+        click.echo(f'{found} consultation(s) found.', err=True)
 
     @app.cli.command('process-phase-schedules')
     def process_phase_schedules_cmd():
