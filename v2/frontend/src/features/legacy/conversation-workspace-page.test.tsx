@@ -987,6 +987,8 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  // The original wording starts out selected, ready to be typed over.
+  expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   const heading = await screen.findByRole('heading', {name: '(conv-far-rewording-heading)'});
@@ -1052,6 +1054,8 @@ test('"Keep editing" returns to the box with the text intact', async () => {
   await waitFor(() => expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull());
   expect(field).toHaveFocus();
   expect(field).toHaveValue('Something else entirely.');
+  // Nothing selected: the next key adds to the rewording instead of replacing it.
+  expect(field.selectionStart).toBe(field.selectionEnd);
   expect(field).not.toHaveAttribute('readonly');
 });
 

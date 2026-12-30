@@ -345,7 +345,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
         aria-invalid={textRejected || length.invalid || undefined}
         placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')}
         value={text} onChange={(event) => setText(event.target.value)}
-        onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+        onFocus={(event) => { if (suggest && text === original) event.currentTarget.select(); }} autoFocus />
       <div className="statement-feedback">
         {preference.enabled && <WritingTipsNudge text={text} tips={tips} paused={readOnly} />}
         <StatementCounter length={length} id={countId} />
