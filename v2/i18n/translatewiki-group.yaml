@@ -679,6 +679,7 @@ TAGS:
     - adminconv-delete-published
     - adminconv-delete-title
     - adminconv-delete-unverified
+    - adminconv-deleted
     - adminconv-doc-title
     - adminconv-due-now
     - adminconv-edit

@@ -1,5 +1,6 @@
 import {Fragment, useCallback, useId, useLayoutEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
+import {useNavigate} from 'react-router-dom';
 
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
@@ -357,7 +358,18 @@ function SiteAdminDangerRows({conversationId, csrfToken, lifecycle, fail, onArch
 }) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminTerminationQuery(conversationId));
-  const deletion = useMutation({mutationFn: () => deleteAdminConversation(conversationId, csrfToken), onError: fail});
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const deletion = useMutation({
+    mutationFn: () => deleteAdminConversation(conversationId, csrfToken),
+    onSuccess: () => {
+      // This page's consultation is gone: on to the dashboard, which says so. Replaced, so
+      // Back does not return to an address that no longer exists.
+      void queryClient.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
+      navigate('/site-admin', {replace: true, state: {deletedTitle: lifecycle.conversation.title}});
+    },
+    onError: fail,
+  });
   const ids = useId();
   const closed = lifecycle.conversation.status === 'closed';
   const archived = lifecycle.conversation.status === 'archived';
@@ -371,7 +383,7 @@ function SiteAdminDangerRows({conversationId, csrfToken, lifecycle, fail, onArch
           ? msg('adminconv-delete-published', data.deletion.validVoteCount ?? 0)
           : msg('adminconv-delete-hasvotes', data.deletion.validVoteCount ?? 0);
   return <>
-    <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-delete-title')}</div><div className="danger-row-desc">{msg('adminconv-delete-desc')} {deletionReason}</div></div><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-delete'))) deletion.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className="btn-small btn-danger" disabled={data.deletion.state !== 'eligible'} aria-disabled={data.deletion.state !== 'eligible'}>{msg('adminconv-delete-btn')}</button></form></div>
+    <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-delete-title')}</div><div className="danger-row-desc">{msg('adminconv-delete-desc')} {deletionReason}</div></div><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-delete'))) deletion.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className="btn-small btn-danger" disabled={data.deletion.state !== 'eligible' || deletion.isPending} aria-disabled={data.deletion.state !== 'eligible' || deletion.isPending}>{msg('adminconv-delete-btn')}</button></form></div>
     {archived && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-reopen-title')}</div><div className="danger-row-desc" id={`${ids}-reopen`}>{msg('adminconv-reopen-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-reopen`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-reopen'))) onArchive(false);}}>{msg('adminconv-reopen-btn')}</button></div> : data.deletion.state === 'blocked_by_votes' && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-archive-title')}</div><div className="danger-row-desc" id={`${ids}-archive`}>{msg('adminconv-archive-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-archive`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-archive'))) onArchive(true);}}>{msg('adminconv-archive-btn')}</button></div> : null}
   </>;
 }
