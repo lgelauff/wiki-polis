@@ -1878,7 +1878,7 @@
     "report-own-statement": "Your statement",
     "report-own-argument": "Your argument",
     "report-own-response": "Your response",
-    "report-own-note": "This copy can show your contributions and responses. Highlighted numbers are yours. Choose the anonymous version before sharing.",
+    "report-own-note": "This copy can show your contributions and responses. Highlighted numbers include your response. Choose the anonymous version before sharing.",
     "report-kept-you": "You answered “$1” in both rounds.",
     "report-changed-you": "You moved from “$1” to “$2”.",
     "report-families-heading": "Statement families",
