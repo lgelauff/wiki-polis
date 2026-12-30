@@ -387,7 +387,7 @@ def test_sanitizes_and_deduplicates(admin_client, conv):
             '<b>Hello</b>', 'Hello', 'hello', '=SUM(A1)', 'Already there',
         ]))
     # #616: markup is kept as typed, so '<b>Hello</b>' and 'Hello' are two statements.
-    assert _sent(mock) == ['<b>Hello</b>', 'Hello', 'SUM(A1)']
+    assert _sent(mock) == ['<b>Hello</b>', 'Hello', '=SUM(A1)']
     assert outcome['imported'] == 3
     assert outcome['skippedExisting'] == 1           # 'Already there'
     assert outcome['skippedDuplicateInput'] == 1     # 'hello' vs 'Hello'
@@ -497,28 +497,21 @@ def test_markup_in_statement_text_reaches_polis_as_typed(admin_client, conv):
     assert _sent(mock) == ['<script>alert(1)</script>', 'Tom & Jerry']
 
 
-def test_formula_injection_stripped_before_add_seed(admin_client, conv):
+@pytest.mark.parametrize('text', [
+    '-10% budget for travel', '+1 for shorter meetings', '=DANGEROUS', '@home editing', '|a| matters',
+])
+def test_a_leading_sign_is_part_of_the_statement(admin_client, conv, text):
+    """Losing it can turn the meaning around. The CSV exports escape it instead."""
     with _mock_polis() as mock:
-        _outcome(_import(admin_client, conv.id, ['=DANGEROUS']))
-    assert _sent(mock) == ['DANGEROUS']
+        _outcome(_import(admin_client, conv.id, [text]))
+    assert _sent(mock) == [text]
 
 
 def test_html_entity_is_kept_as_typed(admin_client, conv):
-    # #616: entities are no longer decoded, so '&equals;' stays text and starts no formula.
+    # #616: entities are no longer decoded, so '&equals;' stays text.
     with _mock_polis() as mock:
         _outcome(_import(admin_client, conv.id, ['&equals;SUM(A1)']))
     assert _sent(mock) == ['&equals;SUM(A1)']
-
-
-def test_text_that_cleans_to_nothing_is_rejected(admin_client, conv):
-    """A line that is only formula prefixes is empty once they are stripped: the API
-    rejects the import and names the statement, so no empty seed reaches Polis."""
-    with _mock_polis() as mock:
-        resp = _import(admin_client, conv.id, ['=+-'])
-    message = _error(resp, 400)['message']
-    assert 'Statement 1' in message
-    assert 'empty after sanitization' in message.lower()
-    assert _sent(mock) is None
 
 
 def test_invisible_characters_are_removed_before_sending(admin_client, conv):

@@ -15,18 +15,6 @@ MAX_FILE_BYTES = 100 * 1024
 MAX_ROWS       = 20
 MAX_TEXT_CHARS = 280
 
-# Characters that, when leading a cell, trigger spreadsheet formula injection.
-# Covers Excel/Sheets (=, +, -, @), LibreOffice Calc (| added), and tab/CR
-# which some parsers treat as formula starters.
-_FORMULA_PREFIXES = frozenset('=+-@|\t\r')
-
-
-def strip_formula_prefixes(text: str) -> str:
-    """Strip leading formula-injection characters from text."""
-    while text and text[0] in _FORMULA_PREFIXES:
-        text = text[1:]
-    return text
-
 
 @dataclass
 class RowError:

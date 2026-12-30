@@ -52,7 +52,9 @@ _CONTACT = re.compile(
     r"|(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?(?:\d[ .-]?){6,14}\d(?!\w)")
 _NAME_PART = r"(?:(?:de|van|der|den|du|la|von)\s+){0,3}[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿĀ-žA-Z'’-]+"
 _NAME = {
-    language: re.compile(rf"\b(?i:{prefix})\s+{_NAME_PART}(?:\s+{_NAME_PART}){{0,2}}\b")
+    # Titles can be stacked: “Prof. Dr. Rivera”.
+    language: re.compile(
+        rf"\b(?i:(?:{prefix})\s+){{1,5}}{_NAME_PART}(?:\s+{_NAME_PART}){{0,2}}\b")
     for language, prefix in {
         'en': r"(?:mr|mrs|ms|dr|prof)\.?|alderman|councill?or|my name is",
         'nl': r"(?:dhr|mevr|dr|prof)\.?|meneer|mevrouw|wethouder|ik heet|mijn naam is",

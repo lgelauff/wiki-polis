@@ -832,6 +832,44 @@ def test_preliminary_results_filter_uses_the_mapped_informed_ids(
         assert 'Featured 1' not in json.dumps(data)
 
 
+@pytest.mark.parametrize('order', ['hide_first', 'remove_first', 'remove_only'])
+@pytest.mark.parametrize('voting_open', [False, True])
+def test_a_hidden_statement_stays_out_of_the_groups_after_its_removal_from_featured(
+    admin_client, conversation, order, voting_open,
+):
+    hidden = {1} if order == 'hide_first' else set()
+    server = _two_rounds(conversation, hidden)
+    selection = FeaturedStatement.query.filter_by(polis_statement_id=1).one()
+    conversation.phase_informed_voting = voting_open
+    db.session.commit()
+    results = '/api/v1/conversations/test-conv/results'
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient.get_results', return_value=None),
+        # Without a reachable statement moderation the round itself cannot hide the text.
+        patch('app._sync_phase6_featured', return_value=(True, '')),
+    ):
+        assert admin_client.delete(
+            f'/api/v1/admin/conversations/{conversation.id}/featured-selections/{selection.id}',
+        ).status_code == 200
+        conversation.phase_informed_voting = False
+        db.session.commit()
+        if order == 'remove_first':
+            hidden.add(1)
+        shown = order == 'remove_only'
+        for suffix in ('', '?mode=final'):
+            preview = admin_client.get(_url(conversation) + suffix).get_json()['data']
+            assert ('Featured 1' in json.dumps(preview['opinionGroups'])) is shown
+        assert admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication', json=_PUBLICATION_CHECKS,
+        ).status_code == 201
+        published = admin_client.get(results).get_json()['data']
+        assert ('Featured 1' in json.dumps(published['opinionGroups'])) is shown
+        hidden.add(1)
+        again = admin_client.post(results + '/regeneration').get_json()['data']
+        assert again['opinionGroups'] and 'Featured 1' not in json.dumps(again['opinionGroups'])
+
+
 @pytest.mark.parametrize('failed_round', ['submission', 'informed_voting'])
 def test_publication_requires_moderation_from_both_rounds(admin_client, conversation, failed_round):
     server = _two_rounds(conversation, {1})

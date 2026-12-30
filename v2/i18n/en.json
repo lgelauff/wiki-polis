@@ -1528,7 +1528,7 @@
     "adminconv-delete-title": "Delete empty consultation",
     "adminconv-delete-desc": "Deletes the local consultation after deactivating and hiding it in Polis.",
     "adminconv-delete-unverified": "Disabled because the response data in Polis could not be verified.",
-    "adminconv-delete-available": "Available because Polis has no valid responses for this consultation.",
+    "adminconv-delete-available": "Available because this consultation has no responses and no arguments.",
     "adminconv-delete-hasvotes": "This consultation has $1 valid {{PLURAL:$1|response|responses}} and cannot be deleted; archive it instead.",
     "adminconv-delete-archived": "This archived consultation has $1 valid {{PLURAL:$1|response|responses}} and cannot be deleted.",
     "adminconv-delete-btn": "Delete consultation",

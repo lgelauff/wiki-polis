@@ -73,7 +73,7 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | **Danger section** | | | | |
 | See the danger section ("Ending the consultation") | no | yes | yes | yes |
 | Archive and reopen | no | no | yes | yes |
-| Delete a consultation that has no valid votes | no | no | yes | yes |
+| Delete a consultation that has no responses in either round, no arguments and no argument votes | no | no | yes | yes |
 | **Site-wide** | | | | |
 | Admin home (the consultations where you hold a role) | yes | yes | yes | yes |
 | Site admin dashboard; create or duplicate consultations | no | no | yes | yes |

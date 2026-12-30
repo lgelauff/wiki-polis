@@ -54,7 +54,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
 from http_pool import session as polis_http
-from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
+from seed_csv import MAX_ROWS, MAX_TEXT_CHARS
 from services import consultation_requests, explore_packs, similar_statements, statement_checks
 from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
 from services.featured_visibility import verified_approved, visible_featured
@@ -1365,7 +1365,10 @@ def _all_featured_hidden(conv, explore: Phase6ResultsFilter | None) -> bool:
 
 
 def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
-    """Carry Explore moderation over by the saved mapping, never by id equality or text."""
+    """Carry Explore moderation over by the saved mapping, never by id equality or text.
+
+    Removing a selection deletes its mapping, so that one is read from the removal's audit
+    row: a statement hidden before or after its removal stays out of the report as well."""
     if not explore.excluded_tids:
         return informed
     mappings = db.session.query(FeaturedStatement.phase6_polis_statement_id).filter(
@@ -1373,9 +1376,15 @@ def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
         FeaturedStatement.polis_statement_id.in_(explore.excluded_tids),
         FeaturedStatement.phase6_polis_statement_id.isnot(None),
     )
-    return dataclasses.replace(
-        informed, excluded_tids=informed.excluded_tids.union(tid for tid, in mappings),
-    )
+    removed = [detail for detail, in db.session.query(AuditEvent.detail).filter(
+        AuditEvent.conversation_id == conv.id, AuditEvent.operation == 'featured.remove',
+    )]
+    return dataclasses.replace(informed, excluded_tids=informed.excluded_tids.union(
+        (tid for tid, in mappings),
+        (detail['informed_statement_id'] for detail in removed
+         if detail.get('informed_statement_id') is not None
+         and detail.get('statement_id') in explore.excluded_tids),
+    ))
 
 
 def _current_phase6_results_filter(conv, explore=None) -> Phase6ResultsFilter:
@@ -6757,13 +6766,30 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
     )
 
 
+def _deletion_response_count(conv: Conversation) -> int | None:
+    """What blocks deleting a consultation: responses in either round, arguments and
+    argument votes. None when either round cannot be read, so nothing is deleted then."""
+    client = _polis_server_client()
+    total = 0
+    for zinvite in (conv.polis_id, conv.phase6_polis_conversation_id):
+        if not zinvite:
+            continue
+        count = client.get_valid_vote_count(zinvite)
+        if count is None:
+            return None
+        total += count
+    arguments = Argument.query.join(FeaturedStatement).filter(
+        FeaturedStatement.conversation_id == conv.id)
+    return total + arguments.count() + arguments.join(ArgumentVote).count()
+
+
 def _admin_termination_api_payload(conv_id: int) -> dict:
     conv = Conversation.query.get_or_404(conv_id)
     if not _is_global_admin():
         _refuse_admin()
     return build_termination_state(
         conversation=conv,
-        valid_vote_count=_polis_server_client().get_valid_vote_count(conv.polis_id),
+        valid_vote_count=_deletion_response_count(conv),
         self_link=url_for(
             'api_v1.get_admin_conversation_termination', conversation_id=conv.id,
         ),
@@ -6839,8 +6865,11 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
 
 
 def _set_statement_moderation_policy_command(
-    conv: Conversation, policy: str, *, sources=None,
+    conv: Conversation, policy: str, *, sources=None, by_staff: bool,
 ):
+    # A participant's submission can bring this about: the audit rows then name no one.
+    audit = (functools.partial(record_audit, **moderation_log.STAFF_DECISION) if by_staff
+             else functools.partial(record_audit, system=True))
     result, upstream_strict = sources or _load_admin_statement_sources(conv)
     pending = None if result is None else result[0]
     server = _polis_server_client()
@@ -6852,12 +6881,12 @@ def _set_statement_moderation_policy_command(
         moderate_upstream=server.moderate,
         set_upstream_strict=server.set_strict_moderation,
         session=db.session,
-        audit_reconciled=lambda statement_id: record_audit(
-            'statement.moderation.baseline', conv_id=conv.id,
+        audit_reconciled=lambda statement_id: audit(
+            moderation_log.POLICY_BASELINE, conv_id=conv.id,
             target_type='statement', target_id=statement_id, decision=1,
         ),
-        audit_policy=lambda policy, reconciled: record_audit(
-            'statement.moderation_policy.set', conv_id=conv.id,
+        audit_policy=lambda policy, reconciled: audit(
+            moderation_log.POLICY_CHANGE, conv_id=conv.id,
             policy=policy, reconciled_statements=reconciled,
         ),
         upstream_errors=(PolisServerError,),
@@ -6876,14 +6905,14 @@ def _ensure_statement_moderation_policy(conv: Conversation) -> str:
         conversation=conv, upstream_strict=upstream_strict,
     ) or 'moderate'
     return _set_statement_moderation_policy_command(
-        conv, policy, sources=(current_rows, upstream_strict),
+        conv, policy, sources=(current_rows, upstream_strict), by_staff=False,
     ).policy
 
 
 def _set_admin_statement_policy_api_payload(conv_id: int, body: dict) -> dict:
     # Strict moderation is a consultation setting: organizers (and site admins) only.
     conv = _require_organizer_for_conv(conv_id)
-    outcome = _set_statement_moderation_policy_command(conv, body['mode'])
+    outcome = _set_statement_moderation_policy_command(conv, body['mode'], by_staff=True)
     return {
         'mode': outcome.policy,
         'changed': outcome.changed,
@@ -6993,7 +7022,6 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
         candidates=body['statements'],
         review=body.get('review', False),
         existing_buckets=existing, corrected=corrections(db.session, conv.id),
-        strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
         max_rows=MAX_ROWS,
         max_characters=MAX_TEXT_CHARS,
@@ -7242,6 +7270,7 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
         id=featured_id, conversation_id=conv.id,
     ).first_or_404()
     statement_id = selection.polis_statement_id
+    informed_statement_id = selection.phase6_polis_statement_id
     remove_featured_statement(
         conversation=conv,
         selection=selection,
@@ -7253,7 +7282,8 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
         audit=lambda removed_id: record_audit(
             'featured.remove', conv_id=conv.id,
             target_type='featured', target_id=removed_id,
-            statement_id=statement_id,
+            # _combined_phase6_filter reads both ids: they are the only record of the mapping.
+            statement_id=statement_id, informed_statement_id=informed_statement_id,
         ),
     )
     return {
@@ -7353,7 +7383,7 @@ def _delete_admin_conversation_api_payload(conv_id: int) -> dict:
     client = _polis_server_client()
     result = delete_empty_conversation(
         conversation=conv,
-        valid_vote_count=client.get_valid_vote_count(conv.polis_id),
+        valid_vote_count=_deletion_response_count(conv),
         hide_upstream=client.close_and_hide_conversation,
         delete_local=_delete_local_conversation,
         session=db.session,
@@ -8432,7 +8462,7 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
                 target_ids.append(int(event.target_id))
             except (TypeError, ValueError):
                 pass
-        if event.actor_participant_id:
+        if event.actor_participant_id and moderation_log.names_actor(event):
             actor_ids.append(event.actor_participant_id)
 
     pseudonyms = {
@@ -8471,7 +8501,8 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             'statement_id': None,
             'statement_text': None,
             'statement_count': None,
-            'actor': actors.get(event.actor_participant_id) or None,
+            'actor': (actors.get(event.actor_participant_id) or None
+                      if moderation_log.names_actor(event) else None),
             # record_audit marks an action by an env-listed admin, who has no Participant
             # row, so the page can name them rather than show an unknown moderator.
             'actor_kind': ('site_admin'
@@ -8702,7 +8733,7 @@ _REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
 
 def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
-                 outcome='ok', **detail):
+                 outcome='ok', system=False, **detail):
     """Append an AuditEvent (#135) and emit a correlated structured log line.
 
     Table-primary, log-as-backstop: the row is the system of record; the log line is the
@@ -8714,9 +8745,13 @@ def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
     PRIVACY CONTRACT: `detail` and target_* may contain ONLY ids / enums / counts — never
     statement text, vote values, usernames, xid, or any PII. The row is not redaction-filtered;
     this contract is the control (enforced by tests).
+
+    `system`: the app did this by itself during someone's request; that person is not the actor.
     """
-    participant = g.get('participant')
-    if participant is None and has_request_context():
+    participant = None if system else g.get('participant')
+    if system:
+        detail['actor_kind'] = 'system'
+    elif participant is None and has_request_context():
         # An ADMIN_USERS admin passes _is_global_admin without g.participant ever being
         # loaded (#309), so resolve it here rather than record a NULL actor. A failed
         # lookup must not break the caller. It runs in a savepoint, so a failure rolls back
@@ -8728,7 +8763,7 @@ def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
             participant = None
             current_app.logger.exception('audit actor lookup failed: %s', operation)
     actor = getattr(participant, 'id', None)
-    if actor is None and has_request_context() and session.get('username'):
+    if actor is None and not system and has_request_context() and session.get('username'):
         # Authenticated admin with no Participant row (env-listed ADMIN_USERS superadmin).
         # Mark the row so a NULL actor is explained, not ambiguous — without storing the
         # username (PII). See _is_global_admin's ADMIN_USERS branch.
@@ -8753,7 +8788,9 @@ def _char_similarity(new_text, parent_text):
     """Cheap, always-available character-level similarity (stdlib difflib; no dependency,
     language-agnostic). 1.0 = identical, 0.0 = no overlap."""
     import difflib
-    return round(difflib.SequenceMatcher(None, parent_text or '', new_text or '').ratio(), 4)
+    # autojunk would ignore every common letter from 200 characters on.
+    return round(difflib.SequenceMatcher(
+        None, parent_text or '', new_text or '', autojunk=False).ratio(), 4)
 
 
 def _semantic_similarity(new_text, parent_text):

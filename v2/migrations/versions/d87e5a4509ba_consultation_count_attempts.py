@@ -2,6 +2,8 @@
 from alembic import op
 import sqlalchemy as sa
 
+from migrations.rerun import has_column
+
 revision = 'd87e5a4509ba'
 down_revision = '71bca1ea23d4'
 branch_labels = None
@@ -11,8 +13,10 @@ _COUNTERS = ('participants', 'statements', 'responses')
 
 
 def upgrade():
+    generation_exists = has_column('consultation_counts', 'generation')
     with op.batch_alter_table('consultation_counts') as batch:
-        batch.add_column(sa.Column('generation', sa.Integer(), nullable=False, server_default='0'))
+        if not generation_exists:
+            batch.add_column(sa.Column('generation', sa.Integer(), nullable=False, server_default='0'))
         batch.alter_column('taken_at', existing_type=sa.DateTime(), nullable=True)
         for column in _COUNTERS:
             batch.alter_column(column, existing_type=sa.Integer(), nullable=True)

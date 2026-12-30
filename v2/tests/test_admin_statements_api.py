@@ -110,6 +110,8 @@ def test_policy_change_explicitly_approves_visible_pending_before_strict_baselin
         'statement.moderation.baseline',
         'statement.moderation_policy.set',
     ]
+    assert all(event.actor_participant_id and event.detail['decided_by'] == 'staff'
+               for event in events)
 
 
 def test_auto_approve_policy_establishes_strict_baseline_without_settings_read(
@@ -337,7 +339,7 @@ def test_seed_import_sanitizes_deduplicates_and_reports_counts(
         'failedUpstream': 0,
     }
     server.bulk_add_seeds.assert_called_once_with(
-        conversation.polis_id, ['New seed', 'Formula'],
+        conversation.polis_id, ['New seed', '=Formula'],
     )
     event = AuditEvent.query.filter_by(
         operation='statement.seed_import', conversation_id=conversation.id,
@@ -700,7 +702,7 @@ def test_import_advice_keeps_input_rows_and_writes_nothing_until_confirmed(admin
         added = admin_client.post(path, json={**body, 'review': False})
         assert added.json['data']['outcome']['imported'] == 2
         server.bulk_add_seeds.assert_called_once_with(
-            conversation.polis_id, ['Dogs bark.', 'Should editors help?'],
+            conversation.polis_id, ['Dogs bark.', '=Should editors help?'],
         )
 
 

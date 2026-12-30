@@ -99,7 +99,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/about` | limit: 120 per minute | local; Polis Postgres read for a signed-in participant |
 | GET | `/api/v1/conversations/<slug>/workspace` | limit: 120 per minute | Polis Postgres and Particiapi reads |
 | GET | `/api/v1/conversations/<slug>/moderation-log` | limit: 120 per minute | local read of the log; Polis moderation reads for statement and argument text, including the informed round where applicable (#549) |
-| GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
+| GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | limit: 120 per minute | local; the argument map after the Arguments phase also makes a Polis Postgres read (which statements are hidden) and loads every argument with its votes |
 | GET | `/api/v1/conversations/<slug>/identity-reveal` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | POST | `/api/v1/conversations/<slug>/identity-reveal` | limit: 5 per minute | local write |
 | GET | `/api/v1/conversations/<slug>/participation-entry` | limit: 30 per minute | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored. Keyed per account, because it may ask canivote for an account that has not joined (#406 part b) |
@@ -170,6 +170,12 @@ The old comparison sorted every candidate before taking the first 2,000.
 The new one consumes only the newest 2,000 and skips full scoring when the
 similarity upper bound cannot beat the newest matching statement.
 
+Both columns were measured while the comparison still ignored common letters in texts of
+200 characters or more (`autojunk`), which made long near-matches score far too low. With
+that switched off, a run on another machine (2026-12-30) gave 2.5 ms for 32 near-matches,
+89 ms for 2,000 and 94 ms for 20,000, against 1.6, 92 and 91 ms before on the same machine:
+no real difference, and still within the 150 ms.
+
 ## Admin — `/api/v1/admin/*`
 
 Every route here needs a role: site admin, or a moderator or organizer role on that
@@ -223,7 +229,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | limit: 30 per minute | local write: at most one row |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
-| POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 10 per minute | Polis writes, one per imported row. A list that gets advice takes two requests: the review, which writes nothing, and the import |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statement-moderation-policy` | no limit, because staff only (organizer), and it stores one mode | Polis write (strict moderation on or off) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/moderation` | no limit, because staff only (moderator), and a moderator works through a queue one click at a time, which a tight limit would interrupt | Particiapi and Polis reads, then a Polis write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/meta` | no limit, because staff only (moderator), and it sets one flag | Particiapi and Polis reads, then a Polis write |

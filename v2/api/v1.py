@@ -459,6 +459,7 @@ def create_api_v1_blueprint(
         }))
 
     @bp.get('/conversations/<slug>/outputs/<output_key>')
+    @limiter.limit('120 per minute')
     def get_conversation_output(slug: str, output_key: str):
         return _no_store(jsonify({
             'data': resolve_conversation_output(slug, output_key),

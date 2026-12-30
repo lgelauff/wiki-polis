@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent} from 'react';
 import {useLocation} from 'react-router-dom';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
@@ -25,6 +25,7 @@ import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {StatementCounter, statementLength} from '../legacy/statement-length';
+import {withoutFormulaQuotes} from '../../csv';
 import {displayStatementNumber, statementIdFromNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminStatementWorkspace'];
@@ -400,6 +401,20 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     announcer.announce(meta ? msg('flash-meta-marked', displayStatementNumber(statement.id)) : msg('flash-meta-unmarked', displayStatementNumber(statement.id)));
   }
 
+  // Lines from one of our CSV files get their own first character back, in sight of the person
+  // pasting. Nothing they type is touched, nor a paste into the middle of a line.
+  function pasteImport(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const box = event.currentTarget;
+    const pasted = event.clipboardData.getData('text');
+    const text = withoutFormulaQuotes(pasted);
+    const start = box.selectionStart;
+    if (box.readOnly || text === pasted || (start > 0 && box.value[start - 1] !== '\n')) return;
+    event.preventDefault();
+    box.setRangeText(text, start, box.selectionEnd, 'end');
+    importMutation.reset();
+    setImportText(box.value);
+  }
+
   const importRows = importText.split(/\r?\n/)
     .map((text, index) => ({row: index + 1, text: text.trim()}))
     .filter(({text}) => text);
@@ -613,6 +628,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                     readOnly={importMutation.isPending}
                     value={importText}
                     onChange={(event) => { importMutation.reset(); setImportText(event.target.value); }}
+                    onPaste={pasteImport}
                   />
                 </label>
                 {importAdvice && <SeedAdvice advice={importAdvice} rows={importRows} />}

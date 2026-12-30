@@ -2,6 +2,9 @@
 
 Append the enum value to preserve the numbering of existing categories in
 MariaDB. On rollback retain both the reason and any note under Other.
+
+Older code cannot read an "unclear" flag. After a rollback of only the code, run the
+statement in guide_deployment.md ("If something goes wrong"); no downgrade is needed.
 """
 from alembic import op
 import sqlalchemy as sa

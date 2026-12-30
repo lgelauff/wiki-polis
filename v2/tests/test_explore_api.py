@@ -517,6 +517,39 @@ def test_statement_command_bootstraps_safe_policy_when_settings_are_unavailable(
     server.moderate.assert_not_called()
     db.session.refresh(conversation)
     assert conversation.statement_moderation_policy == 'moderate'
+    # The app set this up; the participant who submitted is not named for it.
+    event = AuditEvent.query.filter_by(operation='statement.moderation_policy.set').one()
+    assert event.actor_participant_id is None
+    assert event.detail['actor_kind'] == 'system'
+
+
+def test_waiting_statements_approved_by_the_setup_do_not_name_the_participant(
+    auth_client, participant, conversation,
+):
+    conversation.statement_moderation_policy = None
+    db.session.commit()
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    server = MagicMock()
+    server.get_statements.return_value = ([{'tid': 11}], [], [])
+    participant_client = MagicMock()
+    participant_client.get_settings.return_value = {'strict_moderation': False}
+    with (
+        patch('app.polis_http.post', return_value=_response({'id': 48}, status=201)),
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient', return_value=participant_client),
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'A claim on a legacy consultation.'},
+            headers={'Idempotency-Key': 'statement-key-49'},
+        )
+
+    assert response.status_code == 201
+    events = AuditEvent.query.filter(AuditEvent.operation.in_(
+        ('statement.moderation.baseline', 'statement.moderation_policy.set'))).all()
+    assert len(events) == 2
+    assert all(event.actor_participant_id is None for event in events)
 
 
 def test_auto_approve_policy_explicitly_moderates_new_statement(

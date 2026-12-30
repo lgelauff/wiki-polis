@@ -1070,6 +1070,26 @@ report PDFs, and undoing `b759c0de0001` drops all stored reports and their earli
 tables it touches. Often rolling back only the code is enough; the docstring says when the
 downgrade is needed too.
 
+**Rolling back only the code to a revision without `ab287f1a900d`** ("unclear" as a reason to flag
+a statement, #287): the older code cannot read such a flag, and the moderation flags of that
+consultation do not open. Leave the schema as it is. Right after the older code is live (until
+then new "unclear" flags can still come in), move these flags to "other"; the reason stays in the
+note. On the bastion, with the Toolforge envvars loaded and the venv active, in `v2/`:
+
+```bash
+MIGRATION_MODE=1 flask --app app shell <<'PY'
+from db import db
+from sqlalchemy import text
+moved = db.session.execute(text(
+    "UPDATE content_flags SET detail = CONCAT('Unclear wording', COALESCE(CONCAT(': ', detail), '')), "
+    "category = 'other' WHERE category = 'unclear'"))
+db.session.commit()
+print('flags moved:', moved.rowcount)
+PY
+```
+
+Going forward again later needs nothing extra; these flags stay under "other".
+
 To undo the last migration:
 
 ```bash

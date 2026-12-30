@@ -503,3 +503,18 @@ test('bulk advice points to the pasted line and preserves all lines when confirm
   await waitFor(() => expect(box).toHaveValue(''));
   expect(bodies).toEqual([{statements, review: true}, {statements, review: false}]);
 });
+
+test('pasted CSV lines lose only the apostrophe the export added; typed text stays', async () => {
+  serveWorkspace({});
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const box = await screen.findByLabelText<HTMLTextAreaElement>(m('stmts-import-label'));
+  const paste = (text: string) => fireEvent.paste(box, {clipboardData: {getData: () => text}});
+
+  fireEvent.change(box, {target: {value: "'+1' is a typed line\n"}});
+  box.setSelectionRange(box.value.length, box.value.length);
+  paste("'-10% budget for travel\n'Free' knowledge");
+  expect(box).toHaveValue("'+1' is a typed line\n-10% budget for travel\n'Free' knowledge");
+  // The browser itself handles a paste with nothing to restore, or inside a line.
+  expect(paste('Plain')).toBe(true);
+  expect(paste("'-5")).toBe(true);
+});

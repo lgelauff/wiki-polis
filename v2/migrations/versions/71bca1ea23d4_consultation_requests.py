@@ -2,6 +2,8 @@
 from alembic import op
 import sqlalchemy as sa
 
+from migrations.rerun import create_table
+
 revision = '71bca1ea23d4'
 down_revision = 'c2714e8fb3a0'
 branch_labels = None
@@ -9,7 +11,7 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
+    create_table(
         'consultation_requests',
         sa.Column('id', sa.Integer(), primary_key=True),
         sa.Column('participant_id', sa.Integer(), sa.ForeignKey('participants.id', ondelete='CASCADE'),

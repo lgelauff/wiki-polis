@@ -140,3 +140,36 @@ def test_translatable_names_cover_the_action_and_category_allowlists():
             assert 'admin-log-action-' + operation.replace('.', '-').replace('_', '-') in catalogue
     for target in _NUMERIC_TARGETS:
         assert 'admin-log-target-' + target.replace('_', '-') in catalogue
+
+
+def test_a_moderation_setting_row_names_only_a_marked_staff_decision(
+    auth_client, conversation, participant, admin_participant,
+):
+    """Older rows may hold the participant whose submission set the setting up."""
+    organize(admin_participant, conversation)
+    organize(participant, conversation)
+    author = Participant(mw_user_id=7778, mw_username='SubmittingAuthor', xid=_xid(7778))
+    db.session.add(author)
+    db.session.flush()
+    for actor, mark in ((author, {}), (admin_participant, {'decided_by': 'staff'})):
+        event(conversation, 'statement.moderation.baseline', actor, 'statement', 5, decision=1, **mark)
+        event(conversation, 'statement.moderation_policy.set', actor,
+              policy='auto_approve', reconciled_statements=1, **mark)
+    event(conversation, 'statement.moderation_policy.set', policy='moderate',
+          reconciled_statements=0, actor_kind='system')
+    db.session.commit()
+
+    response = auth_client.get(url(conversation))
+    data = response.get_json()['data']
+    assert 'SubmittingAuthor' not in response.text
+    assert [(row['actor'], row['actorKind']) for row in data['events']] == [
+        (None, 'system'), ('adminuser', 'account'), ('adminuser', 'account'),
+        (None, 'unknown'), (None, 'unknown'),
+    ]
+    assert [person['name'] for person in data['actors']] == ['adminuser']
+    assert not auth_client.get(url(conversation), query_string={
+        'actor': author.id}).get_json()['data']['events']
+
+    log = auth_client.get('/api/v1/conversations/test-conv/moderation-log')
+    assert log.status_code == 200 and 'SubmittingAuthor' not in log.text
+    assert [row['actor'] for row in log.get_json()['data']['events']] == ['adminuser', None]
