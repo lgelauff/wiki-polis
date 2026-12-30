@@ -2,7 +2,8 @@
 	"@metadata": {
 		"message-documentation": "qqq",
 		"authors": [
-			"Effeietsanders"
+			"Effeietsanders",
+			"McDutchie"
 		]
 	},
 	"base-skip-to-content": "Naar inhoud springen",
@@ -76,6 +77,7 @@
 	"home-card-admin-aria": "Beheerpaneel voor $1 openen",
 	"home-empty-none-joined": "U neemt op dit moment niet deel aan een raadpleging. Open Nieuwe raadplegingen om te zien waaraan u kunt deelnemen.",
 	"home-empty-none-open": "Er staan op dit moment geen nieuwe raadplegingen voor u open. Onder Uw raadplegingen vindt u mogelijk nog raadplegingen waaraan u eerder bent gaan deelnemen.",
+	"home-single-account-login-more": "Meld u aan met een ander account, bijvoorbeeld een Wikimedia-account, om meer raadplegingen te bekijken.",
 	"home-output-dialog-close": "Details over de uitkomsten sluiten",
 	"home-output-dialog-title": "Uitkomsten nog niet beschikbaar",
 	"common-return-home": "Terug naar de startpagina",
@@ -91,6 +93,11 @@
 	"login-prompt-body": "Deze pagina is bedoeld voor mensen die zich aangemeld hebben met een Wikimedia-account. Als je bent ingelogd, kom je hier automatisch terug.",
 	"login-prompt-back": "Open raadplegingen",
 	"login-prompt-about": "Over deze raadpleging",
+	"login-prompt-voucher-body": "Als u al eerder hebt deelgenomen, dan komt u met dezelfde code weer terug in uw account.",
+	"logout-choice-heading": "Meld u af om verder te gaan",
+	"logout-choice-body": "Deze pagina is alleen toegankelijk voor gebruikers die zijn aangemeld met een ander type account.",
+	"logout-choice-confirm": "Afmelden en doorgaan",
+	"logout-choice-back": "Terug naar $1",
 	"forbidden-access-heading": "U mag niet meepraten in deze raadpleging",
 	"forbidden-access-body": "<strong>$1</strong> staat alleen open voor mensen die aan de toegangsvoorwaarden voldoen.",
 	"forbidden-lost-heading": "U hebt geen toegang meer",
@@ -99,7 +106,10 @@
 	"forbidden-lost-invite-body": "U hebt eerder meegepraat in <strong>$1</strong>, maar u staat niet meer op de uitnodigingslijst. U kunt daarom niets nieuws meer toevoegen.",
 	"forbidden-unconfirmed-heading": "We konden uw toegang niet bevestigen",
 	"forbidden-unconfirmed-temporary": "<strong>$1</strong> controleert wie mag meepraten, en die controle gaf zojuist geen antwoord. Probeer het over een paar minuten opnieuw.",
-	"forbidden-unconfirmed-inconclusive": "<strong>$1</strong> controleert wie mag meepraten, en die controle kon over uw account geen uitsluitsel geven. Als u verwachtte te kunnen meepraten, neem dan contact op met de organisatoren.",
+	"forbidden-unconfirmed-inconclusive": "<strong>$1</strong> controleert wie mag deelnemen. Die controle kon over uw account geen uitsluitsel geven.",
+	"forbidden-unchecked-body": "Deelname aan <strong>$1</strong> is alleen mogelijk voor mensen die aan de voorwaarden voldoen. Uw account is daar nog niet op gecontroleerd. De controle vindt plaats wanneer u zich aanmeldt voor deelname.",
+	"forbidden-unchecked-link": "Controleren of ik kan deelnemen",
+	"forbidden-elig-see-why": "Zie waarom u niet kunt deelnemen",
 	"output-eyebrow": "uitkomst van $1",
 	"output-doc-title": "$1 — $2 — Proto",
 	"output-status-pending": "$1 · nog niet beschikbaar",
