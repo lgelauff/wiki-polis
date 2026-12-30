@@ -1,12 +1,13 @@
 import {Suspense} from 'react';
-import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {onlineManager, QueryClientProvider} from '@tanstack/react-query';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
+import {exploreStateQuery} from '../../api/queries';
 import type {components} from '../../api/schema';
-import {ConversationWorkspacePage} from './conversation-workspace-page';
+import {ConversationWorkspacePage, VOTE_KEY_GUARD_MS} from './conversation-workspace-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
@@ -87,9 +88,9 @@ const explore = {
 /** The page reads its slug from the route, so this mounts just that route rather than
  *  booting the whole app through <App/>, which destabilises the neighbouring tests. The
  *  locale is passed straight to the provider, so `qqx` is set here rather than in the URL. */
-function renderWorkspace(locale = 'en') {
+function renderWorkspace(locale = 'en', client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/c/community-strategy']}>
         <Suspense fallback={null}>
           <MessageProvider locale={locale}>
@@ -1096,7 +1097,7 @@ test('the mid-deck review opens on demand, leaving the active card and failed ed
 
 const PACK_URL = EXPLORE_URL + '/packs';
 
-function serveCheckpoint(size: number, next: number) {
+function serveCheckpoint(size: number, next: number, client = createQueryClient()) {
   const submitted: unknown[] = [];
   let votes = 0;
   serve(workspace);
@@ -1117,7 +1118,7 @@ function serveCheckpoint(size: number, next: number) {
       }))}});
     }),
   );
-  renderWorkspace();
+  renderWorkspace('en', client);
   return submitted;
 }
 
@@ -1138,6 +1139,47 @@ test('the tenth answer offers private review in a read-only table and a way to c
   fireEvent.click(screen.getByRole('button', {name: 'Next 10'}));
   expect(await screen.findByText('Next pack', {selector: ':not(.sr-only)'})).toBeVisible();
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('a connection that comes back leaves the finished pack on screen', async () => {
+  serveCheckpoint(10, 10);
+  let reads = 0;
+  server.events.on('request:start', ({request}) => { if (request.url === EXPLORE_URL) reads += 1; });
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
+  const banner = await screen.findByRole('heading', {name: /complete: 10 responses/});
+  const before = reads;
+  // A suspense query counts as fresh for its first second, and a fresh one is never read again.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+  try {
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    // Long enough for a read that should not happen to start and land.
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 200); }));
+  } finally {
+    clock.mockRestore();
+    onlineManager.setOnline(true);
+    server.events.removeAllListeners();
+  }
+  expect(reads).toBe(before);
+  expect(banner).toBeVisible();
+});
+
+test('a finished pack is not shown again on a card that arrived without Next statement', async () => {
+  const client = createQueryClient();
+  serveCheckpoint(10, 10, client);
+  server.use(http.put(VOTE_URL.replace(':statementId', '27'), () => HttpResponse.json({data: {
+    statementId: 27, choice: 'agree', passReason: null, links: {explore: EXPLORE_URL},
+  }})));
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
+  await screen.findByRole('heading', {name: /complete: 10 responses/});
+  await act(() => client.invalidateQueries({queryKey: exploreStateQuery('community-strategy').queryKey}));
+  await screen.findByText('Next pack', {selector: ':not(.sr-only)'});
+  // Past the guard that ignores a click on a card that has only just appeared (#505).
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + VOTE_KEY_GUARD_MS);
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
+  clock.mockRestore();
+  expect(await screen.findByRole('button', {name: 'change'})).toBeVisible();
+  expect(screen.queryByRole('heading', {name: /complete: 10 responses/})).toBeNull();
 });
 
 test('a short last pack can be corrected and finished without opening a review', async () => {

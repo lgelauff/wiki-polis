@@ -435,8 +435,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const order = useHelpPreference('groupRewordings', csrfToken);
   const original = data.currentStatement?.originalStatement;
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
-  // The checkpoint belongs to this card even after correcting a misclick.
-  const [pack, setPack] = useState<components['schemas']['ExplorePack']>();
+  const [storedPack, setPack] = useState<{statementId: number; pack: components['schemas']['ExplorePack']}>();
   const [reviewingPack, setReviewingPack] = useState(false);
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
@@ -452,6 +451,8 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   // A receipt belongs to the card it was given for: the next card never shows it, even in the
   // render before Next statement has finished.
   const receipt = storedReceipt && storedReceipt.statementId === statementId ? storedReceipt : null;
+  // So does a checkpoint, but it stays while the response on that card is changed.
+  const pack = storedPack?.statementId === statementId ? storedPack?.pack : undefined;
   // #505: a double click, or a held Enter, on Next statement must not answer a card unread.
   // - While the next card loads, the old card keeps its receipt (no vote buttons), and Next
   //   statement does nothing more. From the moment it is pressed until the next card is on screen,
@@ -473,7 +474,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     onSuccess: (nextReceipt) => {
       voteGuard.current.shownAt = null;
       setReceipt(nextReceipt);
-      if (nextReceipt.pack) setPack(nextReceipt.pack);
+      if (nextReceipt.pack) {
+        setPack({statementId: nextReceipt.statementId, pack: nextReceipt.pack});
+        setReviewingPack(false);
+      }
       setRecordedVoteFor(nextReceipt.statementId);
     },
   });

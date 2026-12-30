@@ -128,6 +128,9 @@ export const exploreStateQuery = (slug: string) => queryOptions({
     }))
   ).data,
   staleTime: 0,
+  // A read after a response brings the next statement: only Next statement may do that, not
+  // a connection that comes back.
+  refetchOnReconnect: false,
 });
 
 /** Read only when reviewing. The ordinary queue never carries the participant's
