@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -553,6 +554,13 @@ def _install_job_fakes(deploy, *, fail_step=''):
         'test "$PWD" = "$HOME/wiki-polis/v2" && test "$MIGRATION_MODE" = 1 || exit 1\n'
         'echo "flask $*" >> "$DEPLOY_TEST_LOG"\n'
     ))
+    # FAKE_CHECK_EXIT is what v2/ops/check_migrations.py would answer.
+    _fake_tool(deploy.home / 'www/python/venv/bin', 'python', (
+        'if [ "$1" != -m ]; then echo "Python 3.13.0 (fake)"; exit 0; fi\n'
+        'test "$PWD" = "$HOME/wiki-polis/v2" && test "$MIGRATION_MODE" = 1 || exit 1\n'
+        'echo "python $*" >> "$DEPLOY_TEST_LOG"\n'
+        'exit "$(cat "$HOME/.fake-check" 2>/dev/null || echo 0)"\n'
+    ))
     _fake_tool(deploy.bin_dir, 'toolforge', (
         'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n'
         'if [ "$1 $2" = "jobs list" ]; then cat "$HOME/.fake-jobs" 2>/dev/null; exit 0; fi\n'
@@ -660,3 +668,49 @@ def test_deploy_is_refused_while_a_job_of_an_earlier_deploy_exists(tmp_path):
     jobs.write_text('phase-scheduler\nwebservice\n', encoding='utf-8')
     result, lines = deploy.run()
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(('check_exit', 'message'), [
+    (3, 'run the same command again with --migrate'),   # migrations pending
+    (1, 'Deploy step check failed'),                    # the check itself failed
+])
+def test_deploy_without_migrate_stops_before_the_build_unless_the_database_is_current(
+        tmp_path, check_exit, message):
+    deploy = _FakeDeploy(tmp_path)
+    (deploy.home / '.fake-check').write_text(str(check_exit), encoding='utf-8')
+
+    result, lines = deploy.run()
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not any(line.startswith('npm ') or 'restart' in line for line in lines)
+
+    # With --migrate the migration itself is the answer.
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode == 0, result.stderr
+    assert not any('ops.check_migrations' in line for line in lines)
+
+
+@pytest.mark.parametrize(('database_at', 'expected'), [
+    ('head', 0),
+    ('b759c0de0001', 3),      # behind: production before this release
+    (None, 3),                # never stamped
+    ('fffffffffff1', 0),      # unknown to this code: ahead of it, after a rollback
+])
+def test_the_migration_check_compares_the_database_with_the_code(tmp_path, database_at, expected):
+    import sqlite3
+
+    from alembic.script import ScriptDirectory
+
+    v2 = REPO_ROOT / 'v2'
+    if database_at == 'head':
+        database_at = ScriptDirectory(str(v2 / 'migrations')).get_current_head()
+    path = tmp_path / 'check.db'
+    with sqlite3.connect(path) as connection:
+        connection.execute('CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)')
+        if database_at:
+            connection.execute('INSERT INTO alembic_version VALUES (?)', (database_at,))
+    env = {'PATH': os.environ.get('PATH', os.defpath), 'PYTHON_DOTENV_DISABLED': '1',
+           'MIGRATION_MODE': '1', 'SECRET_KEY': '0' * 40, 'DATABASE_URL': f'sqlite:///{path}'}
+    result = subprocess.run([sys.executable, '-m', 'ops.check_migrations'],
+                            cwd=v2, env=env, capture_output=True, text=True)
+    assert result.returncode == expected, result.stderr

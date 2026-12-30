@@ -142,6 +142,12 @@ run_deploy_job() {
   if ! toolforge jobs run "proto-deploy-$step" --image "$image" --mount all \
       --command "bash ./wiki-polis/v2/bin/deploy-job.sh $step ${receipt##*/}" \
       --retry 0 "$@" --wait 1200 || [[ ! -f "$receipt/success" ]]; then
+    if [[ -f "$receipt/pending" ]]; then
+      echo "!!  ERROR: this revision has database migrations that have not run. The website was not changed." >&2
+      echo "!!  Make a database dump, then run the same command again with --migrate." >&2
+      rm -rf -- "$receipt"
+      return 1
+    fi
     echo "!!  Deploy step $step failed. Its log is in two files (newest lines last, older runs above):" >&2
     echo "!!    tail -50 ~/proto-deploy-$step.err ~/proto-deploy-$step.out" >&2
     echo "!!  After a timeout (20 minutes) the job may still be running: toolforge jobs show proto-deploy-$step" >&2
@@ -251,6 +257,13 @@ else
 fi
 
 record_time "Python dependencies"
+if [[ "$MIGRATE" == 0 ]]; then
+  echo "==> Checking that the database needs no migration..."
+  # Asks the database itself, so it also holds after a failed or a manual migration.
+  # The job gets the database settings; this shell never sees them.
+  run_deploy_job check python3.13
+  record_time "Migration check"
+fi
 echo "==> Building React frontend..."
 # Both service generations use one-off jobs. The shared mount carries the
 # built assets, and the migration gets its configuration without a secrets loop.

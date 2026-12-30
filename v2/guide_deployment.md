@@ -861,6 +861,11 @@ a revision with a new migration was deployed without `--migrate`, or its migrati
 scheduled transitions stay silently paused until the database is at head: run
 `deploy.sh --migrate` again.
 
+Without `--migrate`, `deploy.sh` first asks the database which migration it is at, in a
+one-off job (`v2/ops/check_migrations.py`). If the revision has migrations that have not run,
+it stops before the build and the restart: make a dump and run it again with `--migrate`. A
+database ahead of the code (a rollback of only the code) passes.
+
 ### Frontend build and serving jobs
 
 Both existing services and [webservice jobs](ops/webservice-jobs.md) run
