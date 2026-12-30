@@ -85,7 +85,8 @@ runs the migration in a Python job with injected envvars. It requires a success 
 home mount for each step. On failure read `~/proto-deploy-build.err` and `.out`, or
 `~/proto-deploy-migrate.err` and `.out`, as the script says. These jobs log to files, so
 `toolforge jobs logs` does not work for them. Older runs are in the same files. A timeout does not
-prove the job stopped. Check job state and migration revision before retrying.
+prove the job stopped, and `deploy.sh` refuses to start while a `proto-deploy-*` job
+exists. Check job state and migration revision before retrying.
 A fresh receipt directory is created for each attempt.
 
 ## Roll back the service

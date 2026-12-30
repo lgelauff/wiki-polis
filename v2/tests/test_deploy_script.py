@@ -68,6 +68,7 @@ def _run_deploy_with_account(tmp_path, account, *, allow_unknown=None):
         path.chmod(0o755)
 
     executable('whoami', f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(account)}\n")
+    executable('toolforge', '#!/bin/sh\n')
     executable(
         'git',
         '#!/bin/sh\nprintf "git %s\\n" "$*" >> "$DEPLOY_TEST_LOG"\nexit 91\n',
@@ -554,6 +555,7 @@ def _install_job_fakes(deploy, *, fail_step=''):
     ))
     _fake_tool(deploy.bin_dir, 'toolforge', (
         'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n'
+        'if [ "$1 $2" = "jobs list" ]; then cat "$HOME/.fake-jobs" 2>/dev/null; exit 0; fi\n'
         'if [ "$1 $2" = "jobs run" ]; then\n'
         '  while [ "$1" != "--command" ]; do shift; done\n'
         '  cd "$HOME" || exit 1\n'
@@ -642,3 +644,19 @@ def test_verification_is_explicit_and_never_targets_production(tmp_path):
     _fake_tool(deploy.bin_dir, 'whoami', 'echo tools.wiki-polis\n')
     result, lines = deploy.run(verify=True)
     assert result.returncode != 0 and not lines
+
+
+def test_deploy_is_refused_while_a_job_of_an_earlier_deploy_exists(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    jobs = deploy.home / '.fake-jobs'
+    jobs.write_text('phase-scheduler\nproto-deploy-migrate\n', encoding='utf-8')
+
+    result, lines = deploy.run()
+
+    assert result.returncode == 1
+    assert 'proto-deploy-migrate' in result.stderr
+    assert lines == ['toolforge jobs list --output name']
+
+    jobs.write_text('phase-scheduler\nwebservice\n', encoding='utf-8')
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr

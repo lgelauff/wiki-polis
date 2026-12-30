@@ -122,6 +122,17 @@ if [[ -f "$HOME/.wiki-polis-jobs-webservice" ]]; then
   toolforge jobs show webservice >/dev/null
 fi
 
+# A step that timed out keeps running after deploy.sh has stopped.
+if ! JOB_NAMES=$(toolforge jobs list --output name); then
+  echo "!!  ERROR: cannot list the Toolforge jobs." >&2
+  exit 1
+fi
+if EARLIER_JOBS=$(grep '^proto-deploy-' <<<"$JOB_NAMES"); then
+  echo "!!  ERROR: a job of an earlier deploy still exists: ${EARLIER_JOBS//$'\n'/ }." >&2
+  echo "!!  A finished job disappears within a minute. Wait for a running one; never delete a running migration." >&2
+  exit 1
+fi
+
 run_deploy_job() {
   local step=$1 image=$2 receipt
   shift 2
@@ -133,6 +144,8 @@ run_deploy_job() {
       --retry 0 "$@" --wait 1200 || [[ ! -f "$receipt/success" ]]; then
     echo "!!  Deploy step $step failed. Its log is in two files (newest lines last, older runs above):" >&2
     echo "!!    tail -50 ~/proto-deploy-$step.err ~/proto-deploy-$step.out" >&2
+    echo "!!  After a timeout (20 minutes) the job may still be running: toolforge jobs show proto-deploy-$step" >&2
+    echo "!!  Wait until it is gone before deploying again. Never delete a running migration." >&2
     return 1
   fi
   rm -f -- "$receipt/success"
