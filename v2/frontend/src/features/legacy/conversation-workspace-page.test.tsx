@@ -1128,6 +1128,42 @@ test('the mid-deck review opens on demand, leaving the active card and failed ed
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
 });
 
+test('a failed change to an earlier answer is reported after the list is closed, and Next waits for it', async () => {
+  serve(workspace);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  server.use(
+    http.get(EXPLORE_URL, ({request}) => HttpResponse.json({
+      data: new URL(request.url).search ? {...explore, answers: previousAnswers} : explore,
+    })),
+    http.put(VOTE_URL.replace(':statementId', '7'), async () => {
+      await answered;
+      return HttpResponse.json({error: {code: 'upstream_unavailable'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
+  const next = await screen.findByRole('button', {name: '(conv-triad-next-title)'});
+  const summary = screen.getByText('(conv-review-heading)');
+  const list = summary.closest('details')!;
+  fireEvent.click(summary);
+  const row = within((await screen.findByText('Publish an annual newsletter.')).closest('li')!);
+  fireEvent.click(row.getByRole('button', {name: '(conv-vote-change)'}));
+  fireEvent.click(row.getByRole('button', {name: '(conv-vote-disagree)'}));
+  await waitFor(() => expect(next).toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.click(summary);
+  await waitFor(() => expect(list.querySelector('ul')).toBeNull());
+
+  answer();
+  const alert = await screen.findByText('(conv-err-submit-vote)');
+  expect(alert).toHaveAttribute('role', 'alert');
+  expect(list).not.toContainElement(alert);
+  expect(next).toHaveAttribute('aria-disabled', 'false');
+  // Opened again, the list reports it once, next to the answer it is about.
+  fireEvent.click(summary);
+  await waitFor(() => expect(list).toContainElement(screen.getByText('(conv-err-submit-vote)')));
+});
+
 const PACK_URL = EXPLORE_URL + '/packs';
 
 function serveCheckpoint(size: number, next: number, client = createQueryClient()) {

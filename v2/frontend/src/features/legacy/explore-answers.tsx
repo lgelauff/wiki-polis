@@ -48,9 +48,31 @@ export function VoteChoices({disabled, focus, selected, onVote}: {
   );
 }
 
+/** Changing an earlier answer. The Explore panel holds this, not the list, so a failure is
+ *  still reported after the list is closed. */
+export function useAnswerChange(slug: string, csrfToken: string) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState<number | null>(null);
+  const replace = useMutation({
+    gcTime: 0,
+    mutationFn: ({id, choice}: {id: number; choice: Choice}) => putExploreVote(slug, id, {choice}, csrfToken),
+    onSuccess: receipt => {
+      client.setQueryData(exploreAnswersQuery(slug).queryKey, rows => rows?.map(row =>
+        row.statement.id === receipt.statementId ? {...row, choice: receipt.choice} : row));
+      setEditing(null);
+    },
+  });
+  useClearedByConsent(replace.error, replace.reset);
+  function edit(id: number | null) {
+    replace.reset();
+    setEditing(id);
+  }
+  return {replace, editing, edit};
+}
+
 type ReviewProps = {
   slug: string;
-  csrfToken: string;
+  change: ReturnType<typeof useAnswerChange>;
   currentId: number | null;
   canChange: boolean;
   busy: boolean;
@@ -61,31 +83,21 @@ type ReviewProps = {
 export function ExploreAnswerReview(props: ReviewProps) {
   const msg = useMessage();
   const [open, setOpen] = useState(props.currentId === null);
-  return (
+  const {error} = props.change.replace;
+  return <>
     <details className="explore-review" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>{msg('conv-review-heading')}</summary>
       {open && <AnswerList {...props} />}
     </details>
-  );
+    {/* The open list shows it next to the answer itself. */}
+    {error && !(open && props.canChange) && <p role="alert">{voteErrorCopy(msg, error)}</p>}
+  </>;
 }
 
-function AnswerList({slug, csrfToken, currentId, canChange, busy}: ReviewProps) {
+function AnswerList({slug, change: {replace, editing, edit}, currentId, canChange, busy}: ReviewProps) {
   const msg = useMessage();
-  const client = useQueryClient();
-  const query = exploreAnswersQuery(slug);
-  const answers = useQuery(query);
-  const [editing, setEditing] = useState<number | null>(null);
+  const answers = useQuery(exploreAnswersQuery(slug));
   const changeButton = useRef<HTMLButtonElement | null>(null);
-  const replace = useMutation({
-    gcTime: 0,
-    mutationFn: ({id, choice}: {id: number; choice: Choice}) => putExploreVote(slug, id, {choice}, csrfToken),
-    onSuccess: receipt => {
-      client.setQueryData(query.queryKey, rows => rows?.map(row =>
-        row.statement.id === receipt.statementId ? {...row, choice: receipt.choice} : row));
-      setEditing(null);
-    },
-  });
-  useClearedByConsent(replace.error, replace.reset);
   useEffect(() => {
     if (replace.isSuccess) changeButton.current?.focus();
   }, [replace.isSuccess]);
@@ -118,8 +130,7 @@ function AnswerList({slug, csrfToken, currentId, canChange, busy}: ReviewProps) 
                   disabled={busy || replace.isPending}
                   onClick={event => {
                     changeButton.current = event.currentTarget;
-                    replace.reset();
-                    setEditing(expanded ? null : statement.id);
+                    edit(expanded ? null : statement.id);
                   }}>
                   {expanded ? msg('common-cancel') : msg('conv-vote-change')}
                 </button>
