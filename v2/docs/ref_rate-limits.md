@@ -99,7 +99,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/about` | limit: 120 per minute | local; Polis Postgres read for a signed-in participant |
 | GET | `/api/v1/conversations/<slug>/workspace` | limit: 120 per minute | Polis Postgres and Particiapi reads |
 | GET | `/api/v1/conversations/<slug>/moderation-log` | limit: 120 per minute | local read of the log; Polis moderation reads for statement and argument text, including the informed round where applicable (#549) |
-| GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
+| GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | limit: 120 per minute | local; the argument map after the Arguments phase also makes a Polis Postgres read (which statements are hidden) and loads every argument with its votes |
 | GET | `/api/v1/conversations/<slug>/identity-reveal` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | POST | `/api/v1/conversations/<slug>/identity-reveal` | limit: 5 per minute | local write |
 | GET | `/api/v1/conversations/<slug>/participation-entry` | limit: 30 per minute | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored. Keyed per account, because it may ask canivote for an account that has not joined (#406 part b) |
