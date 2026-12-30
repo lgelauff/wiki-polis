@@ -1,8 +1,8 @@
 import {focusManager, QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
-import {http, HttpResponse} from 'msw';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {delay, http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {App} from '../../app';
@@ -138,9 +138,9 @@ test('under qqx, nothing on the signed-out lane is English', async () => {
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'Dev editor'])).toEqual([]);
 });
 
-function serveSession(state: 'authenticated' | 'voucher') {
+function serveSession(state: 'authenticated' | 'voucher', username = 'Example editor') {
   server.use(http.get(new URL('/api/v1/session', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    state, user: state === 'authenticated' ? {username: 'Example editor', emailable: true} : null,
+    state, user: state === 'authenticated' ? {username, emailable: true} : null,
     voucherConsultation: state === 'voucher' ? {slug: 'community-strategy', title: 'Community strategy'} : null,
     capabilities: {administerSite: false}, csrfToken: 'test-csrf-token', developerLogins: [],
     gitVersion: 'test-version', locales: {current: 'en', available: [{code: 'en', name: 'English'}]},
@@ -435,6 +435,109 @@ test('each link requires a preview, a fresh affirmative choice, and can be withd
   fireEvent.click(screen.getByRole('button', {name: 'Deactivate link'}));
   expect(await screen.findByRole('checkbox', {name: /I agree to share/})).not.toBeChecked();
   expect(choices[1]).toEqual({action: 'revoke', selectionId: 7});
+});
+
+/** Leaves the tab and comes back, which reads the private view again. */
+function returnToTab() {
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+}
+
+const recognitionItem = {
+  selectionId: 7, preview: 'a'.repeat(64),
+  content: {username: 'Example editor', title: 'Archive policy', statement: 'Keep archives searchable.'},
+};
+
+function serveRecognition(read: () => void, preview = () => recognitionItem.preview) {
+  serveSession('authenticated');
+  server.use(everyState(),
+    http.get(contributionsURL, async () => {
+      read();
+      await delay(100);
+      return HttpResponse.json({data: {consultations: [{...contributions[1], recognitionSlug: 'archive-policy'}]}});
+    }),
+    http.get(contributionsURL + '/archive-policy/recognition', async () => {
+      read();
+      await delay(100);
+      return HttpResponse.json({data: {items: [{...recognitionItem, preview: preview()}]}});
+    }));
+}
+
+async function tickToShare() {
+  fireEvent.click(await screen.findByRole('button', {name: 'Your contributions'}));
+  fireEvent.click(await screen.findByText('Manage sharing of featured statements'));
+  const tick = await screen.findByRole('checkbox', {name: /I agree to share/});
+  fireEvent.click(tick);
+  tick.focus();
+  return tick;
+}
+
+test('returning to the tab keeps the open sharing controls, the tick and the focus', async () => {
+  const read = vi.fn();
+  serveRecognition(read);
+  const client = createQueryClient();
+  renderLane('/consultations', client);
+  const tick = await tickToShare();
+  const before = read.mock.calls.length;
+  try {
+    returnToTab();
+    // Not inside act(), which would skip the renders between the request and its answer.
+    await waitFor(() => {
+      expect(read).toHaveBeenCalledTimes(before + 2);
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(tick).toBeInTheDocument();
+    expect(tick).toBeChecked();
+    expect(tick).toHaveFocus();
+  } finally {
+    focusManager.setFocused(undefined);
+  }
+});
+
+test('a tick does not carry over to a preview that changed meanwhile', async () => {
+  let preview = recognitionItem.preview;
+  serveRecognition(() => {}, () => preview);
+  renderLane();
+  const tick = await tickToShare();
+  preview = 'b'.repeat(64);
+  try {
+    returnToTab();
+    await waitFor(() => expect(tick).not.toBeInTheDocument());
+    expect(await screen.findByRole('checkbox', {name: /I agree to share/})).not.toBeChecked();
+  } finally {
+    focusManager.setFocused(undefined);
+  }
+});
+
+test.each([
+  ['another Wikimedia account', 'authenticated'],
+  ['an access-code account', 'voucher'],
+] as const)('returning to the tab with %s signed in closes the private view', async (_, state) => {
+  serveRecognition(() => {});
+  renderLane();
+  await tickToShare();
+  serveSession(state, 'Another editor');
+  try {
+    returnToTab();
+    await waitFor(() => expect(screen.queryByRole('region', {name: 'Your contributions'})).toBeNull());
+    expect(screen.queryByText(recognitionItem.content.statement)).toBeNull();
+  } finally {
+    focusManager.setFocused(undefined);
+  }
+});
+
+test('a refresh that fails on returning to the tab hides the private view', async () => {
+  serveRecognition(() => {});
+  renderLane();
+  await tickToShare();
+  server.use(http.get(contributionsURL, () => HttpResponse.json({error: {code: 'unauthorized'}}, {status: 401})));
+  try {
+    returnToTab();
+    expect(await screen.findByText(/Your contributions could not be loaded/)).toBeVisible();
+    expect(screen.queryByRole('region', {name: 'Your contributions'})).toBeNull();
+  } finally {
+    focusManager.setFocused(undefined);
+  }
 });
 
 test('the public credit sends the fragment only in the recognition request header', async () => {

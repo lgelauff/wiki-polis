@@ -317,6 +317,35 @@ test.each([
   },
 );
 
+test('a statement on its way cannot be cancelled, so its failure shows next to the typed text', async () => {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  server.use(http.post(STATEMENTS_URL, async () => {
+    await answered;
+    return HttpResponse.json({error: {code: 'upstream_unavailable', message: SERVER_ENGLISH}}, {status: 502});
+  }));
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  const cancel = screen.getByRole('button', {name: '(common-cancel)'});
+  fireEvent.change(field, {target: {value: 'A new angle.'}});
+  expect(cancel).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+
+  await waitFor(() => expect(cancel).toBeDisabled());
+  fireEvent.click(cancel);
+  expect(field).toBeInTheDocument();
+  answer();
+  expect(await screen.findByText('(conv-err-submit-statement)')).toBeVisible();
+  expect(field).toHaveValue('A new angle.');
+  expect(cancel).toBeEnabled();
+});
+
 test('a statement over 280 characters is kept in full and waits at Submit until it fits', async () => {
   serve(workspace, {
     ...explore,
@@ -958,6 +987,8 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  // The original wording starts out selected, ready to be typed over.
+  expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   const heading = await screen.findByRole('heading', {name: '(conv-far-rewording-heading)'});
@@ -1023,6 +1054,8 @@ test('"Keep editing" returns to the box with the text intact', async () => {
   await waitFor(() => expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull());
   expect(field).toHaveFocus();
   expect(field).toHaveValue('Something else entirely.');
+  // Nothing selected: the next key adds to the rewording instead of replacing it.
+  expect(field.selectionStart).toBe(field.selectionEnd);
   expect(field).not.toHaveAttribute('readonly');
 });
 
@@ -1093,6 +1126,42 @@ test('the mid-deck review opens on demand, leaving the active card and failed ed
   expect(row.queryByRole('alert')).toBeNull();
   expect(screen.getByText(explore.currentStatement!.text, {selector: '#statement-text'})).toBeVisible();
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
+});
+
+test('a failed change to an earlier answer is reported after the list is closed, and Next waits for it', async () => {
+  serve(workspace);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  server.use(
+    http.get(EXPLORE_URL, ({request}) => HttpResponse.json({
+      data: new URL(request.url).search ? {...explore, answers: previousAnswers} : explore,
+    })),
+    http.put(VOTE_URL.replace(':statementId', '7'), async () => {
+      await answered;
+      return HttpResponse.json({error: {code: 'upstream_unavailable'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
+  const next = await screen.findByRole('button', {name: '(conv-triad-next-title)'});
+  const summary = screen.getByText('(conv-review-heading)');
+  const list = summary.closest('details')!;
+  fireEvent.click(summary);
+  const row = within((await screen.findByText('Publish an annual newsletter.')).closest('li')!);
+  fireEvent.click(row.getByRole('button', {name: '(conv-vote-change)'}));
+  fireEvent.click(row.getByRole('button', {name: '(conv-vote-disagree)'}));
+  await waitFor(() => expect(next).toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.click(summary);
+  await waitFor(() => expect(list.querySelector('ul')).toBeNull());
+
+  answer();
+  const alert = await screen.findByText('(conv-err-submit-vote)');
+  expect(alert).toHaveAttribute('role', 'alert');
+  expect(list).not.toContainElement(alert);
+  expect(next).toHaveAttribute('aria-disabled', 'false');
+  // Opened again, the list reports it once, next to the answer it is about.
+  fireEvent.click(summary);
+  await waitFor(() => expect(list).toContainElement(screen.getByText('(conv-err-submit-vote)')));
 });
 
 const PACK_URL = EXPLORE_URL + '/packs';

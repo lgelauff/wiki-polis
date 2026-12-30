@@ -24,14 +24,16 @@ function Choices({slug}: {slug: string}) {
     onSettled: async () => { await view.refetch(); },
     retry: false,
   });
-  if (view.isPending || view.fetchStatus !== 'idle' || save.isPending) return <p role="status">{msg('common-loading')}</p>;
+  // A refresh keeps what is on screen; only the first read, a retry and a choice replace it.
+  if (view.isPending || !view.isFetchedAfterMount || (view.isError && view.isFetching) || save.isPending) return <p role="status">{msg('common-loading')}</p>;
   if (view.isError) return <p role="alert">{msg('recognition-error')} <button type="button"
     onClick={() => void view.refetch()}>{msg('conv-review-retry')}</button></p>;
   return <>
     {save.isError && <p role="alert">{msg('recognition-error')}</p>}
     {!view.data.length && <p role="status">{msg('recognition-unavailable')}</p>}
     {view.data.map(({selectionId, content, preview, shared, token}) =>
-      <section key={selectionId}>
+      // A changed preview starts over: the tick was for what was shown.
+      <section key={`${selectionId}:${preview}`}>
         {(!shared || token) && content && <Credit content={content} />}
         {shared ? <>
           {token ? <label>{msg('recognition-copy')}

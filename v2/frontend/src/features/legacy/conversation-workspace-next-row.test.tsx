@@ -32,13 +32,14 @@ const workspace = {
   links: {self: url('/workspace'), conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', explore: url('/explore')},
 } as Workspace;
 
-/** A deck of five synthetic cards; Propose unlocks at the second response. */
-function serveDeck({unlockAfter = 2, reword = true} = {}) {
+/** A deck of synthetic cards; Propose unlocks at the second response. `packAt` is the
+ *  response that finishes a pack. */
+function serveDeck({unlockAfter = 2, reword = true, total = STATEMENTS.length, packAt = 0} = {}) {
   let card = 0;
   const state = (): Explore => ({
     slug: 'community-strategy', title: 'Community strategy', pseudonym: 'quiet-otter',
-    currentStatement: {id: 100 + card, text: STATEMENTS[card]!, isMeta: false, isSeed: true},
-    progress: {completed: card, total: STATEMENTS.length, remaining: STATEMENTS.length - card, allDone: false},
+    currentStatement: card < total ? {id: 100 + card, text: STATEMENTS[card]!, isMeta: false, isSeed: true} : null,
+    progress: {completed: card, total, remaining: total - card, allDone: card === total},
     newStatement: {unlocked: card >= unlockAfter, closed: false, unlockAfter, quota: 3, used: 0, remaining: 3},
     statementChecks: [],
     capabilities: {vote: true, suggestWording: reword, submitNewStatement: true},
@@ -50,7 +51,8 @@ function serveDeck({unlockAfter = 2, reword = true} = {}) {
     http.put(url('/statements/:statementId/vote'), async ({params, request}) => {
       const body = await request.json() as {choice: string};
       card += 1;
-      return HttpResponse.json({data: {statementId: Number(params.statementId), choice: body.choice, passReason: null, links: {explore: url('/explore')}}});
+      const pack = card === packAt ? {number: 1, size: packAt, next: total - card, reviewable: true} : undefined;
+      return HttpResponse.json({data: {statementId: Number(params.statementId), choice: body.choice, pack, passReason: null, links: {explore: url('/explore')}}});
     }),
   );
 }
@@ -228,6 +230,26 @@ test.each([true, false])('an early unlock gets its own vote and a missing reword
   await respond(2);
   if (reword) expect(await screen.findByText('(conv-triad-suggest-sub)')).toBeVisible();
   else expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
+});
+
+test.each([
+  ['on the next response', 5],
+  ['in the row that is left when the deck ends there', 3],
+])('a pack that finishes on the unlocking response only delays the Propose tip: it shows %s', async (_, total) => {
+  serveDeck({unlockAfter: 3, packAt: 3, total});
+  renderPage();
+  for (const index of [0, 1]) {
+    await respond(index);
+    await moveOn(index);
+  }
+  await screen.findByText(STATEMENTS[2]!, {selector: '#statement-text'});
+  clock += 5_000;
+  fireEvent.click(screen.getByRole('button', {name: '(conv-vote-agree)'}));
+  const next = await screen.findByRole('button', {name: /conv-pack-(next|finish)/});
+  expect(screen.queryByText('(conv-tip-propose)')).toBeNull();
+  fireEvent.click(next);
+  if (total > 3) await respond(3);
+  expect(await screen.findByText('(conv-tip-propose)')).toBeVisible();
 });
 
 test('Esc dismisses only this tip on the account and its switch restores it after a reload', async () => {

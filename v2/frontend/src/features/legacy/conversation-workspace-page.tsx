@@ -13,7 +13,7 @@ import {
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
 import {PackCheckpoint} from './explore-packs';
-import {ExploreAnswerReview, VoteChoices, voteErrorCopy} from './explore-answers';
+import {ExploreAnswerReview, useAnswerChange, VoteChoices, voteErrorCopy} from './explore-answers';
 import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
@@ -345,7 +345,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
         aria-invalid={textRejected || length.invalid || undefined}
         placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')}
         value={text} onChange={(event) => setText(event.target.value)}
-        onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+        onFocus={(event) => { if (suggest && text === original) event.currentTarget.select(); }} autoFocus />
       <div className="statement-feedback">
         {preference.enabled && <WritingTipsNudge text={text} tips={tips} paused={readOnly} />}
         <StatementCounter length={length} id={countId} />
@@ -353,7 +353,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
-          <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
+          {/* A statement on its way cannot be called back, and its answer has to land in this box. */}
+          <button type="button" className="btn-small btn-muted" disabled={mutation.isPending} onClick={onCancel}>{msg('common-cancel')}</button>
           {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !length.fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
           {/* The button's own text changes too; this says it to a screen reader. */}
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
@@ -433,6 +434,9 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
   const order = useHelpPreference('groupRewordings', csrfToken);
+  const answerChange = useAnswerChange(slug, csrfToken);
+  // Next statement closes the list of earlier answers: hold it while a change there is being sent.
+  const holdNext = order.saving || answerChange.replace.isPending;
   const original = data.currentStatement?.originalStatement;
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
   const [storedPack, setPack] = useState<{statementId: number; pack: components['schemas']['ExplorePack']}>();
@@ -515,8 +519,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
       return;
     }
     // A changed vote, a cancelled draft or a failed Next still belongs to this response.
-    if (tip) setOfferedTips([...offeredTips, tip]);
+    // A finished pack hid the tip, so that one is still to come.
+    if (tip && !pack) setOfferedTips([...offeredTips, tip]);
     movedOn.current = true;
+    answerChange.edit(null);
     setReceipt(null);
     setComposer(null);
     setSubmitted(false);
@@ -600,13 +606,13 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
 
         {checkpoint && <PackCheckpoint slug={slug} csrfToken={csrfToken} pack={checkpoint}
           reviewing={reading} onReview={setReviewingPack} />}
-        {reading && <button type="button" className="propose-next-btn" disabled={loadingNext || order.saving}
+        {reading && <button type="button" className="propose-next-btn" disabled={loadingNext || holdNext}
           onClick={next}>{nextLabel}</button>}
         {rowShown && !reading && <HelpCard feature={checkpoint ? undefined : tip} csrfToken={csrfToken}
           pointer={allDone ? 'middle' : tip === 'proposeTip' ? 'end' : tip === 'rewordTip' ? 'start' : 'middle'}>
           <NextStepRow allDone={allDone} nextLabel={nextLabel} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed}
             canPropose={canPropose} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest}
-            onSuggest={() => setComposer('suggest')} onNext={order.saving ? undefined : () => void next()} onNew={() => setComposer('new')} />
+            onSuggest={() => setComposer('suggest')} onNext={holdNext ? undefined : () => void next()} onNew={() => setComposer('new')} />
         </HelpCard>}
         {rowShown && !reading && receipt && !accessLost && (
           <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
@@ -616,7 +622,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>
-            <button type="button" className="propose-next-btn" disabled={order.saving} onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
+            <button type="button" className="propose-next-btn" disabled={holdNext} onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
           </div>
         )}
         {!allDone && (order.enabled !== undefined || order.readFailed) && (
@@ -636,7 +642,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
       {!reading && data.progress.completed > 0 && (
-        <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} csrfToken={csrfToken}
+        <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} change={answerChange}
           currentId={statementId} canChange={!accessLost && data.capabilities.vote}
           busy={loadingNext || vote.isPending} />
       )}
