@@ -196,7 +196,7 @@ test('a change of less than 10 points shows as small text, never as a number; 10
     .querySelector('.report-card-shift'));
 
   for (const small of shown.slice(0, 3)) {
-    expect(small).toHaveTextContent('(report-card-shift-small: 10)');
+    expect(small).toHaveTextContent('(report-card-shift-small: <10)');
     expect(small).toHaveClass('report-card-shift--small');
   }
   expect(shown[3]).toHaveAttribute('title', '(report-card-shift-up: 10)');

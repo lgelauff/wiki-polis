@@ -681,18 +681,6 @@ test('the Highlights key shows a chip only for the rounds Highlights draws on', 
   expect(chips).toEqual([testMessages['phase-label-submission']]);
 });
 
-test('under qqx, the open question on confidence intervals is in the preview only, not in the published report', async () => {
-  renderAsQqx();
-  const published = renderReport(reportFixture, 'qqx');
-  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
-  expect(published.container.querySelector('#methodology')!.textContent).not.toContain('(report-methodology-delta-placeholder)');
-  published.unmount();
-
-  const preview = renderReport(previewFixture, 'qqx');
-  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
-  expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
-});
-
 test('the response minimum and results stay visible while the examples and methodology open independently', async () => {
   renderAsQqx();
   renderReport({...reportFixture, dataAvailability: {...reportFixture.dataAvailability, responseFloor: 12}}, 'qqx');

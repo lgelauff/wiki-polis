@@ -43,6 +43,8 @@ const SPLIT_SHARE = 25;
 /** The change in agreement, in percentage points, from which Highlights lists a statement
  *  and a card shows its number (owner, 2026-12-29 and 2026-12-30: 10 for now). */
 const RISE_POINTS = 10;
+/** "<10". Passed to messages as a value: a "<" in a message is read as markup. */
+const underRisePoints = (locale: string) => `<${formatCount(locale, RISE_POINTS)}`;
 
 function PhaseChip({phase}: {phase: string}) {
   const msg = useMessage();
@@ -145,7 +147,7 @@ function ShiftNumber({statement}: {statement: Statement}) {
   const shift = statement.agreementShift;
   if (shift === null) return null;
   if (Math.abs(shift) < RISE_POINTS) {
-    return <span className="report-card-shift report-card-shift--small">{msg('report-card-shift-small', RISE_POINTS)}</span>;
+    return <span className="report-card-shift report-card-shift--small">{msg('report-card-shift-small', underRisePoints(locale))}</span>;
   }
   const label = msg(shift > 0 ? 'report-card-shift-up' : 'report-card-shift-down', Math.abs(shift));
   return <span className="report-card-shift" title={label}>
@@ -490,6 +492,7 @@ export function ReportContents({report}: {report: Report}) {
  *  each says the same, so they are hidden from screen readers. */
 export function ReadingGuide({report}: {report: Report}) {
   const msg = useMessage();
+  const locale = useLocale();
   const example = report.statements.find((statement) => lastTally(report, statement)?.percentages);
   return <>
     <h3 className="report-section-sub-heading">{msg('report-legend-heading')}</h3>
@@ -507,7 +510,7 @@ export function ReadingGuide({report}: {report: Report}) {
         <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
         <p className="muted">{msg('report-example-card-body')}</p>
         {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
-        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor, RISE_POINTS)}</p>}
+        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor, underRisePoints(locale), RISE_POINTS)}</p>}
         {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
       </div>
       {report.answerChanges && <div className="report-example">
