@@ -446,7 +446,8 @@ class _FakeDeploy:
 
         _install_job_fakes(self)
 
-    def run(self, *, pip_fails=False, self_changes=False, migrate=False, verify=False):
+    def run(self, *, pip_fails=False, self_changes=False, migrate=False, verify=False,
+            target='main', expect=None):
         self.log.write_text('', encoding='utf-8')
         hashes = self.tmp_path / 'git-hashes'
         hashes.unlink(missing_ok=True)
@@ -461,8 +462,9 @@ class _FakeDeploy:
             'FAKE_SELF_CHANGES': '1' if self_changes else '',
         })
         result = subprocess.run(
-            ['bash', str(self.deploy), 'main'] + (['--migrate'] if migrate else [])
-            + (['--verify-staging'] if verify else []),
+            ['bash', str(self.deploy), target] + (['--migrate'] if migrate else [])
+            + (['--verify-staging'] if verify else [])
+            + (['--expect', expect] if expect else []),
             cwd=self.tmp_path, env=env, capture_output=True, text=True,
         )
         return result, self.log.read_text(encoding='utf-8').splitlines()
@@ -783,3 +785,80 @@ def test_a_failed_deploy_leaves_the_old_frontend_in_place(tmp_path, failure, job
     result, _lines = _deploy_build(deploy, 2, migrate=True)
     assert result.returncode == 0, result.stderr
     assert _live_frontend(deploy)[0] == 'build 2'
+
+
+# --- Deploying a commit, with real git ---
+
+def _git(cwd, *args):
+    return subprocess.run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.org', *args],
+        cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def git_deploy(tmp_path):
+    """A _FakeDeploy whose checkout is a real clone; yields it and commits by name."""
+    if shutil.which('git') is None:
+        pytest.skip('needs git')
+    deploy = _FakeDeploy(tmp_path)
+    (deploy.bin_dir / 'git').unlink()
+    repo = deploy.home / 'wiki-polis'
+    (repo / '.gitignore').write_text(
+        'node_modules\nv2/frontend/dist/\nv2/static/spa/\n', encoding='utf-8')
+    new_script = deploy.deploy.read_text(encoding='utf-8')
+    commits = {}
+
+    def commit(name, script):
+        deploy.deploy.write_text(script, encoding='utf-8')
+        (repo / 'version').write_text(name, encoding='utf-8')
+        _git(repo, 'add', '-A')
+        _git(repo, 'commit', '-m', name)
+        commits[name] = _git(repo, 'rev-parse', 'HEAD')
+
+    _git(repo, 'init', '-b', 'main')
+    commit('ancient', '#!/usr/bin/env bash\necho ancient\n')
+    commit('earlier', new_script + '# earlier\n')
+    commit('tip', new_script)
+    origin = tmp_path / 'origin.git'
+    _git(tmp_path, 'clone', '--bare', str(repo), str(origin))
+    _git(repo, 'remote', 'add', 'origin', str(origin))
+    commit('unpushed', new_script + '# unpushed\n')
+    _git(repo, 'checkout', '-B', 'main', commits['tip'])
+    return deploy, commits
+
+
+@pytest.mark.parametrize('length', [7, 40])
+def test_deploy_rolls_back_to_a_commit_on_an_origin_branch(git_deploy, length):
+    deploy, commits = git_deploy
+    repo = deploy.home / 'wiki-polis'
+
+    # deploy.sh differs there, so this includes the restart from that revision's script.
+    result, lines = deploy.run(target=commits['earlier'][:length])
+
+    assert result.returncode == 0, result.stderr
+    assert 'restarting with the new version' in result.stdout
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['earlier']
+    assert lines[-1].startswith('toolforge webservice')
+
+    result, _lines = deploy.run(target='main')
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, 'rev-parse', '--abbrev-ref', 'HEAD') == 'main'
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['tip']
+
+
+@pytest.mark.parametrize(('target', 'expect'), [
+    ('unpushed', None),            # not on any origin branch
+    ('ancient', None),             # its own deploy.sh would not understand the commit
+    ('0' * 40, None),              # does not exist
+    ('earlier', '0' * 40),         # --expect still holds
+])
+def test_deploy_refuses_a_commit_it_cannot_vouch_for(git_deploy, target, expect):
+    deploy, commits = git_deploy
+    repo = deploy.home / 'wiki-polis'
+
+    result, lines = deploy.run(target=commits.get(target, target), expect=expect)
+
+    assert result.returncode == 1
+    assert _git(repo, 'rev-parse', 'HEAD') == commits['tip']
+    assert lines == ['toolforge jobs list --output name']

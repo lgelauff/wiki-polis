@@ -7,6 +7,7 @@
 #   bash ~/wiki-polis/deploy.sh main             # deploy main, skip migrations
 #   bash ~/wiki-polis/deploy.sh feat/my-branch   # deploy a specific branch
 #   bash ~/wiki-polis/deploy.sh --pr 303 --expect 94fda38
+#   bash ~/wiki-polis/deploy.sh 94fda38          # deploy one commit, e.g. to roll back
 #   bash ~/wiki-polis/deploy.sh --migrate        # re-deploy CURRENT branch + migrate
 #
 # Without a branch argument the script stays on whatever branch is currently
@@ -20,15 +21,17 @@ SELF_PATH=$(readlink -f "${BASH_SOURCE[0]}")
 
 BRANCH=""
 PULL_REQUEST=""
+DEPLOY_COMMIT=0
 EXPECTED_REV=""
 MIGRATE=0
 VERIFY_STAGING=0
 
 usage() {
   cat <<'EOF'
-Usage: deploy.sh [branch] [--pr NUMBER] [--expect SHA] [--migrate] [--verify-staging]
+Usage: deploy.sh [branch|commit] [--pr NUMBER] [--expect SHA] [--migrate] [--verify-staging]
 
-Deploy a live origin branch, or a GitHub pull-request head via --pr.
+Deploy a live origin branch, a commit (7-40 character SHA) that is on one, or a
+GitHub pull-request head via --pr.
 Use --expect with a 7-40 character commit SHA to prevent deploying a moved ref.
 On wiki-polis-dev only, --verify-staging waits for health and the checked-out revision.
 EOF
@@ -218,12 +221,29 @@ else
   fi
   git fetch --prune origin
   REMOTE_REF="refs/remotes/origin/$BRANCH"
-  if ! git show-ref --verify --quiet "$REMOTE_REF"; then
+  if git show-ref --verify --quiet "$REMOTE_REF"; then
+    TARGET_REV=$(git rev-parse --verify "$REMOTE_REF^{commit}")
+    DEPLOY_LABEL="origin/$BRANCH"
+  elif [[ "${BRANCH,,}" =~ ^[0-9a-f]{7,40}$ ]]; then
+    # A commit, for a rollback. Only one that a branch on GitHub contains.
+    TARGET_REV=$(git rev-parse --verify --quiet "${BRANCH,,}^{commit}") || TARGET_REV=""
+    if [[ "$TARGET_REV" != "${BRANCH,,}"* ]] \
+        || [[ -z "$(git for-each-ref --contains "$TARGET_REV" refs/remotes/origin)" ]]; then
+      echo "!!  ERROR: $BRANCH is not a branch, nor one commit on an origin branch." >&2
+      exit 1
+    fi
+    # After the checkout that revision's own deploy.sh takes over (see below).
+    if ! git grep -q 'DEPLOY_COMMIT=' "$TARGET_REV" -- deploy.sh; then
+      echo "!!  ERROR: the deploy.sh of $BRANCH is too old to deploy a commit. Create a branch at" >&2
+      echo "!!  $TARGET_REV on GitHub and deploy that branch. Nothing was changed." >&2
+      exit 1
+    fi
+    DEPLOY_COMMIT=1
+    DEPLOY_LABEL="commit $TARGET_REV"
+  else
     echo "!!  ERROR: origin/$BRANCH does not exist after fetch --prune." >&2
     exit 1
   fi
-  TARGET_REV=$(git rev-parse --verify "$REMOTE_REF^{commit}")
-  DEPLOY_LABEL="origin/$BRANCH"
 fi
 
 if [ -n "$EXPECTED_REV" ] && [[ "$TARGET_REV" != "$EXPECTED_REV"* ]]; then
@@ -244,7 +264,7 @@ for path in $GENERATED_FILES; do
 done
 
 SELF_HASH_BEFORE=$(git hash-object "$SELF_PATH")
-if [ -n "$PULL_REQUEST" ]; then
+if [ -n "$PULL_REQUEST" ] || [ "$DEPLOY_COMMIT" = 1 ]; then
   git checkout --detach "$TARGET_REV"
 else
   # Recreate the local branch at the verified remote commit. This also handles

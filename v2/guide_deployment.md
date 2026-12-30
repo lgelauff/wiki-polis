@@ -799,6 +799,17 @@ directly instead of temporarily changing `origin`:
 bash ~/wiki-polis/deploy.sh --pr 303 --expect 94fda38
 ```
 
+To go back to an earlier commit, pass its SHA (7 to 40 characters). A branch on GitHub must
+contain it:
+
+```bash
+bash ~/wiki-polis/deploy.sh 94fda38
+```
+
+This works for commits whose own `deploy.sh` knows it, because the script restarts itself from
+the checked-out revision. For an older commit the script stops before it changes anything:
+create a branch at that commit on GitHub and deploy the branch.
+
 The script fetches with pruning and validates `--expect` before installing
 dependencies, building assets, running migrations, or restarting the service. A
 deleted branch, missing pull ref, or SHA mismatch therefore fails closed.
@@ -1075,7 +1086,7 @@ exit
 
 Then revert the code change and follow the guarded restart steps above.
 
-Rolling back the code with `deploy.sh` (an older branch, commit or `--pr`) needs nothing extra for
+Rolling back the code with `deploy.sh` (an older branch, [commit](#ongoing-deploys) or `--pr`) needs nothing extra for
 the install stamps (see [Skipped installs](#skipped-installs)). If the older revision has other
 lock files, its dependencies are installed as on any deploy. If it predates #536, its own
 `deploy.sh` runs and installs its requirements without updating the stamp; the next deploy of a
