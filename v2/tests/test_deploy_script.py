@@ -388,6 +388,7 @@ class _FakeDeploy:
         self.requirements = repo / 'v2' / 'requirements-deploy.txt'
         self.requirements.write_text('flask==3.1.0\n', encoding='utf-8')
         (repo / 'v2' / 'pyproject.toml').write_text('[project]\nname = "wiki-polis"\n', encoding='utf-8')
+        (repo / 'v2' / 'static').mkdir()
         frontend = repo / 'v2' / 'frontend'
         frontend.mkdir(parents=True)
         (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
@@ -433,6 +434,14 @@ class _FakeDeploy:
         _fake_tool(bin_dir, 'npm', (
             'echo "npm $*" >> "$DEPLOY_TEST_LOG"\n'
             'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
+            # Like vite: the build number is in the file names, and the output folder is emptied.
+            'if [ "$1 $2" = "run build" ]; then\n'
+            '  n=$(cat "$HOME/.fake-build" 2>/dev/null || echo 1); out="${SPA_OUT_DIR:-../static/spa}"\n'
+            '  rm -rf "$out"; mkdir -p "$out/assets"\n'
+            '  echo "build $n" > "$out/index.html"; echo "$n" > "$out/assets/index-$n.js"\n'
+            '  echo same > "$out/assets/font-same.woff2"\n'
+            '  [ ! -e "$HOME/.fake-build-fails" ] || exit 1\n'
+            'fi\n'
         ))
 
         _install_job_fakes(self)
@@ -569,7 +578,9 @@ def _install_job_fakes(deploy, *, fail_step=''):
         '  cd "$HOME" || exit 1\n'
         '  set -- $2; step=$3\n'
         f'  if [ "$step" != "{fail_step}" ]; then "$@"; fi\n'
+        '  exit 0\n'
         'fi\n'
+        'case "$*" in *restart*) [ ! -e "$HOME/.fake-restart-fails" ] || exit 1 ;; esac\n'
     ))
 
 
@@ -714,3 +725,61 @@ def test_the_migration_check_compares_the_database_with_the_code(tmp_path, datab
     result = subprocess.run([sys.executable, '-m', 'ops.check_migrations'],
                             cwd=v2, env=env, capture_output=True, text=True)
     assert result.returncode == expected, result.stderr
+
+
+def _live_frontend(deploy):
+    spa = deploy.home / 'wiki-polis/v2/static/spa'
+    return ((spa / 'index.html').read_text(encoding='utf-8').strip(),
+            sorted(path.name for path in (spa / 'assets').iterdir()))
+
+
+def _deploy_build(deploy, number, **options):
+    (deploy.home / '.fake-build').write_text(str(number), encoding='utf-8')
+    return deploy.run(**options)
+
+
+def test_each_deploy_serves_the_new_frontend_and_keeps_the_previous_builds_files(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    # What an older deploy.sh left: a build straight in static/spa, without a file list.
+    assets = deploy.home / 'wiki-polis/v2/static/spa/assets'
+    assets.mkdir(parents=True)
+    (assets.parent / 'index.html').write_text('build 0\n', encoding='utf-8')
+    (assets / 'index-0.js').write_text('0\n', encoding='utf-8')
+
+    for number in (1, 2, 3):
+        result, _lines = _deploy_build(deploy, number)
+        assert result.returncode == 0, result.stderr
+        # Open pages keep working for one deploy; older builds do not pile up.
+        assert _live_frontend(deploy) == (
+            f'build {number}', ['font-same.woff2', f'index-{number - 1}.js', f'index-{number}.js'])
+
+
+@pytest.mark.parametrize('failure', ['build', 'migrate', 'restart'])
+@pytest.mark.parametrize('jobs_service', [False, True])
+def test_a_failed_deploy_leaves_the_old_frontend_in_place(tmp_path, failure, jobs_service):
+    deploy = _FakeDeploy(tmp_path)
+    if jobs_service:
+        _use_webservice_job(deploy)
+    assert _deploy_build(deploy, 1)[0].returncode == 0
+    before = _live_frontend(deploy)
+
+    if failure == 'build':      # as when the report PDF bundle fails after the site's bundle
+        flag = deploy.home / '.fake-build-fails'
+    elif failure == 'restart':
+        flag = deploy.home / '.fake-restart-fails'
+    else:
+        flag = deploy.home / '.fake-unused'
+        if failure == 'migrate':
+            _install_job_fakes(deploy, fail_step='migrate')
+    flag.touch()
+    result, lines = _deploy_build(deploy, 2, migrate=True)
+    assert result.returncode != 0
+    assert _live_frontend(deploy) == before
+    assert any('restart' in line for line in lines) == (failure == 'restart')
+
+    # The next deploy recovers without help.
+    flag.unlink()
+    _install_job_fakes(deploy)
+    result, _lines = _deploy_build(deploy, 2, migrate=True)
+    assert result.returncode == 0, result.stderr
+    assert _live_frontend(deploy)[0] == 'build 2'

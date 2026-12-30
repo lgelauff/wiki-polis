@@ -158,6 +158,45 @@ run_deploy_job() {
   rmdir -- "$receipt"
 }
 
+# The build job writes SPA_NEXT. The live files change only after every other step
+# succeeded, by renaming folders on the same mount.
+SPA_LIVE="$HOME/wiki-polis/v2/static/spa"
+SPA_NEXT="$HOME/wiki-polis/v2/frontend/dist/spa-next"
+SPA_PREVIOUS="$HOME/wiki-polis/v2/frontend/dist/spa-previous"
+
+publish_frontend() {
+  local file
+  if [[ ! -f "$SPA_NEXT/index.html" ]]; then
+    echo "!!  ERROR: the build left no $SPA_NEXT/index.html. The website was not changed." >&2
+    return 1
+  fi
+  # Pages that are open during the deploy still load files of the build they came from,
+  # so carry those over: only that build's own files, or they would pile up.
+  ls "$SPA_NEXT/assets" > "$SPA_NEXT/.own-assets"
+  if [[ -d "$SPA_LIVE" ]]; then
+    while IFS= read -r file; do
+      if [[ -f "$SPA_LIVE/assets/$file" && ! -e "$SPA_NEXT/assets/$file" ]]; then
+        cp -p -- "$SPA_LIVE/assets/$file" "$SPA_NEXT/assets/"
+      fi
+    done < <(cat "$SPA_LIVE/.own-assets" 2>/dev/null || ls "$SPA_LIVE/assets")
+    rm -rf -- "$SPA_PREVIOUS"
+    mv -T -- "$SPA_LIVE" "$SPA_PREVIOUS"
+  fi
+  if ! mv -T -- "$SPA_NEXT" "$SPA_LIVE"; then
+    mv -T -- "$SPA_PREVIOUS" "$SPA_LIVE"
+    return 1
+  fi
+}
+
+restart_webservice() {
+  if [[ "$USE_JOBS" == 1 ]]; then
+    # Restart alone silently succeeds for a missing job.
+    toolforge jobs restart webservice && toolforge jobs show webservice >/dev/null
+  else
+    toolforge webservice --backend=kubernetes python3.13 restart
+  fi
+}
+
 step_started=$SECONDS
 record_time() {
   echo "    $1 took $((SECONDS - step_started))s"
@@ -295,14 +334,17 @@ fi
 
 record_time "Scheduled jobs"
 restart_started=$SECONDS
-echo "==> Restarting web service..."
+echo "==> Putting the new frontend in place and restarting web service..."
+publish_frontend
 cd ~
-if [[ "$USE_JOBS" == 1 ]]; then
-  toolforge jobs restart webservice
-  # Restart alone silently succeeds for a missing job.
-  toolforge jobs show webservice >/dev/null
-else
-  toolforge webservice --backend=kubernetes python3.13 restart
+if ! restart_webservice; then
+  if [[ -d "$SPA_PREVIOUS" ]]; then
+    mv -T -- "$SPA_LIVE" "$SPA_NEXT"
+    mv -T -- "$SPA_PREVIOUS" "$SPA_LIVE"
+  fi
+  echo "!!  ERROR: the restart failed. The previous frontend is back in place." >&2
+  echo "!!  The code and any migration are already the new ones: check the service, then deploy again." >&2
+  exit 1
 fi
 record_time "Restart command"
 if [[ "$VERIFY_STAGING" == 1 ]]; then

@@ -4,7 +4,8 @@ set -euo pipefail
 
 case "$1" in
   build)
-    bash "$HOME/wiki-polis/v2/bin/build-spa.sh"
+    # Not into static/spa, which the running site serves: deploy.sh moves it there.
+    SPA_OUT_DIR=dist/spa-next bash "$HOME/wiki-polis/v2/bin/build-spa.sh"
     ;;
   check)
     cd "$HOME/wiki-polis/v2"

@@ -872,8 +872,12 @@ Both existing services and [webservice jobs](ops/webservice-jobs.md) run
 `v2/bin/build-spa.sh` as a one-off `node22` job with 2 GiB and shared home.
 Check `toolforge jobs images` and quota on staging before using this path.
 The build runs TypeScript and Vite, so it needs the locked development dependencies.
-The Python service reads the resulting `v2/static/spa` files after restart.
-A failed job or missing completion file stops the deploy before restart.
+The job writes to `v2/frontend/dist/spa-next`, not to the live files. After the build, the
+migration and the scheduled jobs, `deploy.sh` moves that folder to `v2/static/spa` and restarts
+at once. A failed job or missing completion file stops the deploy before that, so visitors keep
+the old frontend. The replaced build is kept in `v2/frontend/dist/spa-previous`, and its files
+are copied along once for pages that are still open. If the restart command fails, the script
+puts the previous build back.
 
 The owner controls the webservice cutover on each tool. Only the serving process
 changes then. The script keeps the legacy restart command until the marker
@@ -1126,7 +1130,7 @@ export DATABASE_URL
 | `pip install` breaks uWSGI | Always install inside `toolforge webservice python3.13 shell` |
 | OAuth callback fails silently | `uwsgi.ini` must have `[uwsgi]` section header + `buffer-size = 65536`; without the header uWSGI ignores the file |
 | `webservice restart` fails | Must run from `~`, not from inside the repo |
-| Frontend build dies with "JavaScript heap out of memory" in the Node shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
+| Frontend build dies with "JavaScript heap out of memory" in the Node shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, the site still runs the old version: run `deploy.sh` again |
 | A change to `deploy.sh` itself had no effect on the deploy that brought it | bash keeps reading the copy of the script it started with. `deploy.sh` now notices when the checkout changed it and restarts itself once (`DEPLOY_REEXEC=1`), pinned to the same revision with `--expect` |
 | `error: Your local changes to the following files would be overwritten by checkout: v2/frontend/src/api/schema.ts` | The frontend build regenerates that tracked file in place (`api:generate`). `deploy.sh` now restores it before switching revisions. Any other file named in that message is a local edit: commit, stash or discard it by hand, then deploy again |
 | No SQLite CLI on Toolforge | Use `python3 -c 'import sqlite3; ...'` if needed |
