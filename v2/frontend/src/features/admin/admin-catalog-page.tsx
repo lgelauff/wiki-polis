@@ -262,11 +262,17 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     }),
   });
 
+  /** Whether the New consultation form may be replaced: asks first if someone changed it. */
+  function mayReplaceForm(question: string) {
+    return JSON.stringify(draft) === JSON.stringify(untouched.current) || globalThis.confirm(question);
+  }
+
   /** Fill New consultation from a source (#408): its texts, access and route; a new slug is
    *  the site admin's to give. The title is the source's with "copy" added, still editable.
    *  `real` is the practice-to-real offer from Settings: the copy is open, and the practice
    *  consultation stays as it is next to it (owner, 2026-12-20). */
   async function startDuplicate(row: Row, real = false) {
+    if (!mayReplaceForm(msg('admin-new-replace-confirm'))) return;
     setCreateError(null);
     setCreatedLink(null);
     let settings;
@@ -280,13 +286,14 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     }
     const source = settings.conversation;
     const practice = source.accessPolicy === 'demo';
-    setDraft({
+    untouched.current = {
       ...defaults,
       ...setupFields(source),
       title: msg('admin-duplicate-title', source.title), introMarkdown: source.introMarkdown, outroMarkdown: source.outroMarkdown,
       accessPolicy: real && practice ? 'public' : source.accessPolicy,
       phaseRoute: source.phaseRoute,
-    });
+    };
+    setDraft(untouched.current);
     setDuplicate({
       sourceId: row.id, sourceTitle: source.title,
       seedStatements: 'none', roles: false,
@@ -402,8 +409,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         </Group>}
 
         <OrganizerRequests rows={data.organizerRequests ?? []} csrfToken={csrfToken} onStart={(row) => {
-          if (JSON.stringify(draft) !== JSON.stringify(untouched.current)
-            && !globalThis.confirm(msg('admin-proposal-replace-confirm'))) return;
+          if (!mayReplaceForm(msg('admin-proposal-replace-confirm'))) return;
           setDuplicate(null);
           untouched.current = {...defaults, title: row.title, phaseRoute: data.phaseRoutes[0]?.key ?? '',
             accessPolicy: 'invite_only', approval: {requestId: row.id, grantOrganizer: true}};
@@ -421,7 +427,9 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
           onToggle={(event) => setNewOpen(event.currentTarget.open)}>
           <summary><h2>{msg('admin-new-conv-heading')}</h2></summary>
           {!duplicate && !draft.round && !draft.approval && <ImportConfiguration catalog={data} onLoad={(config) => {
-            setDraft({...emptyConversation, ...config, accessPolicy: 'invite_only'});
+            if (!mayReplaceForm(msg('admin-new-replace-confirm'))) return;
+            untouched.current = {...emptyConversation, ...config, accessPolicy: 'invite_only'};
+            setDraft(untouched.current);
             setCreateError(null);
             setCreatedLink(null);
           }} />}

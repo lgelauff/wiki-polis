@@ -982,6 +982,7 @@
     "admin-proposal-decline-confirm": "Decline this request? You cannot undo this. The requester can send a new one.",
     "admin-proposal-grant": "Make $1 an organizer of this consultation",
     "admin-proposal-review": "Creating this consultation approves the request from $1.",
+    "admin-new-replace-confirm": "Replace what is filled in under “New consultation”?",
     "admin-proposal-replace-confirm": "Replace what is filled in under “New consultation” with this request?",
     "admin-config-limit": "The saved setup exceeds the import limits. Check the language, wiki, seed lengths and the limit of 200 original seeds.",
     "home-tasks-heading": "What you can do now",

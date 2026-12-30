@@ -981,6 +981,7 @@
 	"admin-proposal-decline-confirm": "Confirmation before a single request is declined.",
 	"admin-proposal-grant": "Checkbox shown before creating a consultation from a request. $1 is the Wikimedia username.",
 	"admin-proposal-review": "Notice in the approval form. $1 is the Wikimedia username.",
+	"admin-new-replace-confirm": "Confirmation when a site administrator duplicates a consultation or imports a setup while the new consultation form already has content. “New consultation” is the heading {{msg-proto|admin-new-conv-heading}}.\n\nSee also:\n* {{msg-proto|admin-proposal-replace-confirm}}",
 	"admin-proposal-replace-confirm": "Confirmation when a site administrator starts a consultation from a request while the new consultation form already has content. “New consultation” is the heading {{msg-proto|admin-new-conv-heading}}.",
 	"admin-config-limit": "The configuration cannot be exported because this version would be unable to import it.",
 	"home-tasks-heading": "List of remaining actions for the current participant across joined consultations.",

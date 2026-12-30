@@ -516,6 +516,34 @@ test('the Access column names the kind of restriction from the gating type', asy
   ]);
 });
 
+test('Duplicate asks before it replaces a form with something in it', async () => {
+  serve([row(7, {title: 'Community strategy'})]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderPage();
+    await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
+    const duplicate = () => fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
+    const copyTitle = testMessages['admin-duplicate-title']!.replace('$1', 'Community strategy');
+
+    fireEvent.change(screen.getByLabelText('Title'), {target: {value: 'My own title'}});
+    duplicate();
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText('Title')).toHaveValue('My own title');
+
+    confirmation.mockReturnValue(true);
+    duplicate();
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(copyTitle));
+
+    // What Duplicate filled in is not someone's work: no question.
+    confirmation.mockClear();
+    duplicate();
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(copyTitle));
+    expect(confirmation).not.toHaveBeenCalled();
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
 test('Duplicate fills New consultation from the source and sends what to copy (#408)', async () => {
   const sent: unknown[] = [];
   server.use(http.post(
