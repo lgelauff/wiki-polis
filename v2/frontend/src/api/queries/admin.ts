@@ -351,7 +351,6 @@ export const adminAuditQuery = (conversationId: number, query: AuditFilters) => 
     }))
   ).data,
   gcTime: 0,
-  retry: false,
 });
 
 export const adminActivityQuery = (conversationId: number) => queryOptions({

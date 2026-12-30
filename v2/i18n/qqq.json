@@ -736,6 +736,7 @@
 	"admin-log-anyone": "No filter by account, including actions by the scheduler.",
 	"admin-log-export": "Button to save the visible filtered page as comma-separated values.",
 	"admin-log-empty": "Empty consultation log or no actions matching the filters.",
+	"admin-log-failed": "Error on the consultation log page when a page of the log could not be read. A \"Try again\" button follows.",
 	"admin-log-target": "Column for the item or account affected, identified by number.",
 	"admin-log-outcome": "Column for whether the action succeeded or failed.",
 	"admin-log-newer": "Button for the previous page, in reverse chronological order.",

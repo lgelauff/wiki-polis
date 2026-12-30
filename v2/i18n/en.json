@@ -737,6 +737,7 @@
     "admin-log-anyone": "Everyone",
     "admin-log-export": "Download this page as CSV",
     "admin-log-empty": "No actions match these filters.",
+    "admin-log-failed": "The log could not be loaded.",
     "admin-log-target": "Target",
     "admin-log-outcome": "Outcome",
     "admin-log-newer": "Newer actions",
