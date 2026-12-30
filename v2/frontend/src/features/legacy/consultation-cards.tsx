@@ -46,7 +46,7 @@ export function ArgumentPanel({text, flag, steps, headerProps, pro, con, classNa
         <div className="at-head-main">
           {flag}
           <div className="at-featured-label" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m12 2 3 7 7 .5-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.5 9 9z" /></svg>{msg('conv-arg-featured-label')}</div>
-          <p className="at-stmt">{text}</p>
+          <p className="at-stmt" id={props.id && `${props.id}-statement`}>{text}</p>
         </div>
         {steps}
       </div>

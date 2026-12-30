@@ -145,14 +145,13 @@ test("under qqx, the for side's threshold note and the finished tab carry no Eng
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
   unmount();
 
-  // Once every statement is done, each panel header becomes a toggle with an expand and a
-  // collapse name.
+  // Once every statement is done, each panel has a toggle with an expand and a collapse name.
   serve(doneMapping());
   renderPanel();
   await screen.findByText(STATEMENTS[0]!);
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
   fireEvent.click(document.querySelector('#fs-8 .at-head')!);
-  expect(document.querySelector('#fs-8 .at-head')).toHaveAttribute('aria-label', '(conv-arg-panel-collapse-aria)');
+  expect(document.querySelector('#fs-8 .at-panel-toggle')).toHaveAttribute('aria-label', '(conv-arg-panel-collapse-aria)');
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
 });
 
@@ -625,24 +624,41 @@ test('a stale action on the last card refreshes the deck and leaves a visible st
   expect(document.getElementById('fs-8')).not.toHaveAttribute('aria-hidden');
 });
 
-test('once every statement is done, the header opens the arguments again by mouse and keyboard', async () => {
+test('once every statement is done, a button opens the arguments again, and the header takes a click too', async () => {
   serve(doneMapping());
   renderPanel();
   await screen.findByText(STATEMENTS[0]!);
 
-  const header = document.querySelector<HTMLElement>('#fs-9 .at-head')!;
-  expect(header).toHaveAttribute('role', 'button');
-  expect(header).toHaveAttribute('aria-expanded', 'false');
+  const block = document.getElementById('fs-8')!;
+  const header = block.querySelector<HTMLElement>('.at-head')!;
+  const toggle = within(header).getByRole('button', {expanded: false});
+  expect(toggle).toHaveAccessibleDescription(STATEMENTS[0]!);
+  // One toggle per click, on the button (Enter and Space click it) as on the header.
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(block).toHaveClass('at-panel--expanded');
   fireEvent.click(header);
-  expect(header).toHaveAttribute('aria-expanded', 'true');
-  expect(document.getElementById('fs-9')).toHaveClass('at-panel--expanded');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(header);
 
   // Reporting the statement, from inside the header, does not fold the panel.
   fireEvent.click(header.querySelector('.content-flag-trigger')!);
-  expect(header).toHaveAttribute('aria-expanded', 'true');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
 
-  fireEvent.keyDown(header, {key: 'Enter'});
-  expect(header).toHaveAttribute('aria-expanded', 'false');
-  fireEvent.keyDown(header, {key: ' '});
-  expect(header).toHaveAttribute('aria-expanded', 'true');
+test('a finished panel still exposes its statement and both step statuses, folded and open', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+
+  // Everything inside a button is hidden from screen readers, and a control in one is unreachable.
+  const block = document.getElementById('fs-8')!;
+  const parts = ['.at-stmt', '#step1-sub-8', '#step2-sub-8', '.content-flag'];
+  for (const expanded of [false, true]) {
+    const toggle = within(block).getByRole('button', {expanded});
+    for (const part of parts) {
+      expect(block.querySelector(part)!.closest('button, [role="button"], [aria-hidden="true"]')).toBeNull();
+    }
+    fireEvent.click(toggle);
+  }
 });

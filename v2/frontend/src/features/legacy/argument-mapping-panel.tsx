@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent} from 'react';
+import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import {ApiContractError} from '../../api/client';
@@ -307,32 +307,26 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
   const stepOneSub = sideDone('pro')
     ? (sideDone('con') ? msg('conv-arg-step1-status-both') : msg('conv-arg-step1-status-for'))
     : (sideDone('con') ? msg('conv-arg-step1-status-against') : msg('conv-arg-step1-status-none'));
-  // The header holds the statement's flag control: using that does not fold the panel.
+  // A finished panel folds by its button. A click anywhere else on the header does the same,
+  // except on the statement's flag control. The button's own click arrives here too.
   const toggleFromHeader = (event: MouseEvent<HTMLElement>) => {
     if (!(event.target as Element).closest('.content-flag')) setExpanded(!expanded);
-  };
-  const toggleFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    setExpanded(!expanded);
   };
   return (
     <ArgumentPanel
       text={card.statement.text}
       className={`${index !== currentIndex ? 'arg-block--hidden' : ''}${complete ? ' at-panel--done' : ''}${expanded ? ' at-panel--expanded' : ''}`}
       id={`fs-${card.id}`} tabIndex={-1} data-index={index} aria-hidden={index !== currentIndex || undefined}
-      headerProps={complete ? {
-        role: 'button', tabIndex: 0, 'aria-expanded': expanded,
-        'aria-label': expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria'),
-        onClick: toggleFromHeader, onKeyDown: toggleFromKeyboard,
-      } : {}}
+      headerProps={complete ? {onClick: toggleFromHeader} : {}}
       flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: card.statement.id}} csrfToken={csrfToken} corner />}
       steps={<>
         <div className="at-steps" id={`steps-${card.id}`}>
           <div className={`at-step ${card.contributionsComplete ? 'at-step--done' : 'at-step--active'}`} id={`step1-${card.id}`}><span className="at-step-num">1</span><div><div className="at-step-name">{msg('conv-arg-step1-name')}</div><div className="at-step-sub" id={`step1-sub-${card.id}`}>{stepOneSub}</div></div></div>
           <div className={`at-step ${card.contributionsComplete ? 'at-step--active' : 'at-step--locked'}`} id={`step2-${card.id}`}><span className="at-step-num">2</span><div><div className="at-step-name">{msg('conv-arg-step2-name')}</div><div className="at-step-sub" id={`step2-sub-${card.id}`}>{card.contributionsComplete ? msg('conv-arg-step2-sub', pro.selectedCount, pro.selectionBudget, con.selectedCount, con.selectionBudget) : msg('conv-arg-step2-locked')}</div></div></div>
         </div>
-        <span className="at-collapse-chevron" aria-hidden="true" hidden={!complete}>{expanded ? '▲' : '▼'}</span>
+        {complete && <button type="button" className="at-panel-toggle" aria-expanded={expanded}
+          aria-label={expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria')}
+          aria-describedby={`fs-${card.id}-statement`}>{expanded ? '▲' : '▼'}</button>}
       </>}
       pro={<LiveColumn mapping={mapping} slug={slug} csrfToken={csrfToken} card={card} side="pro" />}
       con={<LiveColumn mapping={mapping} slug={slug} csrfToken={csrfToken} card={card} side="con" />}
