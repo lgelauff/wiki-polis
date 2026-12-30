@@ -510,7 +510,7 @@ export function ReadingGuide({report}: {report: Report}) {
         <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
         <p className="muted">{msg('report-example-card-body')}</p>
         {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
-        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor, underRisePoints(locale), RISE_POINTS)}</p>}
+        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift-measured', report.dataAvailability.responseFloor, underRisePoints(locale), RISE_POINTS)}</p>}
         {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
       </div>
       {report.answerChanges && <div className="report-example">

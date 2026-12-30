@@ -1911,7 +1911,7 @@
     "report-hl-col-group": "In the group",
     "report-example-card-number": "The number (such as #14) matches the organizers’ statement number.",
     "report-statement-number": "#$1",
-    "report-example-card-shift": "A shift of +18 means agreement rose by 18 percentage points among the people who answered both rounds. “Shift $2” means it changed by less than $3 points. There is no shift if fewer than $1 people answered both rounds.",
+    "report-example-card-shift-measured": "A shift of +18 means agreement rose by 18 percentage points among the people who answered both rounds. “Shift $2” means it changed by less than $3 points. There is no shift if fewer than $1 people answered both rounds.",
     "report-example-flow-body": "Each column shows agree, no opinion and disagree from top to bottom. Bands trace changes in the colour of the first response. Point at a band for its count, shown as “fewer than $1” for small moves. Grey columns mean fewer than $2 people answered both rounds.",
     "report-methodology-paired-heading": "Shift and changed responses",
     "report-methodology-paired-shift": "A shift is the change in the share that agreed, among the people who answered both rounds. No opinion counts as not agreeing. A shift requires at least $1 of these people.",
