@@ -229,7 +229,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | limit: 30 per minute | local write: at most one row |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
-| POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 10 per minute | Polis writes, one per imported row. A list that gets advice takes two requests: the review, which writes nothing, and the import |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statement-moderation-policy` | no limit, because staff only (organizer), and it stores one mode | Polis write (strict moderation on or off) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/moderation` | no limit, because staff only (moderator), and a moderator works through a queue one click at a time, which a tight limit would interrupt | Particiapi and Polis reads, then a Polis write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/meta` | no limit, because staff only (moderator), and it sets one flag | Particiapi and Polis reads, then a Polis write |
