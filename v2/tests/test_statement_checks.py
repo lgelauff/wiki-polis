@@ -284,6 +284,15 @@ def test_a_near_copy_of_a_long_statement_scores_as_one():
     assert _char_similarity(copy, text) > 0.9
 
 
+def test_a_name_after_many_titles_is_found_quickly():
+    from time import perf_counter
+    start = perf_counter()
+    for language in ('en', 'nl', 'fr'):
+        for unit in ('Dr. ', 'dr ', 'Prof. Dr. de ', 'dr.' + ' ' * 40):
+            statement_checks.run('topic', (unit * 5_000)[:20_000] + '!', language)
+    assert perf_counter() - start < 5
+
+
 def test_case_and_spacing_do_not_hide_a_similar_statement():
     from services import similar_statements as s
     match = s.closest('meetings  SHOULD be shorter',
@@ -465,6 +474,8 @@ def test_a_question_in_quotes_only_gets_the_question_hint():
 @pytest.mark.parametrize(('language', 'text'), [
     ('en', 'Ask Dr Lane for help.'), ('en', 'Councillor de Vries should resign.'),
     ('nl', 'Vraag het aan meneer Jansen of mail hem.'), ('fr', 'Demandez à Mme Martin.'),
+    # Stacked titles belong to the name: no text that keeps a part of it (#834).
+    ('en', 'Prof. Dr. Rivera should resign.'), ('nl', 'Luister naar Prof. dr. Jansen.'),
 ])
 def test_a_name_inside_a_sentence_gets_the_tip_without_a_text(language, text):
     assert statement_checks.run('topic', text, language) == statement_checks.Finding(True)
