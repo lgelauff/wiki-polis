@@ -54,7 +54,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
 from http_pool import session as polis_http
-from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
+from seed_csv import MAX_ROWS, MAX_TEXT_CHARS
 from services import consultation_requests, explore_packs, similar_statements, statement_checks
 from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
 from services.featured_visibility import verified_approved, visible_featured
@@ -7023,7 +7023,6 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
         candidates=body['statements'],
         review=body.get('review', False),
         existing_buckets=existing, corrected=corrections(db.session, conv.id),
-        strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
         max_rows=MAX_ROWS,
         max_characters=MAX_TEXT_CHARS,

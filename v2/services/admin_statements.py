@@ -381,7 +381,7 @@ def add_seed_statement(
 
 def import_seed_statements(
     *, conversation, candidates: list[str], existing_buckets, corrected: dict,
-    strip_formula_prefixes, bulk_add_seeds,
+    bulk_add_seeds,
     max_rows: int, max_characters: int,
     upstream_errors: tuple[type[Exception], ...], audit, review: bool = False,
 ) -> SeedImportResult | SeedAdvice:
@@ -402,17 +402,12 @@ def import_seed_statements(
             raise SeedImportValidationFailed(
                 f'Statement {index} must be text.',
             )
-        raw = clean_text(candidate)
-        if not raw:
+        clean = clean_text(candidate)
+        if not clean:
             continue
-        if not fits(raw, max_characters):
+        if not fits(clean, max_characters):
             raise SeedImportValidationFailed(
                 f'Statement {index} exceeds {max_characters} characters.',
-            )
-        clean = strip_formula_prefixes(raw).strip()
-        if not clean:
-            raise SeedImportValidationFailed(
-                f'Statement {index} is empty after sanitization.',
             )
         key = clean.casefold()
         if key in seen_input:

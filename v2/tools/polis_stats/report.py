@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -96,8 +97,9 @@ def write(export: Export, report: Report, out: str | Path) -> Path:
 
 
 def _cell(text: str) -> str:
-    """Neutralise spreadsheet formulas: a cell starting with = + - @ (or tab/CR) gets a leading quote."""
-    return "'" + text if text[:1] in ('=', '+', '-', '@', '\t', '\r') else text
+    """Neutralise spreadsheet formulas with a leading quote, by the rule of the app's own
+    CSV files (frontend/src/csv.ts), so that pasting into the seed import undoes it."""
+    return "'" + text if re.match(r"[\s']*[=+@|-]|[\t\r\n]", text) else text
 
 
 def _html(export: Export, report: Report, svgs: dict[str, str], data: dict) -> str:

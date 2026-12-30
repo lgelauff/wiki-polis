@@ -31,7 +31,7 @@ Rules (all in the config):
   groups                Polis's group-id from participant-votes.csv; groups under min_total participants are merged into "Other"
   statements            the second poll's statements are matched to the first by text and shown with the first poll's numbers
 """
-import argparse, csv, datetime as dt, glob, hashlib, html, json, math, os, platform, random, shutil, statistics, subprocess, urllib.request
+import argparse, csv, datetime as dt, glob, hashlib, html, json, math, os, platform, random, re, shutil, statistics, subprocess, urllib.request
 from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
@@ -85,11 +85,18 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
+def safe_cell(value):
+    """Statement text can start like a spreadsheet formula: a leading quote prevents that. The
+    rule of the app's own CSV files (frontend/src/csv.ts); the seed import undoes it on a paste."""
+    formula = isinstance(value, str) and re.match(r"[\s']*[=+@|-]|[\t\r\n]", value)
+    return f"'{value}" if formula else value
+
+
 def write_csv(path, header, rows):
     with open(path, 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
         w.writerow(header)
-        w.writerows(rows)
+        w.writerows([safe_cell(value) for value in row] for row in rows)
 
 
 # ------------------------------------------------------------------ fetching

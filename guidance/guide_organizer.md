@@ -200,8 +200,10 @@ Instead of adding seed statements one at a time, you can paste several at once i
 - **Already there:** a line that matches a statement already in this conversation
   (ignoring case) is skipped on its own, and the summary says how many were skipped. So
   importing the same list twice adds nothing the second time.
-- **Clean-up:** leading spreadsheet formula characters (`= + - @ |`) are removed from each
-  line.
+- **Signs at the start:** a line that starts with `=`, `+`, `-`, `@` or `|` is imported as it
+  is. Our CSV files put an apostrophe before such a statement, so that a spreadsheet does not
+  read it as a formula. When you paste lines from such a file into the box, that apostrophe is
+  left out.
 - **When:** before the first phase opens, and while Explore is on (see *Seed statements
   lock* above).
 - **Result:** a summary of how many statements were imported and skipped. If the voting

@@ -254,3 +254,10 @@ def test_each_exclusion_has_its_rule_reason_and_count(tmp_path):
     assert 'reason: test responses before the session opened): 1 response excluded; 1 participant responded only before it' in excluded
     assert 'reason: asked to be left out): 5 responses from 1 participant excluded' in excluded
     assert excluded.count('<li>') == 3
+
+
+def test_statement_text_is_never_a_formula_and_numbers_stay_numbers(tmp_path):
+    polis_report.write_csv(tmp_path / 'x.csv', ['text', 'net'], [
+        ['=1+1', -3], ['-10% budget', 2], ["'-10%' is too much", 0], ["'Free' knowledge", 1]])
+    assert [list(r.values()) for r in csv.DictReader(open(tmp_path / 'x.csv', newline=''))] == [
+        ["'=1+1", '-3'], ["'-10% budget", '2'], ["''-10%' is too much", '0'], ["'Free' knowledge", '1']]
