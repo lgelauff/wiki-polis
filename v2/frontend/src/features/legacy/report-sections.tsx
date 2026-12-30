@@ -40,7 +40,8 @@ const HIGHLIGHT_ROWS = 3;
 const SECTION_ROWS = 5;
 /** Where people split: both sides at least a quarter of the responses (mock-up v3). */
 const SPLIT_SHARE = 25;
-/** The rise in agreement, in percentage points, that Highlights lists (owner, 2026-12-29: 10 for now). */
+/** The change in agreement, in percentage points, from which Highlights lists a statement
+ *  and a card shows its number (owner, 2026-12-29 and 2026-12-30: 10 for now). */
 const RISE_POINTS = 10;
 
 function PhaseChip({phase}: {phase: string}) {
@@ -135,12 +136,17 @@ export function moderationNoteShown(report: Report) {
     && (report.moderation.excludedStatements ?? 0) > 0;
 }
 
-/** The tested change in agree between the rounds (#728): only where the server sends one. */
+/** The change in agree among the people who responded in both rounds (#728): the number
+ *  from RISE_POINTS up or down, below that only "shift <10" in small type. The observed
+ *  change, no significance test (owner, 2026-12-30). */
 function ShiftNumber({statement}: {statement: Statement}) {
   const msg = useMessage();
   const locale = useLocale();
   const shift = statement.agreementShift;
-  if (shift === null || shift === 0) return null;
+  if (shift === null) return null;
+  if (Math.abs(shift) < RISE_POINTS) {
+    return <span className="report-card-shift report-card-shift--small">{msg('report-card-shift-small', RISE_POINTS)}</span>;
+  }
   const label = msg(shift > 0 ? 'report-card-shift-up' : 'report-card-shift-down', Math.abs(shift));
   return <span className="report-card-shift" title={label}>
     <span aria-hidden="true">{formatSignedCount(locale, shift)}</span>
@@ -409,7 +415,7 @@ function CardList({report, statements, marked}: {report: Report; statements: Sta
 /** Responses: the clear-majority lists (#699) and where people split, as statement cards. */
 export function ReportResponses({report}: {report: Report}) {
   const msg = useMessage();
-  const rule = useClearMajorityRule(report.publication);
+  const rule = useClearMajorityRule();
   const majority = rankClearMajority(report.statements);
   const split = rankSplit(report);
   return <section className="report-section" aria-labelledby="report-responses">
@@ -434,7 +440,7 @@ export function ReportResponses({report}: {report: Report}) {
 }
 
 /** Who changed their response (#728): a flow per featured statement, for every reader of
- *  the final report (the server sends the counts nowhere else). Largest tested shift first, ties
+ *  the final report (the server sends the counts nowhere else). Largest shift first, ties
  *  by statement number; statements with too few people in both rounds last. */
 function ChangedResponses({report}: {report: Report}) {
   const msg = useMessage();
@@ -500,7 +506,7 @@ export function ReadingGuide({report}: {report: Report}) {
         <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
         <p className="muted">{msg('report-example-card-body')}</p>
         {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
-        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor)}</p>}
+        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor, RISE_POINTS)}</p>}
         {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
       </div>
       {report.answerChanges && <div className="report-example">

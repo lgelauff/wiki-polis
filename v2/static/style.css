@@ -4012,6 +4012,7 @@ a { color: var(--pass); }
 }
 /* The tested shift at the right of a card. */
 .report-card-shift { float: right; margin-left: .6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.report-card-shift--small { font-size: .7rem; font-weight: 400; color: var(--muted); }
 
 /* Timeline (#728): a pause between phases is a dotted link; "+N" points to the moderation note. */
 .report-steps > li.report-step--pause::after { border-left-style: dotted; }

@@ -4785,7 +4785,7 @@ def _build_results_report_payload(
                 and results.get('informed_round', True)):
             featured, change_counts = _answer_change_counts(conv, results, result_filter)
             if change_counts is not None:
-                paired_shifts = reporting_rules.paired_shifts(
+                paired_shifts = reporting_rules.measured_shifts(
                     {fs_id: change_counts.get(tid, {}) for fs_id, tid in featured},
                 )
                 answer_changes = answer_views.build_answer_changes(change_counts, featured)

@@ -67,7 +67,7 @@ export function PreliminaryResults({data}: {data: components['schemas']['Results
   useExpandOnPrint(panel);
   const {divisive} = rankOpinionStatements(data.statements, 'informed');
   const clearMajority = rankClearMajority(data.statements);
-  const clearMajorityRule = useClearMajorityRule(data.publication);
+  const clearMajorityRule = useClearMajorityRule();
   const hasRankedResults = clearMajority.length > 0 || divisive.length > 0;
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);

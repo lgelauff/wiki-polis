@@ -4655,7 +4655,7 @@ export interface components {
              */
             round: "initial" | "informed";
             /**
-             * @description for: at least two thirds of the responses agree; against: at least two thirds disagree.
+             * @description for: at least 70% of the responses agree; against: at least 70% disagree.
              * @enum {string}
              */
             side: "for" | "against";
@@ -4672,9 +4672,9 @@ export interface components {
             number: number | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description The change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once. Null unless at least 10 people responded in both rounds and a paired test (agree against not agree, McNemar exact, Holm-corrected over the statements tested, 5%) finds the change significant; always null before the final report (preliminary results and a preview). */
+            /** @description The observed change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once; no significance test. No opinion counts as not agreeing. Null when fewer than 10 people responded in both rounds, and before the final report. */
             agreementShift: number | null;
-            /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
+            /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least 70% of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
             /**
              * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.

@@ -170,15 +170,14 @@ test('the support line marks no own answer when the server sent none', async () 
   expect(document.querySelector('.lens-legend')).toBeNull();
 });
 
-test('under qqx, the preliminary list states its 70% rule, not the final report\'s two thirds (#699)', async () => {
-  // Before the final report the server lists at 70%, a band edge (owner, 2026-12-18).
+test('under qqx, the preliminary list states the 70% rule (#699)', async () => {
+  // 70% everywhere (owner, 2026-12-24), a band edge (owner, 2026-12-18).
   renderAsQqx();
   serveResults([{...statement(1, null), informed: banded(85, 5, 10), clearMajority: {round: 'informed', side: 'for'}}]);
   renderPanel('qqx');
   await screen.findByRole('heading', {name: '(report-clear-majority)'});
 
   expect(screen.getByText('(report-clear-majority-rule-banded: 70%)')).toBeVisible();
-  expect(screen.queryByText('(report-clear-majority-rule)')).not.toBeInTheDocument();
 });
 
 test('the preliminary response minimum stays visible and printing opens the rule for percentage ranges', async () => {

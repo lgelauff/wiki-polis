@@ -186,6 +186,24 @@ test('a statement card shows its number and, only where the server sent one, its
   expect(card('(report-statement-number: 3)').querySelector('.report-card-shift')).toBeNull();
 });
 
+test('a change of less than 10 points shows as small text, never as a number; 10 points shows the number', async () => {
+  const shifts = [9, -9, 0, 10, -10, null];
+  renderReport({...base, answerChanges: undefined, statements: shifts.map((shift, index) =>
+    ({...base.statements[0]!, statementId: 200 + index, featuredStatementId: 20 + index, number: 30 + index, agreementShift: shift}))} as unknown as Report);
+  await screen.findByRole('heading', {name: /\(report-responses-heading\)/}, {timeout: 5000});
+  const cards = [...document.querySelectorAll('.report-card')];
+  const shown = shifts.map((_, index) => cards.find((each) => each.querySelector('.report-num')?.textContent === `(report-statement-number: ${31 + index})`)!
+    .querySelector('.report-card-shift'));
+
+  for (const small of shown.slice(0, 3)) {
+    expect(small).toHaveTextContent('(report-card-shift-small: 10)');
+    expect(small).toHaveClass('report-card-shift--small');
+  }
+  expect(shown[3]).toHaveAttribute('title', '(report-card-shift-up: 10)');
+  expect(shown[4]).toHaveAttribute('title', '(report-card-shift-down: 10)');
+  expect(shown[5]).toBeNull();
+});
+
 test('the private HTML marks only submitted numbers, the matching shares and an unambiguous argument', async () => {
   const personal: Report = {
     ...base,

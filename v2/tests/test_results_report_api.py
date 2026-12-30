@@ -371,17 +371,19 @@ def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True,
     return data['statements'][0]['clearMajority']
 
 
-@pytest.mark.parametrize('final, expected', [
-    (True, {'round': 'informed', 'side': 'for'}),
-    (False, None),
+@pytest.mark.parametrize('final', [True, False])
+@pytest.mark.parametrize('p6, expected', [
+    # 14 of 21 is two thirds, inside the 60-70% band: not listed.
+    ((14, 2, 21), None),
+    # 14 of 20 is 70%, the band edge.
+    ((14, 2, 20), {'round': 'informed', 'side': 'for'}),
 ])
-def test_clear_majority_at_two_thirds_is_listed_in_the_final_report_only(
-    client, auth_client, participant, conversation, final, expected,
+def test_clear_majority_is_70_percent_in_the_final_report_and_the_live_view(
+    client, auth_client, participant, conversation, final, p6, expected,
 ):
-    # 14 of 21 is two thirds, inside the 60-70% band. Listing it live would place the
-    # share exactly within that band; the live view lists at the 70% edge (owner, 2026-12-18).
+    # One rule everywhere (owner, 2026-12-24).
     reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
-    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=(14, 2, 21),
+    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=p6,
                            final=final, **reader) == expected
 
 
