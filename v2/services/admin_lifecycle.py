@@ -369,15 +369,20 @@ class AdvancedPhaseSetResult:
 def set_advanced_phases(
     *, conversation, phase_definitions: list[dict], active_keys: set[str],
     clear_schedule, session, audit, sync_visibility, invalidate_results,
+    expected_keys: set[str] | None = None,
 ) -> AdvancedPhaseSetResult:
+    """``expected_keys``: the active phases the client's page started from. When they have
+    changed since, that is a conflict; ``None`` (an older client) skips the check."""
     available = {stage['key']: stage for stage in phase_definitions if stage['flag']}
-    unknown = active_keys - set(available)
-    if unknown:
-        raise InvalidAdvancedPhaseSet(sorted(unknown))
     current = {
         key for key, stage in available.items()
         if bool(getattr(conversation, stage['flag']))
     }
+    if expected_keys is not None and expected_keys != current:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
+    unknown = active_keys - set(available)
+    if unknown:
+        raise InvalidAdvancedPhaseSet(sorted(unknown))
     changed = current != active_keys
     if changed:
         for key, stage in available.items():

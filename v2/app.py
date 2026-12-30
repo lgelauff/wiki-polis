@@ -7579,9 +7579,13 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
     conv = Conversation.query.get_or_404(conv_id)
     if not _is_global_admin():
         _refuse_admin()
+    # Hold the row, as Move on does: the phases the page started from are compared under it.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    source = body.get('sourceActiveKeys')
     result = set_advanced_phases(
         conversation=conv, phase_definitions=_phase_sequence_for(conv),
         active_keys=set(body['activeKeys']),
+        expected_keys=None if source is None else set(source),
         clear_schedule=_clear_scheduled_transition,
         session=db.session, audit=record_audit,
         sync_visibility=_sync_vis_type,

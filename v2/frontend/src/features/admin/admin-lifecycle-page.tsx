@@ -477,7 +477,13 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   const {data: roles} = useSuspenseQuery(rolesOptions);
   const [advanced, setAdvanced] = useState(false);
   const [phaseChecks, setPhaseChecks] = useState<string[]>([]);
-  const [advancedKeys, setAdvancedKeys] = useState(data.phase.advancedControls.filter((row) => row.active).map((row) => row.key));
+  // The advanced checkboxes follow the server: when the active phases change (a move, a
+  // schedule, another tab), ticks made against the old ones go, or the next "Save phases"
+  // would overwrite what the server holds.
+  const activeKeys = data.phase.advancedControls.filter((row) => row.active).map((row) => row.key);
+  const [ticks, setTicks] = useState({from: activeKeys, keys: activeKeys});
+  if (ticks.from.join() !== activeKeys.join()) setTicks({from: activeKeys, keys: activeKeys});
+  const advancedKeys = ticks.keys;
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   // Archive and reopen change only a status word and a row, so a screen reader hears the
@@ -494,7 +500,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   // The page sends the phase it shows (#346): when the consultation has moved since (a
   // schedule fired, someone else moved it), the server answers transition_conflict and
   // nothing changes. The page says so and reads where the consultation stands now.
-  const phaseMutation = useMutation({mutationFn: (sourcePhase: string) => putAdminPhase(conversationId, {confirmedPreconditionIds: phaseChecks, sourcePhase}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); setPhaseChecks([]); const receipt = phaseTransitionToast(msg, result.transition); notify(receipt.category, receipt.message);}, onError: (error) => {
+  function phaseRefused(error: Error) {
     if (error instanceof ApiContractError && error.code === 'transition_conflict') {
       setPhaseChecks([]);
       notify('error', msg('adminconv-phase-already-moved'));
@@ -502,15 +508,13 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       return;
     }
     fail(error);
-  }});
+  }
+  const phaseMutation = useMutation({mutationFn: (sourcePhase: string) => putAdminPhase(conversationId, {confirmedPreconditionIds: phaseChecks, sourcePhase}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); setPhaseChecks([]); const receipt = phaseTransitionToast(msg, result.transition); notify(receipt.category, receipt.message);}, onError: phaseRefused});
   const pauseMutation = useMutation({mutationFn: () => putAdminPause(conversationId, {paused: data.conversation.status !== 'paused'}, csrfToken), onSuccess: (result) => setLifecycle(result.lifecycle), onError: fail});
   const archiveMutation = useMutation({
     mutationFn: (archived: boolean) => putAdminArchive(conversationId, {archived}, csrfToken),
     onSuccess: (result, archived) => {
       setLifecycle(result.lifecycle);
-      // The checkboxes follow the server's answer, or the next "Save phases" would
-      // overwrite what the server holds.
-      setAdvancedKeys(result.lifecycle.phase.advancedControls.filter((row) => row.active).map((row) => row.key));
       setPhaseChecks([]);
       announcer.announce(msg(archived ? 'admin-status-archived' : 'adminconv-status-active'));
       void queryClient.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
@@ -534,7 +538,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   // A refusal (409: the phase moved on, or the consultation was archived) re-reads what the
   // server holds, so the card does not stay stale.
   onError: (error) => {fail(error); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey});}});
-  const phasesMutation = useMutation({mutationFn: () => putAdminPhases(conversationId, {activeKeys: advancedKeys}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); if (!result.visibilitySynced) notify('error', msg('flash-phases-saved-sync-failed'));}, onError: fail});
+  const phasesMutation = useMutation({mutationFn: () => putAdminPhases(conversationId, {activeKeys: advancedKeys, sourceActiveKeys: ticks.from}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); if (!result.visibilitySynced) notify('error', msg('flash-phases-saved-sync-failed'));}, onError: phaseRefused});
   const initialization = useMutation({mutationFn: () => createAdminPhase6Initialization(conversationId, csrfToken), onSuccess: (result) => setLifecycle(result.lifecycle), onError: fail});
 
   const isAdmin = data.capabilities.useAdvancedPhases;
@@ -577,7 +581,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
         {nothingToCancelAt === data.phase.currentIndex && !data.schedule.scheduledAt && <p className="muted" style={{fontSize: 13, marginTop: 6}}>{msg('adminconv-schedule-nothing-to-cancel')}</p>}
       </div>
 
-      {isAdmin && <div className="mode-advanced-part"><div className="box-adv-note"><span aria-hidden="true">⚠️</span><span dangerouslySetInnerHTML={richHtml(msg('adminconv-advanced-note'))} /></div><form className="phases-form" style={{flexWrap: 'wrap', gap: '.75rem', marginTop: '.75rem'}} onSubmit={(event) => {event.preventDefault(); phasesMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} />{data.phase.advancedControls.map((row) => <label key={row.key}><input type="checkbox" checked={advancedKeys.includes(row.key)} onChange={() => setAdvancedKeys((items) => items.includes(row.key) ? items.filter((item) => item !== row.key) : [...items, row.key])} /> {advancedPhaseLabel(msg, row.key, row.label)}</label>)}<button type="submit" className="btn-small phases-save">{msg('adminconv-save-phases')}</button></form>{data.phase.activeKeys.includes('informed_voting') && <div style={{marginTop: '1rem'}}><div className="console-section-label">{msg('adminconv-p6-setup-label')}</div>{data.phase.phase6Setup?.polisConversationId ? <p style={{fontSize: 13}}>{msg('adminconv-p6-conv')} <code>{data.phase.phase6Setup.polisConversationId}</code> · {msg('adminconv-p6-seeded', data.phase.phase6Setup.seededStatementCount, data.phase.phase6Setup.confirmedStatementCount)}</p> : <><p style={{fontSize: 13, marginBottom: '.5rem'}}>{msg('adminconv-p6-not-init')}</p><form onSubmit={(event) => {event.preventDefault(); initialization.mutate();}}><button type="submit" className="btn-small">{msg('adminconv-p6-init-btn')}</button></form></>}</div>}</div>}
+      {isAdmin && <div className="mode-advanced-part"><div className="box-adv-note"><span aria-hidden="true">⚠️</span><span dangerouslySetInnerHTML={richHtml(msg('adminconv-advanced-note'))} /></div><form className="phases-form" style={{flexWrap: 'wrap', gap: '.75rem', marginTop: '.75rem'}} onSubmit={(event) => {event.preventDefault(); phasesMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} />{data.phase.advancedControls.map((row) => <label key={row.key}><input type="checkbox" checked={advancedKeys.includes(row.key)} onChange={() => setTicks(({from, keys}) => ({from, keys: keys.includes(row.key) ? keys.filter((item) => item !== row.key) : [...keys, row.key]}))} /> {advancedPhaseLabel(msg, row.key, row.label)}</label>)}<button type="submit" className="btn-small phases-save">{msg('adminconv-save-phases')}</button></form>{data.phase.activeKeys.includes('informed_voting') && <div style={{marginTop: '1rem'}}><div className="console-section-label">{msg('adminconv-p6-setup-label')}</div>{data.phase.phase6Setup?.polisConversationId ? <p style={{fontSize: 13}}>{msg('adminconv-p6-conv')} <code>{data.phase.phase6Setup.polisConversationId}</code> · {msg('adminconv-p6-seeded', data.phase.phase6Setup.seededStatementCount, data.phase.phase6Setup.confirmedStatementCount)}</p> : <><p style={{fontSize: 13, marginBottom: '.5rem'}}>{msg('adminconv-p6-not-init')}</p><form onSubmit={(event) => {event.preventDefault(); initialization.mutate();}}><button type="submit" className="btn-small">{msg('adminconv-p6-init-btn')}</button></form></>}</div>}</div>}
       </div>
 
       {canOrganize && <AdminActivity conversationId={conversationId} />}

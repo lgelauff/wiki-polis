@@ -11,7 +11,7 @@ import {AdminLifecyclePage} from './admin-lifecycle-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
-import {testMessages} from '../../test/handlers';
+import {phaseAdvanceFixture, testMessages} from '../../test/handlers';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
 
@@ -959,4 +959,36 @@ test('Report open together with a participation phase says why Publish is not of
   const row = within(link.closest<HTMLElement>('.danger-row')!);
   expect(row.getByText(testMessages['adminconv-publish-phases-open']!)).toBeVisible();
   expect(row.queryByText(testMessages['adminconv-publish-unavailable']!)).toBeNull();
+});
+
+test('the Advanced ticks follow the phases, and a save from older phases is refused', async () => {
+  const at = (key: string): Lifecycle => ({...lifecycle, phase: {...lifecycle.phase, activeKeys: [key],
+    transition: {...lifecycle.phase.transition!, preconditions: []},
+    advancedControls: ['submission', 'argument_mapping', 'informed_voting'].map((item) => (
+      {...lifecycle.phase.advancedControls[0]!, key: item, label: item, active: item === key}))}});
+  const ticked = () => [...document.querySelectorAll<HTMLInputElement>('.phases-form input[type=checkbox]')].map((box) => box.checked);
+  const sent: unknown[] = [];
+  serve(at('submission'));
+  const url = (path: string) => new URL(`/api/v1/admin/conversations/7/${path}`, globalThis.location.origin).toString();
+  server.use(
+    http.put(url('phase'), () => HttpResponse.json({data: {...phaseAdvanceFixture(), lifecycle: at('argument_mapping')}})),
+    http.put(url('phases'), async ({request}) => {
+      sent.push(await request.json());
+      // Someone else moved it on in the meantime.
+      serve(at('informed_voting'));
+      return HttpResponse.json({error: {code: 'transition_conflict', message: 'server text'}}, {status: 409});
+    }),
+  );
+  renderConsole();
+  fireEvent.click(await screen.findByRole('button', {name: 'Advanced'}, {timeout: 10_000}));
+  expect(ticked()).toEqual([true, false, false]);
+
+  fireEvent.submit(document.querySelector('.phase-move-submit')!.closest('form')!);
+  await waitFor(() => expect(ticked()).toEqual([false, true, false]));
+
+  fireEvent.click(document.querySelectorAll('.phases-form input[type=checkbox]')[2]!);
+  fireEvent.click(screen.getByRole('button', {name: 'Save phases'}));
+  expect(await screen.findByText(testMessages['adminconv-phase-already-moved']!)).toBeVisible();
+  expect(sent).toEqual([{activeKeys: ['argument_mapping', 'informed_voting'], sourceActiveKeys: ['argument_mapping']}]);
+  await waitFor(() => expect(ticked()).toEqual([false, false, true]));
 });
