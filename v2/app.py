@@ -6758,13 +6758,30 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
     )
 
 
+def _deletion_response_count(conv: Conversation) -> int | None:
+    """What blocks deleting a consultation: responses in either round, arguments and
+    argument votes. None when either round cannot be read, so nothing is deleted then."""
+    client = _polis_server_client()
+    total = 0
+    for zinvite in (conv.polis_id, conv.phase6_polis_conversation_id):
+        if not zinvite:
+            continue
+        count = client.get_valid_vote_count(zinvite)
+        if count is None:
+            return None
+        total += count
+    arguments = Argument.query.join(FeaturedStatement).filter(
+        FeaturedStatement.conversation_id == conv.id)
+    return total + arguments.count() + arguments.join(ArgumentVote).count()
+
+
 def _admin_termination_api_payload(conv_id: int) -> dict:
     conv = Conversation.query.get_or_404(conv_id)
     if not _is_global_admin():
         _refuse_admin()
     return build_termination_state(
         conversation=conv,
-        valid_vote_count=_polis_server_client().get_valid_vote_count(conv.polis_id),
+        valid_vote_count=_deletion_response_count(conv),
         self_link=url_for(
             'api_v1.get_admin_conversation_termination', conversation_id=conv.id,
         ),
@@ -7354,7 +7371,7 @@ def _delete_admin_conversation_api_payload(conv_id: int) -> dict:
     client = _polis_server_client()
     result = delete_empty_conversation(
         conversation=conv,
-        valid_vote_count=client.get_valid_vote_count(conv.polis_id),
+        valid_vote_count=_deletion_response_count(conv),
         hide_upstream=client.close_and_hide_conversation,
         delete_local=_delete_local_conversation,
         session=db.session,

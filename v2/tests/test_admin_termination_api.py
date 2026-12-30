@@ -190,3 +190,48 @@ def test_deletion_clears_grants_and_pdf_bytes_before_ids_can_be_reused(
     assert RecognitionLink.query.one().token == 'other'
     assert PublishedReportPDF.query.one().content == b'other'
     assert StatementPassSignal.query.one().conversation_id == other.id
+
+
+def _informed_consultation(conversation, participant=None, informed='informed-round'):
+    """An empty Explore round (only the seeds' automatic passes) and an informed round."""
+    from db import Argument, ArgumentVote, FeaturedStatement
+
+    conversation.phase6_polis_conversation_id = informed
+    if participant is not None:
+        selection = FeaturedStatement(conversation_id=conversation.id, polis_statement_id=0)
+        argument = Argument(featured_statement=selection, side='pro', body='A reason')
+        db.session.add(argument)
+        db.session.flush()
+        db.session.add(ArgumentVote(argument_id=argument.id, participant_id=participant.id))
+    db.session.commit()
+
+
+@pytest.mark.parametrize('counts, with_arguments, state, total', [
+    ({'informed-round': 25}, False, 'blocked_by_votes', 25),
+    ({}, True, 'blocked_by_votes', 2),
+    ({'informed-round': None}, True, 'unavailable', None),
+    ({}, False, 'eligible', 0),
+])
+def test_page_and_deletion_count_both_rounds_and_the_arguments(
+    admin_client, conversation, participant, counts, with_arguments, state, total,
+):
+    from db import ArgumentVote
+
+    _informed_consultation(conversation, participant if with_arguments else None)
+    # A second consultation's arguments never count here.
+    other = Conversation(slug='other', polis_id='second', title='Other')
+    db.session.add(other)
+    db.session.flush()
+    _informed_consultation(other, participant, informed='other-informed')
+    endpoint = f'/api/v1/admin/conversations/{conversation.id}'
+    server = MagicMock()
+    server.get_valid_vote_count.side_effect = lambda zinvite: counts.get(zinvite, 0)
+    with patch('app._polis_server_client', return_value=server):
+        shown = admin_client.get(f'{endpoint}/termination').get_json()['data']['deletion']
+        deleted = admin_client.delete(endpoint)
+
+    assert (shown['state'], shown['validVoteCount']) == (state, total)
+    assert deleted.status_code == {'blocked_by_votes': 409, 'unavailable': 503, 'eligible': 200}[state]
+    assert ArgumentVote.query.count() == 1 + with_arguments
+    if state != 'eligible':
+        server.close_and_hide_conversation.assert_not_called()
