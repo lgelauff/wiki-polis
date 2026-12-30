@@ -131,7 +131,8 @@ run_deploy_job() {
   if ! toolforge jobs run "proto-deploy-$step" --image "$image" --mount all \
       --command "bash ./wiki-polis/v2/bin/deploy-job.sh $step ${receipt##*/}" \
       --retry 0 "$@" --wait 1200 || [[ ! -f "$receipt/success" ]]; then
-    echo "!!  Deploy step $step failed. Check toolforge jobs logs proto-deploy-$step before retrying." >&2
+    echo "!!  Deploy step $step failed. Its log is in two files (newest lines last, older runs above):" >&2
+    echo "!!    tail -50 ~/proto-deploy-$step.err ~/proto-deploy-$step.out" >&2
     return 1
   fi
   rm -f -- "$receipt/success"

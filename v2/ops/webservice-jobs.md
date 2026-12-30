@@ -82,8 +82,9 @@ CLI has no corresponding interactive shell.
 The marker changes only the serving job checks and restart. In either mode
 `deploy.sh` runs the SPA build in a Node 22 job and, only with `--migrate`,
 runs the migration in a Python job with injected envvars. It requires a success file on the shared
-home mount for each step. On failure check `toolforge jobs logs proto-deploy-build`
-or `toolforge jobs logs proto-deploy-migrate` promptly. A timeout does not
+home mount for each step. On failure read `~/proto-deploy-build.err` and `.out`, or
+`~/proto-deploy-migrate.err` and `.out`, as the script says. These jobs log to files, so
+`toolforge jobs logs` does not work for them. Older runs are in the same files. A timeout does not
 prove the job stopped. Check job state and migration revision before retrying.
 A fresh receipt directory is created for each attempt.
 

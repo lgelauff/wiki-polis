@@ -588,6 +588,9 @@ def test_jobs_deploy_requires_a_success_receipt_before_restart(tmp_path, step):
     result, lines = deploy.run(migrate=True)
     assert result.returncode != 0
     assert f'Deploy step {step} failed' in result.stderr
+    # These jobs log to files, which `toolforge jobs logs` refuses to read.
+    assert f'tail -50 ~/proto-deploy-{step}.err ~/proto-deploy-{step}.out' in result.stderr
+    assert 'jobs logs' not in result.stderr
     assert not any('restart' in line for line in lines)
 
 
