@@ -88,13 +88,13 @@ export const mostDivisive = rankSplit;
 
 /** Statements whose share of agree rose by at least RISE_POINTS from Explore to the informed
  *  opinion round: the largest rise first, ties by statement number. It compares the whole
- *  percentages the table shows, so the two always match; it is not a significance test. */
+ *  percentages the table shows, so the two always match; it is not a significance test.
+ *  Only a published report has whole percentages: a preview's ranges can't show a rise of 10. */
 function rankRisen(report: Report) {
-  if (shownRounds(report).length < 2) return [];
   return report.statements.flatMap((statement, order) => {
-    const [before, after] = [statement.initial?.percentages, statement.informed?.percentages];
-    if (!before || !after) return [];
-    const rise = percentMidpoint(after.agree) - percentMidpoint(before.agree);
+    const [before, after] = [statement.initial?.percentages?.agree, statement.informed?.percentages?.agree];
+    if (typeof before !== 'number' || typeof after !== 'number') return [];
+    const rise = after - before;
     return rise >= RISE_POINTS ? [{statement, order, rise}] : [];
   }).sort((left, right) => right.rise - left.rise || byNumber(left, right)).map(({statement}) => statement);
 }
@@ -307,7 +307,7 @@ export function ReportHighlights({report}: {report: Report}) {
           {more(split, 'report-split')}
         </>}
       </li>
-      {shownRounds(report).length > 1 && <li>
+      {shownRounds(report).length > 1 && report.publication === 'final' && <li>
         <p className="report-hl-line"><strong>{risen.length ? msg('report-hl-risen', risen.length, RISE_POINTS) : msg('report-hl-risen-none', RISE_POINTS)}</strong></p>
         {risen.length > 0 && <>
           <p className="report-hl-meta"><HighlightPhases report={report} /><Details target={report.answerChanges ? 'report-changed' : 'report-responses'} /></p>

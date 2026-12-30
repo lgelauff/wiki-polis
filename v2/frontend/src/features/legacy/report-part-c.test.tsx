@@ -179,6 +179,15 @@ test('Highlights: statements whose agreement rose by 10 points or more, largest 
   ]);
 });
 
+test('Highlights in a preview, where percentages are ranges, leave out the rise in agreement', async () => {
+  const band = (lower: number) => ({lower, upper: lower + 10});
+  const banded = (agree: number) => ({counts: null, belowFloor: false, percentages: {agree: band(agree), pass: band(0), disagree: band(50)}});
+  renderReport({...base, publication: 'preview', statements: base.statements.map((each) => ({...each, initial: banded(30), informed: banded(40)}))});
+  const part = await sectionOf('report-hl-heading');
+
+  expect(part.textContent).not.toContain('(report-hl-risen');
+});
+
 test('Highlights say so when agreement rose by 10 points on no statement, and leave groups out without them', async () => {
   renderReport({...base, opinionGroups: [], statements: base.statements.map((each) => ({...each, informed: each.initial}))});
   const part = await sectionOf('report-hl-heading');
