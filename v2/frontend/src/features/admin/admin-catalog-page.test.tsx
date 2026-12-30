@@ -625,7 +625,7 @@ test('reviewing a request opens a private draft and assigning the requester is o
   renderPage();
   const heading = await screen.findByRole('heading', {name: 'Consultation requests (1)'});
   fireEvent.click(heading.closest('summary')!);
-  fireEvent.click(screen.getByRole('button', {name: 'Review and create'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Review and create — Town trees'}));
   expect(screen.getByLabelText('Title')).toHaveValue('Town trees');
   expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
   const role = screen.getByRole('checkbox', {name: 'Make Editor an organizer of this consultation'});
@@ -720,6 +720,30 @@ test('"Review and create" asks before it replaces a form with something in it', 
     confirmation.mockReturnValue(true);
     fireEvent.click(start()[0]!);
     expect(title()).toHaveValue('Town trees');
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('each request control names its request, and declining asks first', async () => {
+  const sent = serveRequests([request(8, 'Town trees'), request(9, 'River paths')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderPage();
+    fireEvent.click((await screen.findByText(/^Consultation requests/, {}, {timeout: 10_000})).closest('summary')!);
+    const queue = within(document.getElementById('organizer-requests')!);
+    for (const role of ['button', 'textbox'] as const) {
+      const names = queue.getAllByRole(role).map((control) => control.getAttribute('aria-label'));
+      expect(new Set(names).size).toBe(names.length);
+      for (const name of names) expect(name).toMatch(/ — (Town trees|River paths)$/);
+    }
+    const decline = queue.getByRole('button', {name: 'Decline request — River paths'});
+    fireEvent.click(decline);
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(sent).toEqual([]);
+    confirmation.mockReturnValue(true);
+    fireEvent.click(decline);
+    await waitFor(() => expect(sent).toEqual([{action: 'decline', reason: ''}]));
   } finally {
     confirmation.mockRestore();
   }

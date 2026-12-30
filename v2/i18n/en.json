@@ -975,6 +975,7 @@
     "admin-proposal-blocked": "Declined the request. $1 cannot send new requests.",
     "admin-proposal-unblocked": "$1 can send new requests.",
     "admin-proposal-confirm": "Decline this request and prevent this account from requesting more consultations?",
+    "admin-proposal-decline-confirm": "Decline this request? You cannot undo this. The requester can send a new one.",
     "admin-proposal-grant": "Make $1 an organizer of this consultation",
     "admin-proposal-review": "Creating this consultation approves the request from $1.",
     "admin-proposal-replace-confirm": "Replace what is filled in under “New consultation” with this request?",

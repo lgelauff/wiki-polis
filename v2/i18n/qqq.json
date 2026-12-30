@@ -974,6 +974,7 @@
 	"admin-proposal-blocked": "Read out by a screen reader after a request is declined and its sender blocked. $1 is the Wikimedia username.",
 	"admin-proposal-unblocked": "Read out by a screen reader after an account may send requests again; also shown when no request is left. $1 is the Wikimedia username.",
 	"admin-proposal-confirm": "Confirmation for a request block.",
+	"admin-proposal-decline-confirm": "Confirmation before a single request is declined.",
 	"admin-proposal-grant": "Checkbox shown before creating a consultation from a request. $1 is the Wikimedia username.",
 	"admin-proposal-review": "Notice in the approval form. $1 is the Wikimedia username.",
 	"admin-proposal-replace-confirm": "Confirmation when a site administrator starts a consultation from a request while the new consultation form already has content. “New consultation” is the heading {{msg-proto|admin-new-conv-heading}}.",
