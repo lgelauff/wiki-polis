@@ -262,7 +262,8 @@ test('the statement dataset labels meta rows and keeps private and suppressed va
   const rows = statementCsv(values)?.split('\r\n');
   expect(rows?.[0]).toContain('number,statement,meta,explore_status');
   expect(rows?.slice(1)).toEqual([
-    '2,More trees,false,unavailable,,,,published,52,0,48',
+    // Polis id 2 is #3 in the report, and so in its CSV.
+    '3,More trees,false,unavailable,,,,published,52,0,48',
     ',"\'=hidden,""text""",true,withheld,,,,not_asked,,,', '',
   ]);
   expect(statementCsv({...values, publication: 'preview'})).toBeNull();

@@ -110,6 +110,8 @@ The standalone `polis_report` tool has its own [methodology](tools/polis_report/
 ## Published statement data (#322)
 
 A final report with results offers a CSV of its published statements. The
+`number` column is the statement's number in the report, counted from 1 (its
+Polis id plus one); it is blank for meta statements. The
 `meta` column is `true` for questions about the participant and `false` for
 topic statements. For each round the file gives the published percentages and
 a status. Suppressed cells are blank with status `withheld`. Missing tallies

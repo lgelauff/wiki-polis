@@ -1,5 +1,6 @@
 import type {components} from '../../api/schema';
 import {csv} from '../../csv';
+import {displayStatementNumber} from '../../statement-number';
 
 type Report = components['schemas']['ResultsReport'];
 type Tally = components['schemas']['VoteTally'];
@@ -21,7 +22,7 @@ export function canDownloadStatements(report: Report) {
     Boolean(report.statements.length || report.metaStatements?.length);
 }
 
-/** One row per published statement. Pick visible aggregates explicitly, never
+/** One row per published statement, numbered as the report shows it (from 1). Pick visible aggregates explicitly, never
  *  spread an object that might contain the reader's choices or group data. */
 export function statementCsv(report: Report) {
   if (!canDownloadStatements(report)) return null;
@@ -29,7 +30,7 @@ export function statementCsv(report: Report) {
   return csv([
     ['number', 'statement', 'meta', ...round('explore'), ...round('informed')],
     ...report.statements.map(({number, statement, initial, informed}) =>
-      [number?.toString() ?? null, statement, 'false', ...columns(initial), ...columns(informed)]),
+      [number === null ? null : displayStatementNumber(number), statement, 'false', ...columns(initial), ...columns(informed)]),
     ...(report.metaStatements ?? []).map(({statement, tally}) =>
       [null, statement, 'true', ...columns(tally), 'not_asked', null, null, null]),
   ]);
