@@ -2,7 +2,7 @@ import {RecognitionControls} from './recognition';
 import {useQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
-import {ownContributionsQuery} from '../../api/queries';
+import {ownContributionsQuery, sessionQuery} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {phaseLabel} from '../../i18n/server-labels';
 import {InternalLink} from '../../internal-link';
@@ -51,10 +51,14 @@ function ContributionCounts({counts}: {counts: Counts}) {
 export function OwnContributions() {
   const msg = useMessage();
   const view = useQuery(ownContributionsQuery());
+  // Someone else may have signed in from another tab: ask on every return to this one. The
+  // lane is keyed on the account, so a change closes this view.
+  useQuery({...sessionQuery(), refetchOnWindowFocus: 'always'});
   const retry = <button type="button" className="btn-small btn-muted"
     onClick={() => void view.refetch()}>{msg('conv-review-retry')}</button>;
-  // A refresh may be for a new session. Never display previous data while it runs or fails.
-  if (view.isPending || view.fetchStatus !== 'idle') return <p role="status">{msg('common-loading')}</p>;
+  // Never display data from before this visit or after a failure. A refresh keeps the view, with
+  // its open controls and focus.
+  if (view.isPending || !view.isFetchedAfterMount || (view.isError && view.isFetching)) return <p role="status">{msg('common-loading')}</p>;
   if (view.isError) return <p role="alert">
     {maintenanceCopy(msg, view.error) ?? msg('home-contrib-error')} {retry}
   </p>;
