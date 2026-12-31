@@ -1530,7 +1530,7 @@
     "adminconv-cleanup-li1": "I’ve reviewed the preliminary results.",
     "adminconv-cleanup-li2": "I’ve reviewed any remaining flags and taken any necessary moderation action.",
     "adminconv-cleanup-li3": "I’ve checked which participants are excluded from the report.",
-    "adminconv-cleanup-li4": "I’ve reviewed how we’ll introduce the report to participants.",
+    "adminconv-cleanup-li4": "I’ve checked the closing text in Settings and decided how to announce the report.",
     "adminconv-cleanup-p6": "Informed opinion is set up or this route skips it.",
     "adminconv-delete-title": "Delete empty consultation",
     "adminconv-delete-desc": "Deletes the local consultation after deactivating and hiding it in Polis.",

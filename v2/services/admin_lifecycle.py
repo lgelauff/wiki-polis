@@ -141,8 +141,7 @@ def build_admin_lifecycle(
             ),
             # End participation (#770): the shorter route from Featured selection or
             # Cleanup to the Report phase, unpublished. Same people as Publish; offered
-            # where earlyClose is, and enabled once no check fails (from Featured
-            # selection: a confirmed featured statement).
+            # where earlyClose is, and enabled once no check fails.
             'endParticipation': (
                 can_organize
                 and publication_readiness['earlyClose'] is not None
@@ -230,10 +229,6 @@ class PublicationPhase6Missing(RuntimeError):
 
 
 class PublicationRouteRefused(RuntimeError):
-    pass
-
-
-class PublicationFeaturedUnconfirmed(RuntimeError):
     pass
 
 
@@ -550,13 +545,12 @@ def set_conversation_archived(
 
 def end_participation_early(
     *, conversation, requested_route: str, early_route: str | None,
-    featured_unconfirmed: bool, expected_source: str | None, current_source: str,
+    expected_source: str | None, current_source: str,
     shorten_route, session, invalidate_results, audit, sync_visibility,
 ) -> None:
     """End participation early (#770): the shorter route to its Report phase, unpublished.
 
-    Refused unless towards ``early_route``, and from Featured selection only with a
-    confirmed featured statement. The consultation stays active and unpublished, in the
+    Refused unless towards ``early_route``. The consultation stays active and unpublished, in the
     Report window, where the team reviews and then publishes (owner, 2026-12-23).
     """
     if not conversation.active:
@@ -565,8 +559,6 @@ def end_participation_early(
         raise PhaseTransitionConflict(orphaned_phase6_id=None)
     if requested_route != early_route:
         raise PublicationRouteRefused()
-    if featured_unconfirmed:
-        raise PublicationFeaturedUnconfirmed()
     from_route, from_phase = shorten_route(conversation, requested_route)
     session.commit()
     audit(
