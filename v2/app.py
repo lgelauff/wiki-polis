@@ -9733,12 +9733,13 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
                 f'No conversation with slug {fix_slug!r} and a stored approval setting.')
         found = 0
         for conv in conversations:
-            buckets, strict = _load_admin_statement_sources(conv)
+            strict = _polis_server_client().get_strict_moderation(conv.polis_id)
             if strict is None:
-                click.echo(f'{conv.slug}: Polis could not be reached; not checked.', err=True)
+                click.echo(f'{conv.slug}: the Polis database could not be read; not checked.', err=True)
                 continue
             if strict:
                 continue
+            buckets = _load_statement_buckets(conv)
             found += 1
             waiting = 'unknown' if buckets is None else len(buckets[0])
             click.echo(f'{conv.slug}\t{conv.statement_moderation_policy}\t{waiting}')
