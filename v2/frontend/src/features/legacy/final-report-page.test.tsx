@@ -509,6 +509,22 @@ test('a published Explore-only report omits the informed-round sections', async 
   expect(document.querySelector('.report-card-shift')).toBeNull();
 });
 
+test('without an informed round the cards mark the own Explore response', async () => {
+  const first = reportFixture.statements[0]!;
+  renderReport({
+    ...reportFixture,
+    participation: {...reportFixture.participation, informedRound: null},
+    dataAvailability: {...reportFixture.dataAvailability, informedRound: 'skipped', opinionGroups: false, personalLens: true},
+    statements: [{...first, informed: null, agreementShift: null, personalDelta: null, viewerChoice: 'agree',
+      clearMajority: {round: 'initial', side: 'for'}}],
+    opinionGroups: [],
+  });
+
+  await screen.findAllByText(first.statement);
+  const marks = document.querySelectorAll('.report-card .report-own-number');
+  expect(marks.length).toBeGreaterThan(0);
+});
+
 test('a report without an informed vote lists statements that are not featured (#760)', async () => {
   const first = reportFixture.statements[0]!;
   renderReport({

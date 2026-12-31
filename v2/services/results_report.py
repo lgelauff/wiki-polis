@@ -309,6 +309,28 @@ def stored_report_takes_own_answers(payload: dict) -> bool:
     )
 
 
+def report_takes_own_explore_answers(payload: dict) -> bool:
+    """Whether a final report without an informed opinion round can mark a reader's answers.
+
+    The figures are then the Explore round's, so the marks are the reader's Explore answers.
+    As with the informed round, nobody gets marks while moderation leaves a participant out.
+    """
+    data = payload.get('dataAvailability') or {}
+    return bool(
+        payload.get('resultsAvailable')
+        and data.get('detailedCounts')
+        and data.get('informedRound') == 'skipped'
+        and not ((payload.get('moderation') or {}).get('excludedParticipants') or 0)
+    )
+
+
+def mark_own_explore_answers(payload: dict, own: dict) -> None:
+    """Mark a reader's own Explore answers, in place. ``own``: Explore statement id to vote."""
+    for statement in payload.get('statements', []):
+        statement['viewerChoice'] = _choice(own.get(statement['statementId']))
+    payload['dataAvailability']['personalLens'] = True
+
+
 def mark_own_answers(payload: dict, own: dict) -> None:
     """Mark a reader's own answers on a copy of a stored final report (#759), in place.
 

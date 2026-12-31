@@ -11,6 +11,7 @@ from unittest.mock import patch
 from flask import g
 
 from db import AuditEvent, Participation, PublishedReport, db
+from services.results_report import report_takes_own_explore_answers
 from tests.conftest import login
 
 CONFIRMED = [
@@ -507,3 +508,55 @@ def test_personal_numbers_are_limited_to_the_joined_readers_current_html(
         assert first['viewerSubmitted'] is True and 'viewerSubmitted' not in second
         unmarked(shared)
         unmarked(_report(admin_client))
+
+
+def _own_choices(report):
+    return {row['statementId']: row['viewerChoice'] for row in report['statements']}
+
+
+def test_a_report_without_an_informed_round_marks_the_readers_own_explore_answers(
+    app, admin_client, conversation, participant,
+):
+    _publish(admin_client, conversation)
+    stored = PublishedReport.query.one().full_payload
+    db.session.add(Participation(participant_id=participant.id, conversation_id=conversation.id,
+                                 pseudonym='quiet-otter'))
+    db.session.commit()
+    reader = app.test_client()
+    login(reader, 'testuser')
+    unmarked = {1: None, 2: None}
+
+    with (patch('app._progress_subject', return_value='own-subject'),
+          patch('app.PolisServerClient.get_own_votes', return_value={1: -1}) as own):
+        marked = _report(reader)
+        assert _own_choices(marked) == {1: 'agree', 2: None}
+        assert marked['dataAvailability']['personalLens'] is True
+        assert own.call_args.args == (conversation.polis_id, 'own-subject', [1, 2])
+        assert _tallies(marked) == [row['initial'] for row in stored['statements']]
+        own.reset_mock()
+
+        # Someone who did not join, whatever their role, and the anonymous and dated copies.
+        version = PublishedReport.query.one().id
+        assert _own_choices(_report(admin_client)) == unmarked
+        assert _own_choices(_report(app.test_client())) == unmarked
+        for path in (f'{RESULTS}?anon=1', f'{RESULTS}/versions/{version}'):
+            g.pop('participant', None)
+            assert _own_choices(reader.get(path).get_json()['data']) == unmarked
+        own.assert_not_called()
+
+        own.return_value = None   # could not be read
+        failed = _report(reader)
+        assert _own_choices(failed) == unmarked
+        assert failed['dataAvailability']['personalLens'] is False
+
+        # Moderation left someone out: the app cannot tell whether that is this reader.
+        assert report_takes_own_explore_answers(stored)
+        assert not report_takes_own_explore_answers(
+            {**stored, 'moderation': {**stored['moderation'], 'excludedParticipants': 1}})
+
+        own.return_value = {1: -1}
+        # A report that is still computed live follows the same rule.
+        PublishedReport.query.delete()
+        db.session.commit()
+        live = _report(reader)
+        assert live['frozen'] is False and _own_choices(live) == {1: 'agree', 2: None}
