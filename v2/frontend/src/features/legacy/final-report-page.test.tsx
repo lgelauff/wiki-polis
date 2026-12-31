@@ -516,7 +516,7 @@ test('without an informed round the cards mark the own Explore response', async 
     participation: {...reportFixture.participation, informedRound: null},
     dataAvailability: {...reportFixture.dataAvailability, informedRound: 'skipped', opinionGroups: false, personalLens: true},
     statements: [{...first, informed: null, agreementShift: null, personalDelta: null, viewerChoice: 'agree',
-      clearMajority: {round: 'initial', side: 'agree'}}],
+      clearMajority: {round: 'initial', side: 'for'}}],
     opinionGroups: [],
   });
 
