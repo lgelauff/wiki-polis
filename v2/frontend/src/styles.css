@@ -1048,8 +1048,34 @@ h1[tabindex="-1"]:focus { outline: none; }
   .report-page [data-snapshot-omit] { display: none !important; }
   .report-page { max-width: none !important; }
   .report-page .report-stmt-row,
-  .report-page table { break-inside: avoid-page; }
-  .report-page h2, .report-page h3 { break-after: avoid-page; }
+  .report-page .report-card,
+  .report-page table,
+  .report-page .p6-args-side li { break-inside: avoid-page; }
+  /* A long list of arguments may run on to the next page; kept whole it leaves gaps. */
+  .report-page .report-stmt-row:has(.p6-args-panel) { break-inside: auto; }
+  .report-page h2, .report-page h3, .report-page h4, .report-page summary { break-after: avoid-page; }
+  /* Browsers leave out backgrounds unless told otherwise: the bars and the phase symbols
+     are backgrounds. */
+  .report-page, .report-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body:has(.report-page) { background: #fff; }
+  body:has(.report-page) .legacy-main { padding: 0; }
+  /* The phases side by side, not half a page of them. */
+  .report-page .report-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+  .report-page .report-steps > li { padding: 0; }
+  .report-page .report-steps > li:not(:last-child)::after { display: none; }
+  .report-page .report-step-pill { border-radius: .75rem; }
+  /* What only works on screen. The dot plot's figures are in the table under it. */
+  .report-page .report-contents,
+  .report-page .report-hl-details,
+  .report-page .p6-args-side > .report-more > summary,
+  .report-page .lens-table-details > summary,
+  .report-page .lens-controls,
+  .report-page .lens-line,
+  .report-page .lens-legend,
+  .report-page .lens-detail,
+  .report-page .lens-support > .lens-note:has(~ .lens-line) { display: none; }
+  .report-page summary { list-style: none; }
+  .report-page a { color: inherit; text-decoration: none; }
 }
 .report-versions { flex-basis: 100%; font-size: 13px; }
 .report-versions p { margin: .5rem 0 .25rem; }
