@@ -1558,21 +1558,6 @@ def _early_close_route(conv) -> str | None:
     return target
 
 
-def _early_close_featured_unconfirmed(conv) -> bool:
-    """Whether ending participation early is blocked because no featured statement is confirmed.
-
-    Owner, 2026-12-21 (#738): ending participation early from Featured selection needs the
-    featured statements confirmed, the machine check the guided move out of Featured
-    selection makes (``has_confirmed_featured``). From Cleanup that move is behind us.
-    """
-    if _early_close_route(conv) is None:
-        return False
-    if _phase_sequence_for(conv)[_current_stage_index(conv)]['key'] != 'featured_selection':
-        return False
-    met, _note = _check_confirmed_featured(conv)
-    return not met
-
-
 def _shorten_route_to_report(conv, route: str) -> tuple[str, str]:
     """Take the shorter route and move to its Report phase, as the guided move would."""
     source = _phase_sequence_for(conv)[_current_stage_index(conv)]
@@ -6547,9 +6532,6 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         FeaturedStatement.confirmed_by_admin.is_(True),
         FeaturedStatement.phase6_polis_statement_id.isnot(None),
     ).count()
-    early_from_featured = early_route is not None and (
-        sequence[_current_stage_index(conv)]['key'] == 'featured_selection'
-    )
     reveal = _reveal_context(conv, participation=None)
     biggest_shift = None
     if phase6_results:
@@ -6612,13 +6594,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             'preconditions': [
                 {'id': key, 'label': label, 'met': None, 'note': None}
                 for key, label in _PUBLICATION_READINESS
-            ] + ([{
-                # Ending participation early from Featured selection: the guided move's check (#738).
-                'id': 'all_featured',
-                'label': i18n.resolve('precond-all_featured'),
-                'met': confirmed_featured_count > 0,
-                'note': None,
-            }] if early_from_featured else []) + [{
+            ] + [{
                 'id': 'phase6_initialized',
                 'label': 'Informed voting round initialized',
                 'met': phase6_ready,
@@ -7710,7 +7686,6 @@ def _end_admin_participation_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         requested_route=body['phaseRoute'],
         early_route=_early_close_route(conv),
-        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
         expected_source=body.get('sourcePhase'),
         current_source=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
         shorten_route=_shorten_route_to_report,
@@ -9733,12 +9708,13 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
                 f'No conversation with slug {fix_slug!r} and a stored approval setting.')
         found = 0
         for conv in conversations:
-            buckets, strict = _load_admin_statement_sources(conv)
+            strict = _polis_server_client().get_strict_moderation(conv.polis_id)
             if strict is None:
-                click.echo(f'{conv.slug}: Polis could not be reached; not checked.', err=True)
+                click.echo(f'{conv.slug}: the Polis database could not be read; not checked.', err=True)
                 continue
             if strict:
                 continue
+            buckets = _load_statement_buckets(conv)
             found += 1
             waiting = 'unknown' if buckets is None else len(buckets[0])
             click.echo(f'{conv.slug}\t{conv.statement_moderation_policy}\t{waiting}')

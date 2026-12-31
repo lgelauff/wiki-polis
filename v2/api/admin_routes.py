@@ -22,7 +22,7 @@ from services.admin_lifecycle import (
     PhasePreparationFailed, PhaseReadinessBlocked,
     PhaseReadinessUnconfirmed, PhaseTransitionConflict,
     PhaseTransitionSaveFailed, PhaseTransitionUnavailable,
-    ConversationClosed, PublicationFeaturedUnconfirmed, PublicationPhase6Missing,
+    ConversationClosed, PublicationPhase6Missing,
     InvalidAdvancedPhaseSet,
     PublicationReadinessUnconfirmed, PublicationRouteRefused, PublicationUnavailable,
     ScheduleInPast, ScheduleUnavailable,
@@ -1441,8 +1441,6 @@ def register_admin_routes(
             return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
         except PublicationRouteRefused:
             return error_response('route_not_shorter', 'Ending participation early is possible only from Featured selection or Cleanup, towards a shorter route.', 409)
-        except PublicationFeaturedUnconfirmed:
-            return error_response('featured_unconfirmed', 'Confirm at least one featured statement before ending participation.', 409)
         return _no_store(jsonify({'data': data}))
 
     @bp.put('/admin/conversations/<int:conversation_id>/roles/<int:participant_id>')

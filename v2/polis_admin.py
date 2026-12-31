@@ -237,6 +237,12 @@ _SIMILARITY_CANDIDATES_SQL = """
 """
 _SIMILARITY_QUERY_TIMEOUT_MS = 500
 
+_STRICT_MODERATION_SQL = """
+    SELECT c.strict_moderation
+    FROM conversations c JOIN zinvites z ON z.zid = c.zid
+    WHERE z.zinvite = %s
+"""
+
 # The flags Polis's PUT /api/v3/comments overwrites. That endpoint requires
 # active, mod, is_meta and velocity together and stores the first three, so a
 # change to one of them must send the current value of the others (#415, #416).
@@ -1171,6 +1177,16 @@ class PolisServerClient:
             )
 
     # ── Statements ────────────────────────────────────────────────────────────
+
+    def get_strict_moderation(self, zinvite: str) -> bool | None:
+        """Whether Polis hides waiting statements from participants; None if unreadable.
+
+        Read from Postgres: Particiapi's conversation answer does not carry this setting.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        rows = self._pg_query(_STRICT_MODERATION_SQL, (zinvite,), 'get_strict_moderation')
+        return bool(rows[0][0]) if rows else None
 
     def get_statement_flags(self, zinvite: str, tid: int) -> dict | None:
         """Return {active, mod, is_meta, is_seed} for one statement, or None.

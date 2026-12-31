@@ -12040,7 +12040,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description conversation_closed, transition_conflict, route_not_shorter or featured_unconfirmed */
+            /** @description conversation_closed, transition_conflict or route_not_shorter */
             409: {
                 headers: {
                     [name: string]: unknown;

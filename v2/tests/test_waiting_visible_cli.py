@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from db import AuditEvent, db
+from polis_admin import PolisServerClient
 
 WAITING = ([{'tid': 3, 'txt': 'A private draft'}], [], [])
 
@@ -14,7 +15,8 @@ def run(app, conversation):
     db.session.commit()
 
     def invoke(*args, strict=False, buckets=WAITING):
-        with (patch('app._load_admin_statement_sources', return_value=(buckets, strict)),
+        with (patch('app._load_statement_buckets', return_value=buckets),
+              patch('app.PolisServerClient.get_strict_moderation', return_value=strict),
               patch('app.PolisServerClient.moderate') as moderate,
               patch('app.PolisServerClient.set_strict_moderation') as set_strict):
             result = app.test_cli_runner().invoke(args=['waiting-visible', *args])
@@ -55,3 +57,15 @@ def test_fix_refuses_an_unknown_slug(run):
     result, set_strict = run('--fix', 'no-such-slug')
     assert result.exit_code != 0
     set_strict.assert_not_called()
+
+
+@pytest.mark.parametrize('rows, expected', [
+    ([(True,)], True), ([(False,)], False), ([], None), (None, None),
+])
+def test_the_setting_is_read_from_the_polis_database(rows, expected):
+    client = PolisServerClient('http://polis', 'a@b.invalid', 'x', db_url='postgresql://test')
+    with patch.object(client, '_pg_query', return_value=rows) as query:
+        assert client.get_strict_moderation('abc123') is expected
+        assert query.call_args.args[1] == ('abc123',)
+        assert client.get_strict_moderation('no; good') is None
+    assert query.call_count == 1

@@ -235,34 +235,3 @@ def test_the_preview_shows_the_report_on_the_shorter_route_and_changes_nothing(
     db.session.refresh(conversation)
     assert conversation.phase_route == 'default_7'
     assert conversation.closed_at is None
-
-
-def _readiness(client, conversation):
-    lifecycle = client.get(f'/api/v1/admin/conversations/{conversation.id}').get_json()['data']
-    return {row['id']: row['met'] for row in lifecycle['publicationReadiness']['preconditions']}
-
-
-def test_the_featured_point_shows_whether_a_featured_statement_is_confirmed(
-    admin_client, conversation,
-):
-    """Owner, 2026-12-21 (#738): ending participation from Featured selection needs a
-    confirmed featured statement, as the guided move does; the lifecycle shows the point."""
-    _in_phase(conversation, 'default_7', 'phase_personal_results', featured=False)
-    db.session.add(FeaturedStatement(
-        conversation_id=conversation.id, polis_statement_id=2, confirmed_by_admin=False,
-    ))
-    db.session.commit()
-    assert _readiness(admin_client, conversation)['all_featured'] is False
-
-    FeaturedStatement.query.filter_by(conversation_id=conversation.id).update(
-        {'confirmed_by_admin': True},
-    )
-    db.session.commit()
-    assert _readiness(admin_client, conversation)['all_featured'] is True
-
-
-def test_the_featured_point_is_only_on_the_early_route_from_featured_selection(
-    admin_client, conversation,
-):
-    _in_phase(conversation, 'default_7', 'phase_cleanup', featured=False)
-    assert 'all_featured' not in _readiness(admin_client, conversation)

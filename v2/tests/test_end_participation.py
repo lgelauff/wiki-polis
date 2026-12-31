@@ -49,15 +49,17 @@ def _operations():
     return [event.operation for event in AuditEvent.query.order_by(AuditEvent.id)]
 
 
-@pytest.mark.parametrize('route, flag, source, target', [
-    ('default_7', 'phase_personal_results', 'featured_selection', 'short_results'),
-    ('default_7', 'phase_cleanup', 'cleanup', 'no_informed_vote'),
-    ('no_informed_vote', 'phase_personal_results', 'featured_selection', 'short_results'),
+@pytest.mark.parametrize('route, flag, source, target, featured', [
+    ('default_7', 'phase_personal_results', 'featured_selection', 'short_results', True),
+    # The dropped phases are the ones that use featured statements (owner, 2026-12-31).
+    ('default_7', 'phase_personal_results', 'featured_selection', 'short_results', False),
+    ('default_7', 'phase_cleanup', 'cleanup', 'no_informed_vote', True),
+    ('no_informed_vote', 'phase_personal_results', 'featured_selection', 'short_results', True),
 ])
 def test_ending_early_moves_to_report_and_publish_follows_from_the_window(
-    admin_client, conversation, route, flag, source, target,
+    admin_client, conversation, route, flag, source, target, featured,
 ):
-    _in_phase(conversation, route, flag)
+    _in_phase(conversation, route, flag, featured=featured)
 
     response, sync = _end(admin_client, conversation, target, sourcePhase=source)
 
@@ -106,19 +108,6 @@ def test_ending_early_is_refused_where_no_shorter_route_is_offered(
     assert conversation.phase_route == route and getattr(conversation, flag) is True
     assert _operations() == []
     sync.assert_not_called()
-
-
-def test_ending_early_from_featured_selection_needs_a_confirmed_featured_statement(
-    admin_client, conversation,
-):
-    _in_phase(conversation, 'default_7', 'phase_personal_results', featured=False)
-
-    response, _sync = _end(admin_client, conversation, 'short_results')
-
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'featured_unconfirmed'
-    db.session.refresh(conversation)
-    assert conversation.phase_route == 'default_7' and conversation.phase_public_results is False
 
 
 def test_a_page_that_shows_another_phase_gets_a_conflict(admin_client, conversation):
@@ -215,16 +204,15 @@ def test_publish_and_end_participation_are_each_offered_in_their_own_phases(
     assert capabilities['endParticipation'] is end_participation
 
 
-def test_end_participation_is_not_enabled_without_a_confirmed_featured_statement(
-    admin_client, conversation,
-):
+def test_end_participation_needs_no_featured_statement(admin_client, conversation):
     _in_phase(conversation, 'default_7', 'phase_personal_results', featured=False)
 
     data = admin_client.get(LIFECYCLE.format(conversation.id)).get_json()['data']
 
-    assert data['publicationReadiness']['earlyClose'] is not None
-    assert data['capabilities']['endParticipation'] is False
-    assert data['capabilities']['publish'] is False
+    assert data['capabilities']['endParticipation'] is True
+    # Moving on to Arguments still does.
+    move_on = {row['id']: row['met'] for row in data['phase']['transition']['preconditions']}
+    assert move_on['all_featured'] is False
 
 
 def test_a_moderator_gets_neither_publish_nor_end_participation(

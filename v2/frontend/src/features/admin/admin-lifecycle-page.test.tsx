@@ -732,8 +732,7 @@ test('a readiness point not yet done links to where it is done; a done point is 
   expect(flags).toHaveAttribute('href', '/admin/conversations/7/moderation/flags');
   expect(screen.getByRole('link', {name: point('adminconv-cleanup-li1')})).toHaveAttribute('href', '/admin/conversations/7/report-preview');
   expect(screen.getByRole('link', {name: point('adminconv-cleanup-li3')})).toHaveAttribute('href', '/admin/conversations/7/moderation/people');
-  expect(screen.getByText(point('adminconv-cleanup-li4'))).toBeVisible();
-  expect(screen.queryByRole('link', {name: point('adminconv-cleanup-li4')})).toBeNull();
+  expect(screen.getByRole('link', {name: point('adminconv-cleanup-li4')})).toHaveAttribute('href', '/admin/conversations/7/settings#settings-description');
   expect(screen.getByText(point('adminconv-cleanup-p6'))).toBeVisible();
   expect(screen.queryByText(/POINT /)).toBeNull();
   // Ticking a point marks it done: its link goes.
@@ -897,17 +896,6 @@ test('End participation is offered only with an early route and the endParticipa
   renderConsole();
   await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
   expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
-});
-
-test('End participation without a confirmed featured statement shows the unmet point, linked to Featured, and is disabled', async () => {
-  // The server refuses featured_unconfirmed and sets capabilities.endParticipation false (#738, #770).
-  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, endParticipation: false},
-    publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [{id: 'all_featured', label: 'POINT FEATURED', met: false, note: null}]}});
-  renderConsole();
-  const button = await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000});
-  expect(button).toBeDisabled();
-  const row = button.closest<HTMLElement>('.danger-row')!;
-  expect(within(row).getByRole('link', {name: testMessages['precond-all_featured']!})).toHaveAttribute('href', '/admin/conversations/7/moderation/featured');
 });
 
 test('before the Report phase End participation follows endParticipation, not publish', async () => {
