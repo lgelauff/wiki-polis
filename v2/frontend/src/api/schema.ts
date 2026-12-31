@@ -4706,7 +4706,7 @@ export interface components {
             /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least 70% of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
             /**
-             * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
+             * @description The reader's own answer in the informed opinion round, or in Explore when the final report has no informed opinion round (informedRound is skipped), read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
              * @enum {string|null}
              */
             viewerChoice: "agree" | "pass" | "disagree" | null;

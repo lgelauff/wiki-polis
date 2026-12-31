@@ -91,6 +91,7 @@ from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.phase_returns import build_phase_returns
 from services import answer_views, statement_families
 from services.results_report import (ReportPublished, build_results_report, mark_own_answers,
+                                     mark_own_explore_answers, report_takes_own_explore_answers,
                                      stored_report_takes_own_answers, utc_iso)
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
@@ -4209,6 +4210,19 @@ def _own_explore_votes(
         return None
 
 
+def _mark_own_explore_answers(conv: Conversation, participant: Participant, payload: dict) -> None:
+    """Mark the reader's own Explore answers on a final report without an informed round.
+
+    ``payload`` is this response's own copy. When the answers cannot be read it stays as it is.
+    """
+    if not report_takes_own_explore_answers(payload):
+        return
+    own = _own_explore_votes(
+        conv, participant, [item['statementId'] for item in payload['statements']])
+    if own is not None:
+        mark_own_explore_answers(payload, own)
+
+
 def _gave_enough_responses_for_tables(conv: Conversation, participant: Participant) -> bool:
     """Whether the requesting participant gave at least ``MIN_OWN_RESPONSES`` responses
     in this consultation, over all its rounds, passes included (#229, B3-P30).
@@ -4438,6 +4452,7 @@ def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
         payload['frozen'] = False
         if participation is not None:
             mark_report_contributions(payload, participation)
+            _mark_own_explore_answers(conv, participant, payload)
         # Organizers and site admins are told so on the page (owner, #759).
         if can_organize:
             payload['organizes'] = True
@@ -4631,6 +4646,7 @@ def _stored_report_payload(
             )
             if marked.get('personal_lens_available'):
                 mark_own_answers(payload, {row['fs_id']: row for row in marked['statements']})
+        _mark_own_explore_answers(conv, participant, payload)
     reveal = _viewer_reveal_context(conv, participation)
     payload['viewer'] = {
         'participating': participation is not None,

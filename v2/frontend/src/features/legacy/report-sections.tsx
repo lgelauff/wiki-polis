@@ -398,7 +398,8 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
       <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor}
         own={!report.dataAvailability.personalLens ? null
-          : round === 'informed' ? statement.viewerChoice : statement.personalDelta?.initial ?? null} /></div>
+          : round === 'informed' || report.dataAvailability.informedRound === 'skipped' ? statement.viewerChoice
+          : statement.personalDelta?.initial ?? null} /></div>
     </div>)}
   </div>;
 }
