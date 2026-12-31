@@ -3,9 +3,9 @@
 Status: evaluated, not switched by default.
 
 The current `python3.13` Toolforge webservice path is still the supported production
-deploy path. Buildservice should be piloted on `wiki-polis-dev` first because this repo
-contains legacy top-level Flask files while the live application is under `v2/`; a
-generic root buildpack could build the wrong app unless the build context is explicit.
+deploy path. Buildservice should be piloted on `wiki-polis-dev` first because the
+live application is under `v2/`, not at the repository root; a generic root buildpack could
+build the wrong thing unless the build context is explicit.
 
 ## Current path
 
@@ -29,10 +29,16 @@ root. A safe container entrypoint must:
 5. continue using `MIGRATION_MODE=1 flask --app app db upgrade` for migrations before
    the webservice restart.
 
-Do not rely on a root-level `Procfile` until the legacy top-level `app.py`, `db.py`, and
-`pyproject.toml` are removed or the build context is proven to ignore them.
+Do not rely on a root-level `Procfile` until the root `pyproject.toml` and `uv.lock`, left over
+from the first version of the app, are removed or the build context is proven to ignore them.
 
 ## Staging pilot
+
+These start and stop commands assume a legacy tool. For a
+[webservice job](webservice-jobs.md), prepare a separate job definition with the
+tested buildservice image and web command. Switch only during the approved
+staging window. Reload the saved Python definition to roll back. Never run
+two published services on the same tool.
 
 Run only as `wiki-polis-dev`:
 
@@ -51,10 +57,9 @@ Validate before considering production:
 
 ```bash
 curl -fsS https://wiki-polis-dev.toolforge.org/health
-python ~/wiki-polis/v2/synthetic_traffic.py \
-  --base-url https://wiki-polis-dev.toolforge.org \
-  --slug test --dry-run
 ```
+
+Then log in on staging in a browser, vote once and open the results.
 
 Rollback:
 

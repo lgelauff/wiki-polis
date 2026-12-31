@@ -628,3 +628,75 @@ def test_the_recorded_last_answer_steers_the_next_statement():
     assert read([100, 201]) == 300
     # A recorded answer that is not among the answered statements is ignored.
     assert read([999]) == 202
+
+
+def test_grouping_keeps_two_families_together_in_creation_order():
+    # Creation order differs from both statement id and pinned order.
+    families = {52: 50, 51: 50, 8: 3, 9: 3}
+
+    def play(grouped, answered=(), authored=()):
+        votes = list(answered)
+        cards = []
+        while len(cards) <= len(DECK):
+            state = build_explore_state(
+                statements_payload=DECK, participant_payload={'votes': votes, 'statements': authored},
+                ordering_key='participant-0', families=families, group_rewordings=grouped,
+                new_statement_unlock_at=10, new_statement_max=3, new_statements_used=0,
+            )
+            card = state['currentStatement']
+            if card is None:
+                assert state['progress']['completed'] == len(DECK) - len(authored)
+                return cards
+            cards.append(card)
+            votes.append(card['id'])
+        pytest.fail('Replayed an answered card')
+
+    mixed = play(False)
+    assert not _adjacent_pairs(_ids(mixed), families)
+    assert all('originalStatement' not in card for card in mixed)
+    grouped = play(True)
+    order = _ids(grouped)
+    assert order[:2] == [1, 2]
+    for root, first, second in [(50, 52, 51), (3, 8, 9)]:
+        start = order.index(root)
+        assert order[start:start + 3] == [root, first, second]
+        assert 'originalStatement' not in grouped[start]
+        for card in grouped[start + 1:start + 3]:
+            assert card['originalStatement'] == DECK[str(root)]['text']
+
+    completed = _ids(mixed[:4])
+    assert _ids(play(True, completed, [51])) == [
+        tid for tid in order if tid not in completed and tid != 51
+    ]
+
+
+def test_switch_order_mid_deck_uses_only_visible_originals(auth_client, participant, conversation):
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
+                                 conversation_id=conversation.id, pseudonym='family-seal'))
+    conversation.phase_submission = True
+    # Indirect rewording, newer than 22 despite a smaller id.
+    for child, parent in [(22, 21), (20, 22)]:
+        db.session.add(StatementProvenance(conversation_id=conversation.id,
+                                           polis_statement_id=child, derived_from_tid=parent))
+    db.session.commit()
+
+    def read(deck, votes):
+        with patch('services.explore.ExploreGateway.read', return_value=(
+            deck, {'votes': votes, 'statements': []},
+        )):
+            response = auth_client.get('/api/v1/conversations/test-conv/explore')
+        assert response.status_code == 200
+        return response.get_json()['data']['currentStatement']
+
+    assert read(WIRING_DECK, [21])['id'] == 23
+    url = '/api/v1/feature-preferences'
+    setting = {'feature': 'groupRewordings', 'enabled': True}
+    assert auth_client.put(url, json=setting).status_code == 200
+    assert read(WIRING_DECK, [21])['id'] == 22
+    deck = {**WIRING_DECK, '20': {'id': 20, 'text': 'Indirect'}}
+    assert read(deck, [21, 23, 24])['id'] == 22
+    assert read(deck, [21, 22])['originalStatement'] == 'The original'
+    del deck['21']
+    assert read(deck, [21, 22, 23, 24])['originalStatement'] is None
+    assert auth_client.put(url, json={**setting, 'enabled': False}).status_code == 200
+    assert read(WIRING_DECK, [21])['id'] == 23

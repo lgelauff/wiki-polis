@@ -182,6 +182,7 @@ def test_explore_vote_is_idempotent_put_and_translates_agree_sign(
     assert response.status_code == 200
     assert response.get_json()['data'] == {
         'statementId': 7,
+        'pack': {'number': 1, 'size': 2, 'next': 0, 'reviewable': False},
         'choice': 'agree',
         'passReason': None,
         'links': {'explore': '/api/v1/conversations/test-conv/explore'},
@@ -516,6 +517,39 @@ def test_statement_command_bootstraps_safe_policy_when_settings_are_unavailable(
     server.moderate.assert_not_called()
     db.session.refresh(conversation)
     assert conversation.statement_moderation_policy == 'moderate'
+    # The app set this up; the participant who submitted is not named for it.
+    event = AuditEvent.query.filter_by(operation='statement.moderation_policy.set').one()
+    assert event.actor_participant_id is None
+    assert event.detail['actor_kind'] == 'system'
+
+
+def test_waiting_statements_approved_by_the_setup_do_not_name_the_participant(
+    auth_client, participant, conversation,
+):
+    conversation.statement_moderation_policy = None
+    db.session.commit()
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    server = MagicMock()
+    server.get_statements.return_value = ([{'tid': 11}], [], [])
+    participant_client = MagicMock()
+    participant_client.get_settings.return_value = {'strict_moderation': False}
+    with (
+        patch('app.polis_http.post', return_value=_response({'id': 48}, status=201)),
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient', return_value=participant_client),
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'A claim on a legacy consultation.'},
+            headers={'Idempotency-Key': 'statement-key-49'},
+        )
+
+    assert response.status_code == 201
+    events = AuditEvent.query.filter(AuditEvent.operation.in_(
+        ('statement.moderation.baseline', 'statement.moderation_policy.set'))).all()
+    assert len(events) == 2
+    assert all(event.actor_participant_id is None for event in events)
 
 
 def test_auto_approve_policy_explicitly_moderates_new_statement(
@@ -973,3 +1007,85 @@ def test_gateway_reads_problem_body_defensively():
         assert not isinstance(raised.value, StatementAlreadyExists)
         assert raised.value.outcome_unknown is False
         assert raised.value.problem_type is None
+
+
+def test_explore_review_only_reads_own_visible_answers_on_request(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    app.config['PARTICIAPI_SUB_SECRET'] = 'shared-upstream-secret'
+    upstream = (
+        {str(i): {'text': f'Statement {i}'} for i in range(5)},
+        {'votes': [0, 1, 2, 3, 99], 'statements': [3]},
+    )
+    path = '/api/v1/conversations/test-conv/explore'
+    with (
+        patch('app.ExploreGateway.read', return_value=upstream),
+        patch('app._polis_server_client') as client,
+    ):
+        own_votes = client.return_value.get_own_votes
+        own_votes.return_value = {0: -1, 1: 0, 2: 1, 3: -1, 99: 1}
+        state = auth_client.get(path).get_json()['data']
+        assert 'answers' not in state
+        own_votes.assert_not_called()
+        response = auth_client.get(path + '?includeAnswers=true')
+    assert response.status_code == 200
+    assert response.cache_control.no_store
+    data = response.get_json()['data']
+    assert data['currentStatement'] == state['currentStatement']
+    assert data['progress'] == state['progress']
+    answers = {a['statement']['id']: a for a in data['answers']}
+    assert {k: a['choice'] for k, a in answers.items()} == {
+        0: 'agree', 1: 'pass', 2: 'disagree', 3: None,
+    }
+    assert {k for k, a in answers.items() if a['voted']} == {0, 1, 2}
+    own_votes.assert_called_once()
+    polis_id, subject, tids = own_votes.call_args.args
+    from app import _conversation_subject
+    assert polis_id == conversation.polis_id
+    assert subject == _conversation_subject(participant.xid, conversation)
+    assert sorted(tids) == [0, 1, 2]
+    assert subject not in response.text
+    with auth_client.session_transaction() as browser_session:
+        assert 'agree' not in json.dumps(dict(browser_session), default=str)
+
+
+def test_explore_review_keeps_answered_state_when_choices_unavailable(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    app.config['PARTICIAPI_SUB_SECRET'] = 'shared-upstream-secret'
+    upstream = ({'1': {'text': 'A statement'}}, {'votes': [1]})
+    with (
+        patch('app.ExploreGateway.read', return_value=upstream),
+        patch('app._polis_server_client', side_effect=TimeoutError),
+    ):
+        response = auth_client.get('/api/v1/conversations/test-conv/explore?includeAnswers=true')
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['progress']['allDone']
+    assert data['answers'][0]['voted'] is True
+    assert data['answers'][0]['choice'] is None
+
+
+def test_progress_leaves_out_the_participants_own_statements():
+    def state(votes):
+        return build_explore_state(
+            statements_payload={
+                str(tid): {'id': tid, 'text': f'Statement {tid}'} for tid in range(1, 6)
+            },
+            participant_payload={'votes': votes, 'statements': [4, 5]},
+            ordering_key='stable-participant',
+            new_statement_unlock_at=3,
+            new_statement_max=3,
+            new_statements_used=2,
+        )
+
+    part = state([1, 2])
+    assert part['progress'] == {'completed': 2, 'total': 3, 'remaining': 1, 'allDone': False}
+    # Own statements do not stand in for the responses that unlock another one.
+    assert part['newStatement']['unlocked'] is False
+    # Polis may list the author's automatic vote; it is still not a response.
+    done = state([1, 2, 3, 4])
+    assert done['progress'] == {'completed': 3, 'total': 3, 'remaining': 0, 'allDone': True}
+    assert done['newStatement']['unlocked'] is True

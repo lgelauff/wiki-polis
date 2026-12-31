@@ -1,7 +1,7 @@
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {Link, MemoryRouter, useLocation} from 'react-router-dom';
+import {Link, MemoryRouter, useLocation, useNavigate} from 'react-router-dom';
 import {expect, test, vi} from 'vitest';
 
 import {App} from './app';
@@ -22,6 +22,7 @@ test('renders a conversation lane from the API contract', async () => {
   expect(await screen.findByRole('heading', {name: 'Needs attention'})).toBeVisible();
   expect(await screen.findByRole('link', {name: /Community strategy.*continue/}))
     .toHaveAttribute('href', '/c/community-strategy');
+  expect(document.title).toBe('Consultations — Proto');
   expect(screen.getByRole('button', {name: 'Your consultations'})).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', {name: 'New consultations'}));
   expect(screen.getByText('No new consultations are open to you right now. You may still have consultations you joined earlier under Your consultations.')).toBeVisible();
@@ -55,6 +56,39 @@ test('keeps the current route painted while the next route loads', async () => {
   releaseAdmin();
   // #479: the page is the site admin dashboard, at /site-admin since #538.
   expect(await screen.findByRole('heading', {name: 'Site admin dashboard'})).toBeVisible();
+});
+
+function BackLink() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(-1)}>Back</button>;
+}
+
+test('a new page opens at its top; going back leaves the scroll to the browser', async () => {
+  const scrollTo = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+  vi.stubGlobal('scrollY', 1600);
+  try {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/consultations']}>
+          <Link to="/site-admin">Open admin</Link><BackLink />
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', {name: 'Needs attention'});
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('link', {name: 'Open admin'}));
+    await screen.findByRole('heading', {name: 'Site admin dashboard'});
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+
+    fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+    await screen.findByRole('heading', {name: 'Needs attention'});
+    expect(scrollTo).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('matches the legacy pending-output dialog and restores focus', async () => {
@@ -171,7 +205,7 @@ test('advances a conversation from the server-described lifecycle console', asyn
   fireEvent.click(advance);
 
   expect(await screen.findByText('You are in phase 2 of 3')).toBeVisible();
-  expect(screen.getByText('Report phase reached — not yet published.')).toBeVisible();
+  expect(screen.getByText('The final report is still unpublished.')).toBeVisible();
   // The sections stay one click away after the move, from the console's sidebar.
   expect(within(screen.getByRole('navigation', {name: 'Admin sections'}))
     .getByRole('link', {name: 'Content'})).toHaveAttribute('href', '/admin/conversations/7/statements');
@@ -237,7 +271,7 @@ test('pauses and resumes from the legacy lifecycle control', async () => {
   await screen.findByRole('heading', {name: 'Community strategy'});
   fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
   expect(await screen.findByRole('button', {name: 'Resume'})).toBeVisible();
-  expect(screen.getByText(/identity-reveal clock has/)).toBeVisible();
+  expect(screen.getByText(/Participants cannot respond until you resume/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: 'Resume'}));
   expect(await screen.findByRole('button', {name: 'Pause'})).toBeVisible();
 });
@@ -1001,7 +1035,7 @@ test('stays usable when the message catalogue is unavailable', async () => {
 });
 
 test('renders preliminary results from the message catalogue, not from source literals', async () => {
-  // The decisive i18n test: serve deliberately different English for two keys. If the
+  // The decisive i18n test: serve deliberately different English for the report keys. If the
   // component were still holding literals, these assertions could not pass.
   server.use(
     http.get(
@@ -1009,6 +1043,8 @@ test('renders preliminary results from the message catalogue, not from source li
       () => HttpResponse.json({
         ...testMessages,
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
+        'report-response-floor': 'CATALOGUE MINIMUM $1',
+        'conv-preliminary-methodology': 'CATALOGUE BANDS',
         'report-clear-majority': 'CATALOGUE CLEAR MAJORITY',
         'report-most-divisive': 'CATALOGUE CONTENTION',
         'report-bar-shares-no-count': '$1 in favour, $2 against and $3 abstaining',
@@ -1069,7 +1105,11 @@ test('renders preliminary results from the message catalogue, not from source li
   // Section headings and the single-round explanation resolve through the catalogue.
   expect(await screen.findByRole('heading', {name: 'CATALOGUE CLEAR MAJORITY'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
-  expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
+  expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO CATALOGUE MINIMUM 10')).toBeVisible();
+  const methodology = screen.getByText('CATALOGUE BANDS');
+  expect(methodology).not.toBeVisible();
+  fireEvent.click(screen.getByRole('heading', {name: 'Methodology'}).closest('summary')!);
+  expect(methodology).toBeVisible();
   // $1/$2 substitution, and the original English is gone
   expect(screen.getAllByText('70% UP TO 80% in favour, 10% UP TO 20% against and 20% UP TO 30% abstaining')).toHaveLength(2);
   expect(document.body.textContent).not.toContain(' agree · ');
@@ -1089,10 +1129,15 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · published on 1 Jul 2026')).toBeVisible();
-  // The server's tested shift sits on the statement's card, beside each round's bar.
-  expect(screen.getAllByText('+10')[0]).toBeVisible();
-  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%').length).toBeGreaterThan(0);
-  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%').length).toBeGreaterThan(0);
+  // This statement is in neither ranked list. The reading guide uses its actual
+  // shift and both rounds' bars to illustrate a statement card.
+  const examples = screen.getByRole('heading', {name: 'Reading the figures'}).closest('summary')!;
+  const guide = within(examples.closest('details')!);
+  expect(guide.getByText('+10')).not.toBeVisible();
+  fireEvent.click(examples);
+  expect(guide.getByText('+10')).toBeVisible();
+  expect(guide.getByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toBeVisible();
+  expect(guide.getByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toBeVisible();
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });

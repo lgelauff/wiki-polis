@@ -10,6 +10,7 @@ import {AdminCatalogPage} from './admin-catalog-page';
 import {AdminHomePage} from './admin-home-page';
 import {AdminFeaturedPage} from './admin-featured-page';
 import {AdminInvitationsPage} from './admin-invitations-page';
+import {AdminLogPage} from './admin-log-page';
 import {AdminLifecyclePage} from './admin-lifecycle-page';
 import {AdminModerationFlagsPage} from './admin-moderation-flags-page';
 import {AdminModerationPeoplePage} from './admin-moderation-people-page';
@@ -19,6 +20,7 @@ import {AdminReportPreviewPage} from './admin-report-preview-page';
 import {AdminRolesPage} from './admin-roles-page';
 import {AdminSettingsPage} from './admin-settings-page';
 import {AdminAccessCodesPage} from './admin-access-codes-page';
+import {AdminArgumentsPage} from './admin-arguments-page';
 import {AdminStatementsPage} from './admin-statements-page';
 import {AdminTerminationPage} from './admin-termination-page';
 import {useLoginHref} from '../../login-href';
@@ -42,20 +44,20 @@ function AdminHeader() {
       <div className="app-header__inner">
         <InternalLink className="brand" href="/">
           <OrbitMark />
-          <span>Wiki Polis</span>
-          <span className="brand__beta">prototype</span>
+          <span>Proto</span>
+          <span className="brand__beta">{msg('admin-termination-prototype')}</span>
         </InternalLink>
-        <nav className="admin-mode" aria-label="Workspace">
-          <strong><InternalLink href="/admin">Admin workspace</InternalLink></strong>
-          <InternalLink href="/consultations">Participant view</InternalLink>
+        <nav className="admin-mode" aria-label={msg('admin-shell-switch-aria')}>
+          <strong><InternalLink href="/admin">{msg('admin-home-heading')}</InternalLink></strong>
+          <InternalLink href="/consultations">{msg('admin-shell-participant')}</InternalLink>
         </nav>
         {session.state === 'anonymous' ? (
-          <InternalLink className="account-link" href={login}>Log in</InternalLink>
+          <InternalLink className="account-link" href={login}>{msg('base-log-in')}</InternalLink>
         ) : (
           <form method="post" action={session.links.logout} className="account-form">
-            <span>{session.state === 'voucher' ? msg('base-single-consultation-account') : session.user?.username ?? 'Demo session'}</span>
+            <span>{session.state === 'voucher' ? msg('base-single-consultation-account') : session.user?.username ?? msg('base-mode-demo')}</span>
             <input type="hidden" name="csrf_token" value={session.csrfToken} />
-            <button type="submit">Log out</button>
+            <button type="submit">{msg('base-log-out')}</button>
           </form>
         )}
       </div>
@@ -75,6 +77,7 @@ function Protected({children}: {children: ReactNode}) {
 type AdminRouteKind =
   | 'catalog'
   | 'home'
+  | 'log'
   | 'lifecycle'
   | 'moderation-featured'
   | 'moderation-flags'
@@ -87,6 +90,7 @@ type AdminRouteKind =
   | 'settings-invitations'
   | 'settings-roles'
   | 'settings-vouchers'
+  | 'arguments'
   | 'statements'
   | 'termination';
 
@@ -98,6 +102,8 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
 
   const conversationId = requiredConversationId(rawConversationId);
   switch (kind) {
+    case 'log':
+      return <AdminLogPage key={conversationId} conversationId={conversationId} />;
     case 'lifecycle':
       return <AdminLifecyclePage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-basics':
@@ -105,9 +111,11 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
     case 'settings-access':
       return <AdminSettingsPage conversationId={conversationId} csrfToken={session.csrfToken} tab="access" />;
     case 'report-preview':
-      return <AdminReportPreviewPage conversationId={conversationId} />;
+      return <AdminReportPreviewPage conversationId={conversationId} siteAdmin={session.capabilities.administerSite} />;
     case 'termination':
       return <><AdminHeader /><AdminTerminationPage conversationId={conversationId} csrfToken={session.csrfToken} /></>;
+    case 'arguments':
+      return <AdminArgumentsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'statements':
       return <AdminStatementsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'participants':
@@ -137,6 +145,7 @@ function AdminRoute({kind}: {kind: AdminRouteKind}) {
 export const AdminCatalogRoute = () => <AdminRoute kind="catalog" />;
 /** `/admin`: Admin home (#538), for everyone with a role and for site admins. */
 export const AdminHomeRoute = () => <AdminRoute kind="home" />;
+export const AdminLogRoute = () => <AdminRoute kind="log" />;
 export const AdminLifecycleRoute = () => <AdminRoute kind="lifecycle" />;
 export const AdminSettingsBasicsRoute = () => <AdminRoute kind="settings-basics" />;
 export const AdminSettingsAccessRoute = () => <AdminRoute kind="settings-access" />;
@@ -175,6 +184,7 @@ export function AdminSectionIndexRoute({firstTab}: {firstTab: string}) {
 export const AdminTerminationRoute = () => <AdminRoute kind="termination" />;
 /** `…/report-preview`: the organizers' and site admins' preview of the results report, never published. */
 export const AdminReportPreviewRoute = () => <AdminRoute kind="report-preview" />;
+export const AdminArgumentsRoute = () => <AdminRoute kind="arguments" />;
 export const AdminStatementsRoute = () => <AdminRoute kind="statements" />;
 export const AdminParticipantsRoute = () => <AdminRoute kind="participants" />;
 export const AdminModerationQueueRoute = () => <AdminRoute kind="moderation-queue" />;

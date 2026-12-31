@@ -1,5 +1,5 @@
 /** #503: after a response, one row Reword | Next statement | Propose, with Next statement
- *  focused. The walkthrough is not here: help becomes cards under #750.
+ *  focused. One optional help card points to an available action (#750).
  *
  *  Rendered under qqx, so every assertion is on message keys and structure, never on
  *  wording. */
@@ -32,16 +32,17 @@ const workspace = {
   links: {self: url('/workspace'), conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', explore: url('/explore')},
 } as Workspace;
 
-/** A deck of five synthetic cards; Propose unlocks at the second response. */
-function serveDeck() {
+/** A deck of synthetic cards; Propose unlocks at the second response. `packAt` is the
+ *  response that finishes a pack. */
+function serveDeck({unlockAfter = 2, reword = true, total = STATEMENTS.length, packAt = 0} = {}) {
   let card = 0;
   const state = (): Explore => ({
     slug: 'community-strategy', title: 'Community strategy', pseudonym: 'quiet-otter',
-    currentStatement: {id: 100 + card, text: STATEMENTS[card]!, isMeta: false, isSeed: true},
-    progress: {completed: card, total: STATEMENTS.length, remaining: STATEMENTS.length - card, allDone: false},
-    newStatement: {unlocked: card >= 2, closed: false, unlockAfter: 2, quota: 3, used: 0, remaining: 3},
+    currentStatement: card < total ? {id: 100 + card, text: STATEMENTS[card]!, isMeta: false, isSeed: true} : null,
+    progress: {completed: card, total, remaining: total - card, allDone: card === total},
+    newStatement: {unlocked: card >= unlockAfter, closed: false, unlockAfter, quota: 3, used: 0, remaining: 3},
     statementChecks: [],
-    capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
+    capabilities: {vote: true, suggestWording: reword, submitNewStatement: true},
     links: {self: url('/explore'), about: '/c/community-strategy/about', conversation: '/c/community-strategy'},
   } as Explore);
   server.use(
@@ -50,7 +51,8 @@ function serveDeck() {
     http.put(url('/statements/:statementId/vote'), async ({params, request}) => {
       const body = await request.json() as {choice: string};
       card += 1;
-      return HttpResponse.json({data: {statementId: Number(params.statementId), choice: body.choice, passReason: null, links: {explore: url('/explore')}}});
+      const pack = card === packAt ? {number: 1, size: packAt, next: total - card, reviewable: true} : undefined;
+      return HttpResponse.json({data: {statementId: Number(params.statementId), choice: body.choice, pack, passReason: null, links: {explore: url('/explore')}}});
     }),
   );
 }
@@ -185,4 +187,103 @@ test.each([
   // Catches the focus falling to the page when Next statement goes away with the last card.
   await screen.findByRole('group', {name: '(conv-triad-alldone-label)'}, {timeout: 10_000});
   await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
+});
+
+test('one tip points to each action as it becomes usable, without taking focus or writing preferences', async () => {
+  serveDeck({unlockAfter: 3});
+  const writes = vi.fn();
+  server.use(http.put('/api/v1/feature-preferences', () => {
+    writes();
+    return HttpResponse.json({data: {}});
+  }));
+  renderPage();
+  const sequence = [
+    ['conv-triad-next-sub', 'middle', 'participation'],
+    ['conv-triad-suggest-sub', 'start', 'statements'],
+    ['conv-tip-propose', 'end', 'statements'],
+  ] as const;
+  for (const [index, [tip, pointer, topic]] of sequence.entries()) {
+    await respond(index);
+    const card = (await screen.findByText(`(${tip})`)).closest('.help-card');
+    expect(card).toHaveAttribute('data-pointer', pointer);
+    expect(screen.getAllByRole('switch', {name: /conv-tip-name/})).toHaveLength(1);
+    expect(screen.getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', `/help/${topic}`);
+    expect(nextButton()).toHaveFocus();
+    await moveOn(index);
+    expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
+  }
+  await respond(3);
+  expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
+  expect(writes).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('an early unlock gets its own vote and a missing rewording action gets no tip (reword=%s)', async (reword) => {
+  serveDeck({reword});
+  renderPage();
+  await respond(0);
+  expect(await screen.findByText('(conv-triad-next-sub)')).toBeVisible();
+  expect(screen.queryByText('(conv-tip-propose)')).toBeNull();
+  await moveOn(0);
+  await respond(1);
+  expect(await screen.findByText('(conv-tip-propose)')).toBeVisible();
+  await moveOn(1);
+  await respond(2);
+  if (reword) expect(await screen.findByText('(conv-triad-suggest-sub)')).toBeVisible();
+  else expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
+});
+
+test.each([
+  ['on the next response', 5],
+  ['in the row that is left when the deck ends there', 3],
+])('a pack that finishes on the unlocking response only delays the Propose tip: it shows %s', async (_, total) => {
+  serveDeck({unlockAfter: 3, packAt: 3, total});
+  renderPage();
+  for (const index of [0, 1]) {
+    await respond(index);
+    await moveOn(index);
+  }
+  await screen.findByText(STATEMENTS[2]!, {selector: '#statement-text'});
+  clock += 5_000;
+  fireEvent.click(screen.getByRole('button', {name: '(conv-vote-agree)'}));
+  const next = await screen.findByRole('button', {name: /conv-pack-(next|finish)/});
+  expect(screen.queryByText('(conv-tip-propose)')).toBeNull();
+  fireEvent.click(next);
+  if (total > 3) await respond(3);
+  expect(await screen.findByText('(conv-tip-propose)')).toBeVisible();
+});
+
+test('Esc dismisses only this tip on the account and its switch restores it after a reload', async () => {
+  const calls: unknown[] = [];
+  let choice: boolean | null = null;
+  const settings = () => HttpResponse.json({data: {nextStatementTip: {choice, default: true}}});
+  server.use(
+    http.get('/api/v1/feature-preferences', settings),
+    http.put('/api/v1/feature-preferences', async ({request}) => {
+      const body = await request.json() as {enabled: boolean};
+      calls.push({body, token: request.headers.get('X-CSRFToken')});
+      choice = body.enabled;
+      return settings();
+    }),
+  );
+  serveDeck();
+  const page = renderPage();
+  await respond(0);
+  const name = '(conv-tip-name: (conv-triad-next-title))';
+  const toggle = await screen.findByRole('switch', {name, checked: true});
+  fireEvent.keyDown(nextButton(), {key: 'Escape'});
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(nextButton()).toHaveFocus();
+  expect(screen.queryByText('(conv-triad-next-sub)')).toBeNull();
+  page.unmount();
+
+  serveDeck();
+  renderPage();
+  await respond(0);
+  const restored = await screen.findByRole('switch', {name, checked: false});
+  expect(screen.queryByText('(conv-triad-next-sub)')).toBeNull();
+  fireEvent.click(restored);
+  expect(await screen.findByText('(conv-triad-next-sub)')).toBeVisible();
+  expect(calls).toEqual([false, true].map((enabled) => ({
+    body: {feature: 'nextStatementTip', enabled}, token: 'test-csrf-token',
+  })));
 });

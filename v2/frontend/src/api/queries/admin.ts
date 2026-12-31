@@ -190,6 +190,12 @@ export async function putAdminRoles(
   }))).data;
 }
 
+export const siteTasksQuery = () => queryOptions({
+  queryKey: ['site-tasks'],
+  queryFn: async () => (await requireApiData(api.GET('/admin/tasks'))).data,
+  staleTime: 0,
+});
+
 /** Admin home (#538): the consultations the viewer holds a role in. Always refetched on
  *  arrival (`staleTime: 0`): a role, status, delete or moderation elsewhere in the console
  *  changes what it shows, and nothing invalidates it from there. */
@@ -331,6 +337,33 @@ export async function postUpdatesDownload(
   return {blob, filename: named?.[1] ?? (file === 'csv' ? 'updates-agreed.csv' : 'updates-talk-pages.txt')};
 }
 
+export type AuditFilters = {
+  category?: components['schemas']['AuditCategory'];
+  actor?: number;
+  page: number;
+};
+
+export const adminAuditQuery = (conversationId: number, query: AuditFilters) => queryOptions({
+  queryKey: ['admin-audit', conversationId, query],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/audit', {
+      params: {path: {conversationId}, query},
+    }))
+  ).data,
+  gcTime: 0,
+});
+
+export const adminActivityQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-lifecycle', conversationId, 'activity'],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/activity', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 5_000,
+  retry: false,
+});
+
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId],
   queryFn: async () => (
@@ -419,6 +452,25 @@ export async function createAdminPublication(
   }))).data;
 }
 
+export async function exportConfiguration(conversationId: number) {
+  return (await requireApiData(api.GET(
+    '/admin/conversations/{conversationId}/configuration',
+    {params: {path: {conversationId}}},
+  ))).data;
+}
+
+/** End participation early (#770): the shorter route to the Report window, nothing published. */
+export async function createAdminParticipationEnd(
+  conversationId: number,
+  body: components['schemas']['AdminParticipationEndRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participation-end', {
+    params: {path: {conversationId}}, body,
+    headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
 export const adminSettingsQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-settings', conversationId],
   queryFn: async () => (await requireApiData(api.GET(
@@ -485,14 +537,14 @@ export type AdminReportPreview =
  *  refetch, so leaving the tab and coming back adds no rows. Read it with `useQuery`, not
  *  `useSuspenseQuery`: suspense raises gcTime to at least a second, so a quick reopen
  *  would be served from the cache. */
-export const adminReportPreviewQuery = (conversationId: number, route?: string, mode?: 'final') => queryOptions({
-  queryKey: ['admin-report-preview', conversationId, route ?? null, mode ?? null],
+export const adminReportPreviewQuery = (conversationId: number, route?: string, mode?: 'final', view?: 'participant') => queryOptions({
+  queryKey: ['admin-report-preview', conversationId, route ?? null, mode ?? null, view ?? null],
   queryFn: async (): Promise<AdminReportPreview> => {
     try {
-      const query = {...(route ? {route} : {}), ...(mode ? {mode} : {})};
+      const query = {...(route ? {route} : {}), ...(mode ? {mode} : {}), ...(view ? {view} : {})};
       const {data} = await requireApiData(api.GET(
         '/admin/conversations/{conversationId}/report-preview',
-        {params: route || mode ? {path: {conversationId}, query} : {path: {conversationId}}},
+        {params: route || mode || view ? {path: {conversationId}, query} : {path: {conversationId}}},
       ));
       return {state: 'preview', report: data};
     } catch (error) {
@@ -650,7 +702,22 @@ export async function deleteAdminFeaturedSelection(
   ))).data;
 }
 
-/** Correct a typo in a featured statement between the voting rounds (#600). */
+/** Correct spelling or grammar in an approved statement (#757). */
+export async function putAdminStatementText(
+  conversationId: number,
+  statementId: number,
+  body: components['schemas']['AdminFeaturedTextRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/statements/{statementId}/text',
+    {
+      params: {path: {conversationId, statementId}}, body,
+      headers: {'X-CSRFToken': csrfToken},
+    },
+  ))).data;
+}
+
 export async function putAdminFeaturedText(
   conversationId: number,
   featuredId: number,
@@ -701,3 +768,45 @@ export const adminEligibilityPoliciesQuery = () => queryOptions({
   queryFn: async () => (await requireApiData(api.GET('/admin/eligibility-policies'))).data,
   staleTime: (query) => (query.state.data?.available ? 600_000 : 0),
 });
+
+export async function postAdminLabel(body: components['schemas']['AdminLabelCreate'], csrfToken: string) {
+  return (await requireApiData(api.POST('/admin/labels', {
+    body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function putAdminLabel(
+  labelId: number, body: components['schemas']['AdminLabelUpdate'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/labels/{labelId}', {
+    params: {path: {labelId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function deleteAdminLabel(labelId: number, csrfToken: string) {
+  return (await requireApiData(api.DELETE('/admin/labels/{labelId}', {
+    params: {path: {labelId}}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function putConversationLabels(conversationId: number, labelIds: number[], expectedLabelIds: number[], csrfToken: string) {
+  return (await requireApiData(api.PUT('/admin/conversations/{conversationId}/labels', {
+    params: {path: {conversationId}}, body: {labelIds, expectedLabelIds}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function putDashboardListing(
+  conversationId: number, listing: components['schemas']['DashboardListing'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/conversations/{conversationId}/listing', {
+    params: {path: {conversationId}}, body: {listing}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function reviewConsultationRequest(
+  requestId: number, body: components['schemas']['OrganizerRequestReview'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/consultation-requests/{requestId}', {
+    params: {path: {requestId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}

@@ -52,8 +52,8 @@ export function answerLabel(msg: Message, choice: Choice): string {
  *  Before the final report the agree share is a band: the mark sits at the band's middle,
  *  as a vote bar draws it, and the lowest band (under 10%) at 0. Like the rest of the
  *  results it calls a pass "no opinion". */
-export function ResultsSupportLine({statements, personal, floor, headingLevel}: {
-  statements: Statement[]; personal: boolean; floor: number; headingLevel: 2 | 3;
+export function ResultsSupportLine({statements, personal, floor, headingLevel, printOnly = false}: {
+  statements: Statement[]; personal: boolean; floor: number; headingLevel: 2 | 3; printOnly?: boolean;
 }) {
   const msg = useMessage();
   const format = usePercentFormat();
@@ -80,8 +80,8 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
   const current = shown.find(({statement}) => statement.statementId === selected);
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const heading = msg('results-lens-support-heading');
-  return <section className="report-section lens-support">
-    <Heading className={headingLevel === 2 ? 'report-section-heading' : 'report-section-sub-heading'}>{heading}</Heading>
+  // Static publications retain every statement and its support in the open table.
+  const plot = printOnly ? null : <>
     <p className="muted lens-note">{msg('results-lens-support-intro')}</p>
     {numbersInMarks && <p className="muted lens-note">{msg('results-lens-count-note')}</p>}
     <div className="lens-line" role="group" aria-label={heading}>
@@ -122,6 +122,10 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
           : msg('results-lens-not-answered')}</p>}
       </>}
     </div>
+  </>;
+  return <section className="report-section lens-support">
+    <Heading className={headingLevel === 2 ? 'report-section-heading' : 'report-section-sub-heading'}>{heading}</Heading>
+    {plot}
     {withheld > 0 && <p className="muted lens-note">{msg('results-lens-withheld', withheld, floor)}</p>}
     <details className="lens-table-details">
       <summary>{msg('results-lens-table-summary')}</summary>

@@ -1,3 +1,4 @@
+import {saveFile} from '../../save-file';
 import {useId, useState} from 'react';
 import {useMutation, useQuery} from '@tanstack/react-query';
 
@@ -8,21 +9,6 @@ import {type Message, useMessage} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
 
 type FileKind = components['schemas']['UpdatesDownloadRequest']['file'];
-
-/** Hand a file that was fetched with a POST to the browser's own download, under the
- *  server's name for it. The object URL is released a second later. */
-function saveFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Not at once: some browsers start the download only after this task ends.
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /** A refusal says who may download; any other failure is the generic one. */
 function failure(msg: Message, error: unknown): string {

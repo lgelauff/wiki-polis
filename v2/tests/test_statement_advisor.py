@@ -150,3 +150,46 @@ def test_to_dict_is_serialisable():
     d = advise("Editors should disclose paid contributions.").to_dict()
     assert set(d) == {"ok", "flags"}
     assert all(set(f) == {"check", "severity", "message"} for f in d["flags"])
+
+
+@pytest.mark.parametrize('text', [
+    'Dogs bark', 'Walking helps', 'Bikes help cities', 'Rents keep rising',
+    'We need housing', 'More bike lanes', 'We sing', 'I teach',
+    'School Lunches:', 'About Climate Policy…', 'Community Health！',
+])
+def test_length_alone_or_a_punctuated_heading_never_triggers_a_title(text):
+    assert not _warned(advise(text), CheckId.FORM)
+
+
+def test_the_paused_rule_against_the_pre_712_example_table():
+    import json
+
+    from tools.compare_title_rules import compare
+
+    inputs = (json.dumps({'language': 'en', 'text': text}) for text in REAL_CLAIMS + TITLES)
+    assert compare(inputs)['before'] == {
+        'both': 8, 'previous_only': 10, 'current_only': 0, 'neither': 0,
+    }
+
+
+@pytest.mark.parametrize('text', [
+    'Any AI interface Wikimedia builds should send readers to Wikipedia articles rather than answering in place of them.',
+    'Wikimedia should apply the same reuse conditions to every AI developer, rather than negotiating agreements one at a time.',
+    'Readers who receive accurate Wikipedia-derived answers from an AI assistant are being served well, even when they never visit Wikipedia.',
+    'Any library the city opens must have a study room.',
+    'Editors should apply uniform rules to every page.',
+    'Editors can benefit even if they never log in.',
+])
+def test_calibrated_scope_exceptions(text):
+    assert not _warned(advise(text), CheckId.SCOPE)
+
+
+@pytest.mark.parametrize('text', [
+    'Developers are taking content without returning any.',
+    'Every reader agrees with this rule.',
+    'Newcomers never need help.',
+    'Any interface we build should always redirect to the source.',
+    'Editors should apply the same rules to every page, even though nobody agrees.',
+])
+def test_other_absolute_claims_still_warn(text):
+    assert _warned(advise(text), CheckId.SCOPE)

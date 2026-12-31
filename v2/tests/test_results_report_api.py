@@ -30,7 +30,7 @@ def _results(*, pg_available=True):
         'p6_participants': 22,
         'matched_participants': None,
         'filter': Phase6ResultsFilter(
-            excluded_tids=frozenset({42}), excluded_pids=frozenset({7, 9}),
+            excluded_tids=frozenset({42}), excluded_pids=frozenset(),
         ),
         'clusters': [{
             'n_members': 11,
@@ -55,7 +55,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     conversation.closed_at = datetime.now(timezone.utc)
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     conversation.report_filter_snapshot = {
-        'excluded_tids': [42], 'excluded_pids': [7, 9],
+        'excluded_tids': [42], 'excluded_pids': [],
     }
     db.session.commit()
     seen = {}
@@ -77,7 +77,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     assert data['resultsAvailable'] is True
     assert data['context']['status'] == 'final'
     assert data['moderation'] == {
-        'excludedStatements': None, 'excludedParticipants': None,
+        'excludedStatements': None, 'excludedParticipants': 0,
     }
     # A logged-out reader gets the public view (decision 4, D8): whole percentages and the
     # shift, but no exact counts and no opinion groups.
@@ -103,7 +103,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     }
     assert seen['participation'] is None
     assert seen['filter'] == Phase6ResultsFilter(
-        excluded_tids=frozenset({42}), excluded_pids=frozenset({7, 9}),
+        excluded_tids=frozenset({42}), excluded_pids=frozenset(),
     )
     serialized = json.dumps(data)
     assert conversation.polis_id not in serialized
@@ -371,17 +371,19 @@ def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True,
     return data['statements'][0]['clearMajority']
 
 
-@pytest.mark.parametrize('final, expected', [
-    (True, {'round': 'informed', 'side': 'for'}),
-    (False, None),
+@pytest.mark.parametrize('final', [True, False])
+@pytest.mark.parametrize('p6, expected', [
+    # 14 of 21 is two thirds, inside the 60-70% band: not listed.
+    ((14, 2, 21), None),
+    # 14 of 20 is 70%, the band edge.
+    ((14, 2, 20), {'round': 'informed', 'side': 'for'}),
 ])
-def test_clear_majority_at_two_thirds_is_listed_in_the_final_report_only(
-    client, auth_client, participant, conversation, final, expected,
+def test_clear_majority_is_70_percent_in_the_final_report_and_the_live_view(
+    client, auth_client, participant, conversation, final, p6, expected,
 ):
-    # 14 of 21 is two thirds, inside the 60-70% band. Listing it live would place the
-    # share exactly within that band; the live view lists at the 70% edge (owner, 2026-12-18).
+    # One rule everywhere (owner, 2026-12-24).
     reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
-    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=(14, 2, 21),
+    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=p6,
                            final=final, **reader) == expected
 
 
@@ -574,11 +576,11 @@ def test_the_shared_results_builder_reads_no_own_answers_and_no_groups(
     db.session.commit()
 
     polis = MagicMock()
-    polis.get_phase6_vote_counts.side_effect = [
+    polis.get_round_vote_counts.side_effect = [
         {51: {'n_agree': 3, 'n_disagree': 1, 'n_pass': 0, 'n_voters': 4}},
         {11: {'n_agree': 1, 'n_disagree': 2, 'n_pass': 0, 'n_voters': 3}},
     ]
-    polis.get_phase6_participant_count.side_effect = [30, 20]
+    polis.get_round_participant_count.side_effect = [30, 20]
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',
@@ -630,10 +632,10 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
         for p2_tid, _, p2_agree in specs
     }
     polis = MagicMock()
-    polis.get_phase6_vote_counts.side_effect = lambda zinvite, *_args: (
+    polis.get_round_vote_counts.side_effect = lambda zinvite, *_args: (
         p6_counts if zinvite == conversation.phase6_polis_conversation_id else p2_counts
     )
-    polis.get_phase6_participant_count.return_value = 10
+    polis.get_round_participant_count.return_value = 10
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',
@@ -695,10 +697,10 @@ def test_the_system_account_alone_is_no_source_divergence(
     ))
     db.session.commit()
     polis = MagicMock()
-    polis.get_phase6_vote_counts.return_value = {
+    polis.get_round_vote_counts.return_value = {
         51: {'n_agree': 5, 'n_disagree': 5, 'n_pass': 0, 'n_voters': 10},
     }
-    polis.get_phase6_participant_count.return_value = 10
+    polis.get_round_participant_count.return_value = 10
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',

@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -18,6 +18,7 @@ function results(overrides: Partial<Results> = {}): Results {
   return {
     slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4}, smallSample: true,
     consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: {lower: 80, upper: 90}}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: {lower: 0, upper: 10}}],
+    breakingPoints: [],
     // The server's own labels, deliberately not what the catalogue says.
     groups: [
       {label: 'SERVER GROUP A', positions: [{choice: 'agree', statement: STATEMENTS[2]!, percentage: {lower: 90, upper: 100}}]},
@@ -105,4 +106,42 @@ test('every percentage is a band, written by one message with both edges', async
     expect(node).not.toHaveAttribute('aria-hidden');
     expect(node).not.toHaveAttribute('aria-label');
   }
+});
+
+test('completed packs open on demand with banded comparisons and the reporting floor', async () => {
+  const opens: unknown[] = [];
+  server.use(http.post(new URL('/api/v1/conversations/community-strategy/explore/packs', globalThis.location.origin).toString(),
+    async ({request}) => {
+      opens.push(await request.json());
+      return HttpResponse.json({data: {floor: 10, answers: [
+        {text: 'One', choice: 'agree', tally: {
+          belowFloor: false, counts: {agree: null, pass: null, disagree: null, voters: {lower: 10, upper: 14}},
+          percentages: {agree: {lower: 50, upper: 60}, pass: {lower: 30, upper: 40}, disagree: {lower: 10, upper: 20}},
+        }},
+        {text: 'Two', choice: 'pass', tally: {belowFloor: true, percentages: null, counts: null}},
+        {text: 'Three', choice: 'disagree'},
+      ]}});
+    }));
+  renderAsQqx();
+  renderResults(results({packs: [1, 2]}));
+  await openResultsTab('(conv-tab-results)');
+  const second = await screen.findByRole('button', {name: '(conv-pack-number: 2)'});
+  expect(opens).toEqual([]);
+  fireEvent.click(second);
+  const table = await screen.findByRole('table', {name: '(conv-pack-number: 2)'});
+  expect(opens).toEqual([{number: 2, compare: true}]);
+  expect(table).toHaveTextContent('(conv-pack-everyone)');
+  expect(table).toHaveTextContent('(report-bar-shares-range: (results-percent-band: 50%, 60%)');
+  expect(table).toHaveTextContent('(results-tally-few: 10)');
+  expect(table).toHaveTextContent('(conv-pack-meta)');
+  expect(table.querySelector('button')).toBeNull();
+  expect(table.querySelector('caption')).toHaveFocus();
+  expect(second).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(second);
+  await waitFor(() => expect(second).toHaveAttribute('aria-expanded', 'false'));
+  expect(table).not.toBeInTheDocument();
+  expect(opens).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-pack-number: 1)'}));
+  expect(await screen.findByRole('table', {name: '(conv-pack-number: 1)'})).toBeInTheDocument();
+  expect(opens[1]).toEqual({number: 1, compare: true});
 });

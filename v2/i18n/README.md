@@ -8,29 +8,27 @@ export on 2026-11-24.
 
 ## Status — what is wired up today
 
-The catalogue and the resolver are in place, and **the participant interface reads them
-throughout** (stage 2 of [`../plan_i18n.md`](../plan_i18n.md), done 2026-09-14): the shared
-frame and landing page, the consultation list, the join screen, the conversation workspace,
-the arguments tab and flag form, informed voting, intermediate and preliminary results, the
-final report, the About page, the public moderation log, the output pages and the
-identity-reveal page. The admin lifecycle console is wired too.
+The participant interface, consultation flow diagram, writing help and admin console
+use catalogue messages. The English review of the help pages and admin product work
+still gate translation. Keep `guidance-*` and admin-only keys on hold in
+`translatewiki-group.yaml` until those reviews finish
+([#399](https://github.com/lgelauff/wiki-polis/issues/399)).
+`tests/test_i18n_audience.py` checks the hold list. A held key can display English
+even when the rest of the page is translated.
 
-Still English, on purpose, and listed with reasons in
-[#399](https://github.com/lgelauff/wiki-polis/issues/399): the two help pages
-(`guidance-*`, pending an English review) and the rest of the admin console (stage 5), which
-still shows some API errors' server `message`. Participant screens map an API error's `code`
-to catalogue copy instead
-([#397](https://github.com/lgelauff/wiki-polis/issues/397)); the tables are in
-`frontend/src/i18n/server-labels.ts`.
+The privacy notice remains an English draft pending review. Keep participant and
+organizer text, pseudonyms, external eligibility messages, environment identifiers
+and content from embedded upstream components as supplied. Bootstrap copy has a
+static English fallback until the negotiated messages arrive.
 
 | Piece | State |
 |---|---|
-| `en.json` + `qqq.json` (1093 messages, 100% documented; 608 offered to translators, 485 held back) | committed |
+| `en.json` + `qqq.json` | source and translator notes checked together |
 | `i18n.py` resolver (fallback, `$1`, `{{PLURAL:}}`, `qqx`, RTL direction) | committed |
 | Per-request locale negotiation (`g.locale`, `g.dir`) | committed |
 | `GET /api/v1/i18n/<locale>` — the catalogue as JSON | committed |
-| React SPA reads it via `banana-i18n` | participant interface; not yet the help pages and admin console (see above) |
-| Locales offered to users (`ENABLED_LOCALES`) | English and Dutch (`nl.json`, 522 of 1139 messages, 2026-12-03) |
+| React SPA reads it via `banana-i18n` | participant, help and admin screens |
+| Default locales offered to users (`ENABLED_LOCALES`) | English and Dutch |
 
 `ENABLED_LOCALES` defaults to `en,nl` when unset (`app.py`), so the language switcher is visible
 and Dutch is live wherever the variable is left alone. Most keys were authored against the
@@ -39,19 +37,15 @@ authoring a second catalogue.
 
 ## Who consumes this
 
-**The React SPA in `v2/frontend` is the only consumer.** The Jinja frontend these messages
-were originally written against was deleted in #351 — there is no second surface, no
-`?spa_only=0` fallback, and no Jinja `msg()` handle. The SPA fetches `/api/v1/i18n/<locale>`
-once and feeds the map to `banana-i18n`, which parses this exact format and brings real CLDR
-plural rules.
+The React SPA in `v2/frontend` fetches `/api/v1/i18n/<locale>` and uses
+`banana-i18n` for CLDR plural rules. The Python resolver also supplies bootstrap
+messages, HTML error pages and reminders. API clients should map error codes to
+translated copy in `frontend/src/i18n/server-labels.ts`. Reserve the English API
+error descriptions for diagnostics.
 
-Freeze the key namespace before TWN onboarding: renaming keys after translators start costs
-them their work. The sequence for getting there — including the review of keys no call site
-references yet (stage 4) — is in [`../plan_i18n.md`](../plan_i18n.md). This file is the status; that one is the plan.
-
-**Server-side copy is deliberately not keyed.** The user-visible English in
-`error_response(...)` and `abort(description=...)` is counted under rule 4 of the plan. The SPA maps `error.code` to its own copy
-rather than rendering the server's `message`, so those strings stay developer-facing.
+Preserve existing key names when the meaning stays the same. A translated key
+can remain in a delivered locale after the English source retires it. Leave its
+removal to TWN.
 
 ## For translators
 
@@ -164,12 +158,9 @@ that list.
 
 ## Coverage check
 
-Append **`?uselang=qqx`** to any page: every externalised string renders as its key
-(`(base-log-out)`). Any real English still visible = a string that still needs extracting.
-A missing key renders loudly as `⧼key⧽`. Most of the participant interface renders as keys.
-The exceptions are listed in [#399](https://github.com/lgelauff/wiki-polis/issues/399): the
-help pages, most of the admin console, and the server error messages participant screens
-still show ([#397](https://github.com/lgelauff/wiki-polis/issues/397)).
+Append **`?uselang=qqx`** to a page. Each externalised string renders as its key
+(`(base-log-out)`). Check any remaining English against the exceptions above.
+A missing key renders as `⧼key⧽`.
 
 `qqx` shows a message's parameters too, as MediaWiki does: `(key: a, b)`. So English passed
 *into* a message — a link label, a phase name — is as visible as English written around one.
@@ -212,9 +203,8 @@ Audited clean — none of these is wrapped in `msg()`:
 - derived-statement provenance data (TIDs, similarity scores)
 
 Also left as data by design: **enum/config identifiers** shown verbatim (`public`,
-`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the Polis
-web component (`particiapp-web-components.js`, vendored at deploy) which carries its own English
-— a separate upstream i18n concern.
+`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the texts of
+the voting service itself.
 
 ### Interface strings defined in Python data structures
 
@@ -267,9 +257,9 @@ list every locale to offer. Until enabled, a locale is present in the repo but n
 - a `{{PLURAL:}}` or placeholder is malformed;
 - **a key referenced in code does not exist in `en.json`** — a typo would otherwise ship and
   render as `⧼key⧽` at runtime. The scan reads `msg('key')` and `_('key')` literals across
-  `v2/*.py`, `v2/api/`, `v2/services/` and `v2/frontend/src/`; keys assembled at runtime are
-  skipped, since a static scan cannot resolve them. **This guard is live**: it covers the
-  keys the converted screens reference, so a typo'd key fails CI rather than shipping;
+  `v2/*.py`, `v2/api/`, `v2/services/` and `v2/frontend/src/`; it also checks known message tables,
+  tuples and conditional labels. Keep `_RUNTIME_KEYS` in sync with families assembled
+  from identifiers, including audit entries, reminders and error pages.
 - a delivered translation would not be served (see *Markup in messages* below):
   `test_every_delivered_translation_passes_the_markup_check`;
 - an English message uses markup outside the allowlist, or cannot be parsed:
@@ -307,16 +297,29 @@ message, existing translations that still carry it will fail the check. Give the
 new key instead: the old translations become stale, which CI accepts, and translators see a
 new message. This is the MediaWiki convention for a change that invalidates translations.
 
-### When a translatewiki export fails the check
+### Requiring translation checks for merges
 
-The failing test names the file, the key, and why: where the text leaves the grammar, the tags
-and attributes it added, or a placeholder it added or dropped.
+The [Translation safety workflow](../../.github/workflows/translation-safety.yml)
+runs the `translation-safety` job on pull requests, merge queue candidates and
+pushes to `main`. It checks every delivered catalogue against the English source,
+checks the source markup allowlist and renders the catalogue with the pinned
+browser library. Refusals appear as GitHub Actions error annotations with a file,
+message key and reason. A malformed file is reported at catalogue level.
 
-1. Fix the message on translatewiki.net, or ask on its talk page; the next export carries the
-   fix. Never hand-edit `<code>.json` — the next export overwrites it.
-2. Merging the export in the meantime is safe for readers, because `i18n.load()` serves English
-   for that one message. Merging does leave CI red until the fix arrives.
+The repository owner chose both controls in [#390](https://github.com/lgelauff/wiki-polis/issues/390).
+The workflow alone cannot enforce either one.
 
-The group config (`translatewiki-group.yaml`) expects exports as pull requests. The check can
-only stop a translation before it lands if `main` requires the CI checks to pass; until branch
-protection is on, a failing export can still be merged or pushed. Tracked in #390.
+1. Confirm with translatewiki staff that exports arrive as pull requests, as requested
+   in [the group configuration](translatewiki-group.yaml). Verify the next export
+   follows that path.
+2. After a successful run, use the repository ruleset for `main` to require pull
+   requests and the `translation-safety` check from GitHub Actions before merging.
+   Keep the other required tests. Check that the exporter has no bypass.
+3. Verify that a failing check prevents a merge. Correct rejected translations on
+   translatewiki and wait for the corrected export to pass. Leave delivered locale
+   files untouched here. The runtime loader falls back to English if a refused
+   translation ever reaches a deployment.
+
+An upstream report on banana-i18n’s handling of markup in plural branches and
+self-closing tags is a separate maintainer action. Keep the local checks in place
+when updating the dependency.

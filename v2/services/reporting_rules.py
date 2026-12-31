@@ -67,9 +67,77 @@ MIN_OWN_RESPONSES = MIN_TOTAL
 MIN_CELL = 5
 PERCENT_BAND_WIDTH = 10
 
+# Staging only (#741; owner N24): the minimums a report uses when the app runs as staging
+# and STAGING_LOWER_REPORT_MINIMUMS is set, so the report can be tried with a few test
+# users. ``REPORTING_STAGING_MINIMUMS`` is set by ``create_app`` alone, from that setting
+# and the staging check; production never sets it. A report built with these minimums
+# carries them (``dataAvailability.lowerMinimums``), and the page says so. Owner Q10
+# (2026-12-24): the 25 participants of the intermediate groups and answer pairs, the 10 own
+# responses of a participant's cross tables, and the browser's "fewer than 5" for a small
+# move or landscape box are lowered too (``smallCount`` covers the last).
+STAGING_MINIMUMS = {'responses': 3, 'groupMembers': 3, 'smallCount': 1,
+                    'intermediateParticipants': 3, 'ownResponses': 3}
+
+
+def lowered_minimums() -> dict[str, int] | None:
+    """The lowered staging minimums when they are in use, else None."""
+    if has_app_context() and current_app.config.get('REPORTING_STAGING_MINIMUMS') is True:
+        return dict(STAGING_MINIMUMS)
+    return None
+
+
+def min_group_members() -> int:
+    """MIN_GROUP_MEMBERS, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['groupMembers'] if lowered else MIN_GROUP_MEMBERS
+
+
+def min_intermediate_participants() -> int:
+    """MIN_INTERMEDIATE_PARTICIPANTS, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['intermediateParticipants'] if lowered else MIN_INTERMEDIATE_PARTICIPANTS
+
+
+def min_own_responses() -> int:
+    """MIN_OWN_RESPONSES, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['ownResponses'] if lowered else MIN_OWN_RESPONSES
+
+
+def min_cell() -> int:
+    """MIN_CELL, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['smallCount'] if lowered else MIN_CELL
+
+
+def supports_snapshot_cohort(snapshot) -> bool:
+    """Neither round may exclude participants, even when only one is displayed (#660)."""
+    if not isinstance(snapshot, dict):
+        return True
+    return all(not isinstance(source, dict) or source.get('excluded_pids', []) == []
+               for source in (snapshot, snapshot.get('explore_filter')))
+
+
+def supports_stored_cohort(full, public) -> bool:
+    """Both copies' moderation records must describe the same supported cohort.
+
+    Older public reports withheld the count. Only the same version's full copy
+    can establish zero exclusions for those reports.
+    """
+    if not isinstance(full, dict) or not isinstance(public, dict):
+        return False
+    removed = full.get('excludedParticipants')
+    disclosed = public.get('excludedParticipants')
+    return (type(removed) is int and removed == 0
+            and (disclosed is None or type(disclosed) is int and disclosed == removed))
+
 
 def min_total() -> int:
-    """REPORTING_MIN_TOTAL, default 10; never below 1."""
+    """REPORTING_MIN_TOTAL, default 10; never below 1. The lowered staging minimum when
+    that is in use."""
+    lowered = lowered_minimums()
+    if lowered:
+        return lowered['responses']
     value = current_app.config.get('REPORTING_MIN_TOTAL', MIN_TOTAL) if has_app_context() else MIN_TOTAL
     try:
         return max(1, int(value))
@@ -199,28 +267,26 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
     return percent(agree, position), Fraction(agree, position) >= Fraction(str(mark_share))
 
 
-CLEAR_MAJORITY_SHARE = Fraction(2, 3)
-# Before the final report the page shows 10% bands, and a statement listed at two thirds
-# would place a share in the 60-70% band exactly either side of 66.7%. 70% is a band edge,
-# so in the banded view the list says nothing the bands do not (owner, 2026-12-18).
-CLEAR_MAJORITY_BANDED_SHARE = Fraction(7, 10)
+# 70% everywhere: the preliminary view, the preview and the final report (owner,
+# 2026-12-24). It is also a band edge, so in the banded preliminary view the list says
+# nothing the 10% bands do not (owner, 2026-12-18).
+CLEAR_MAJORITY_SHARE = Fraction(7, 10)
 
 
-def clear_majority(counts: dict, *, floor: int | None = None, banded: bool = False) -> dict:
-    """The clear-majority list (#699; owner 2026-12-17 and 2026-12-18): which statements
-    are listed, and on which side.
+def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
+    """The clear-majority list (#699; owner 2026-12-17, 2026-12-18 and 2026-12-24): which
+    statements are listed, and on which side.
 
     ``counts`` maps a key (a statement) to (agree, disagree, responses), where responses
     are all answers to it, no opinion (pass) included: the base the report's percentages
-    already use. A statement is listed for (``'for'``) when at least two thirds of those
-    responses agree, and against (``'against'``) when at least two thirds disagree (both
+    already use. A statement is listed for (``'for'``) when at least 70% of those
+    responses agree, and against (``'against'``) when at least 70% disagree (both
     cannot hold), with no condition per opinion group, and only if its tally is shown
-    (``floor``, #233). ``banded`` is the live preliminary view, whose percentages are
-    bands: there the share is at least 70% (CLEAR_MAJORITY_BANDED_SHARE). Observed shares
-    only: no significance test (owner, 2026-12-18). A key that is not listed is left out.
+    (``floor``, #233). Observed shares only: no significance test (owner, 2026-12-18).
+    A key that is not listed is left out.
     """
     floor = min_total() if floor is None else floor
-    share = CLEAR_MAJORITY_BANDED_SHARE if banded else CLEAR_MAJORITY_SHARE
+    share = CLEAR_MAJORITY_SHARE
     listed = {}
     for key, (agree, disagree, responses) in counts.items():
         if responses < floor or responses <= 0:
@@ -256,13 +322,39 @@ def holm(p_values: dict) -> set:
     return significant
 
 
-def paired_shifts(changes: dict, *, floor: int | None = None) -> dict:
-    """The shift in agree between the two rounds, among the people who responded in both
-    (#728; owner, 2026-12-18): one number per statement, or None.
+def _agree_changes(cells: dict) -> tuple[int, int, int]:
+    """Of the people in ``cells``, {(vote before, vote after): people}: how many there are,
+    how many stopped agreeing and how many started. No opinion counts as not agree."""
+    lost = sum(count for (before, after), count in cells.items() if before == -1 and after != -1)
+    gained = sum(count for (before, after), count in cells.items() if before != -1 and after == -1)
+    return sum(cells.values()), lost, gained
 
-    ``changes`` maps a key (a statement) to {(Explore vote, informed vote): people}, raw
+
+def measured_shifts(changes: dict, *, floor: int | None = None) -> dict:
+    """The shift in agree on the report's statement cards (#728; owner, 2026-12-30): the
+    observed change among the people who responded in both rounds, in whole points of those
+    people, rounded once. None below ``floor`` such people. No significance test.
+
+    ``changes`` is as for ``paired_shifts``.
+    """
+    floor = min_total() if floor is None else floor
+    shifts = {}
+    for key, cells in changes.items():
+        people, lost, gained = _agree_changes(cells)
+        shifts[key] = (_round_half_away(Fraction(100 * (gained - lost), people))
+                       if people >= max(1, floor) else None)
+    return shifts
+
+
+def paired_shifts(changes: dict, *, floor: int | None = None) -> dict:
+    """The change in agree between a wording and its edit, among the people who responded to
+    both, only where it passes a significance test: one number per edit, or None. Used for
+    the marks on edited statements only (services.statement_families); the shift on the
+    statement cards is ``measured_shifts``. The owner still has to review this test.
+
+    ``changes`` maps a key (a statement) to {(first vote, second vote): people}, raw
     Polis votes (-1 agree, 0 no opinion, 1 disagree). A statement is tested only with at
-    least ``floor`` people in both rounds: agree against not agree (no opinion counts as
+    least ``floor`` such people: agree against not agree (no opinion counts as
     not agree), McNemar's exact test, Holm-corrected over every statement tested, 5%. The
     shift is shown only where that test is significant, in whole points of those people,
     rounded once; every other key gets None.
@@ -270,11 +362,9 @@ def paired_shifts(changes: dict, *, floor: int | None = None) -> dict:
     floor = min_total() if floor is None else floor
     tested = {}
     for key, cells in changes.items():
-        people = sum(cells.values())
+        people, lost, gained = _agree_changes(cells)
         if people < floor:
             continue
-        lost = sum(count for (before, after), count in cells.items() if before == -1 and after != -1)
-        gained = sum(count for (before, after), count in cells.items() if before != -1 and after == -1)
         tested[key] = (people, lost, gained)
     significant = holm({key: _paired_p_value(lost, gained) for key, (_, lost, gained) in tested.items()})
     return {

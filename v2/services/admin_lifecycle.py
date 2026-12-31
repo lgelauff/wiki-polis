@@ -19,7 +19,7 @@ def build_admin_lifecycle(
     transition: dict | None, schedule: dict, counts: dict,
     publication_readiness: dict, statistics: dict,
     identity_reveal: dict | None, phase6_setup: dict | None,
-    can_organize: bool, can_administer: bool, links: dict,
+    can_organize: bool, can_administer: bool, links: dict, labels: dict,
 ) -> dict:
     if conversation.closed_at:
         status = 'closed'
@@ -73,7 +73,11 @@ def build_admin_lifecycle(
             'showPauseGuidance': transition['show_pause'],
         }
 
+    preconditions_not_failed = all(
+        row['met'] is not False for row in publication_readiness['preconditions']
+    )
     return {
+        **labels,
         'conversation': {
             'id': conversation.id,
             'slug': conversation.slug,
@@ -114,6 +118,7 @@ def build_admin_lifecycle(
             'targetKey': schedule['scheduled_target'],
             'targetLabel': schedule['scheduled_label'],
             'frozen': schedule['frozen'],
+            'closeStatementsEarly': bool(conversation.scheduled_close_statements),
         },
         'publicationReadiness': publication_readiness,
         'statistics': statistics,
@@ -125,18 +130,23 @@ def build_admin_lifecycle(
                 and transition is not None
             ),
             'pause': can_administer and bool(conversation.active),
-            # Publishing, early or at the end, is the organizers' and site admins' (owner,
-            # 2026-12-20); can_organize already includes site admins.
+            # Publishing is the organizers' and site admins' (owner, 2026-12-20);
+            # can_organize already includes site admins. Only in the Report window: the
+            # server refuses Publish anywhere else (owner, 2026-12-24).
             'publish': (
                 can_organize
-                and (
-                    (publication == 'pending' and publication_readiness['windowOpen'])
-                    or publication_readiness['earlyClose'] is not None
-                )
-                and all(
-                    row['met'] is not False
-                    for row in publication_readiness['preconditions']
-                )
+                and publication == 'pending'
+                and publication_readiness['windowOpen']
+                and preconditions_not_failed
+            ),
+            # End participation (#770): the shorter route from Featured selection or
+            # Cleanup to the Report phase, unpublished. Same people as Publish; offered
+            # where earlyClose is, and enabled once no check fails (from Featured
+            # selection: a confirmed featured statement).
+            'endParticipation': (
+                can_organize
+                and publication_readiness['earlyClose'] is not None
+                and preconditions_not_failed
             ),
             'editSettings': can_organize,
             'useAdvancedPhases': can_administer,
@@ -295,7 +305,7 @@ def initialize_phase6(
 def set_phase_schedule(
     *, conversation, transition: dict | None, schedulable: bool,
     scheduled_at: datetime | None, frozen: bool, now: datetime,
-    clear_schedule, session, audit,
+    clear_schedule, session, audit, close_statements_early: bool = False,
 ) -> bool:
     """Converge the pending transition schedule on one desired representation."""
     current_at = conversation.scheduled_transition_at
@@ -322,6 +332,8 @@ def set_phase_schedule(
     # and only the cancel above stays open (a no-op there).
     if not conversation.active or not schedulable or transition is None:
         raise ScheduleUnavailable()
+    if close_statements_early and transition['source']['key'] != 'submission':
+        raise ScheduleUnavailable()
     if scheduled_at <= now:
         raise ScheduleInPast()
     target = transition['target']['key']
@@ -329,15 +341,18 @@ def set_phase_schedule(
         current_at != scheduled_at
         or conversation.scheduled_transition_target != target
         or bool(conversation.scheduled_transition_frozen) != frozen
+        or bool(conversation.scheduled_close_statements) != close_statements_early
     )
     if changed:
         conversation.scheduled_transition_at = scheduled_at
         conversation.scheduled_transition_target = target
         conversation.scheduled_transition_frozen = frozen
+        conversation.scheduled_close_statements = close_statements_early
         session.commit()
         audit(
             'phase.schedule.set', conv_id=conversation.id,
             target_type='phase', target_id=target, frozen=frozen,
+            close_statements_early=close_statements_early,
         )
     else:
         session.commit()
@@ -354,15 +369,20 @@ class AdvancedPhaseSetResult:
 def set_advanced_phases(
     *, conversation, phase_definitions: list[dict], active_keys: set[str],
     clear_schedule, session, audit, sync_visibility, invalidate_results,
+    expected_keys: set[str] | None = None,
 ) -> AdvancedPhaseSetResult:
+    """``expected_keys``: the active phases the client's page started from. When they have
+    changed since, that is a conflict; ``None`` (an older client) skips the check."""
     available = {stage['key']: stage for stage in phase_definitions if stage['flag']}
-    unknown = active_keys - set(available)
-    if unknown:
-        raise InvalidAdvancedPhaseSet(sorted(unknown))
     current = {
         key for key, stage in available.items()
         if bool(getattr(conversation, stage['flag']))
     }
+    if expected_keys is not None and expected_keys != current:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
+    unknown = active_keys - set(available)
+    if unknown:
+        raise InvalidAdvancedPhaseSet(sorted(unknown))
     changed = current != active_keys
     if changed:
         for key, stage in available.items():
@@ -528,63 +548,76 @@ def set_conversation_archived(
     return changed
 
 
+def end_participation_early(
+    *, conversation, requested_route: str, early_route: str | None,
+    featured_unconfirmed: bool, expected_source: str | None, current_source: str,
+    shorten_route, session, invalidate_results, audit, sync_visibility,
+) -> None:
+    """End participation early (#770): the shorter route to its Report phase, unpublished.
+
+    Refused unless towards ``early_route``, and from Featured selection only with a
+    confirmed featured statement. The consultation stays active and unpublished, in the
+    Report window, where the team reviews and then publishes (owner, 2026-12-23).
+    """
+    if not conversation.active:
+        raise ConversationClosed()
+    if expected_source is not None and expected_source != current_source:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
+    if requested_route != early_route:
+        raise PublicationRouteRefused()
+    if featured_unconfirmed:
+        raise PublicationFeaturedUnconfirmed()
+    from_route, from_phase = shorten_route(conversation, requested_route)
+    session.commit()
+    audit(
+        'phase.route.shorten', conv_id=conversation.id, target_type='route',
+        target_id=requested_route, from_route=from_route, from_phase=from_phase,
+    )
+    audit(
+        'phase.advance', conv_id=conversation.id, target_type='phase',
+        target_id='public_results', from_phase=from_phase, phase6_created=False,
+    )
+    invalidate_results(conversation)
+    sync_visibility(conversation)
+
+
 def publish_final_report(
     *, conversation, in_cleanup_window: bool,
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
-    requested_route: str | None = None, early_route: str | None = None,
-    shorten_route=None, sync_visibility=None, featured_unconfirmed: bool = False,
+    expected_source: str | None = None, current_source: str | None = None,
 ) -> None:
-    """Publish the final report; with ``requested_route``, publish early (#738).
+    """Publish the final report, only from the Report window (owner, 2026-12-24).
 
-    Publishing early is allowed only towards ``early_route``, the shorter route the
-    caller computed for the current phase. It sets that route and moves to the Report
-    phase as the guided move would, then publishes as at the end. ``featured_unconfirmed``
-    is the caller's check that publishing early from Featured selection needs a confirmed
-    featured statement, as the guided move out of that phase does (owner, 2026-12-21).
+    There is no early publish: to finish sooner, End participation takes the shorter
+    route to the Report phase (#770), and the team publishes from there as at the end.
+    Outside the Report window the answer is ``PublicationUnavailable`` and nothing changes.
+
+    ``expected_source`` is the phase the client's page showed when Publish was pressed,
+    ``current_source`` the phase the caller read under the row lock (#762). When they
+    differ the page is out of date (a schedule fired, someone else moved it): a conflict,
+    as for Move on (#346). ``None`` (a client from before the field) skips the check.
     """
     if not conversation.active:
         raise ConversationClosed()
-    if requested_route is not None:
-        # The cleanup window is not checked here: ``early_route`` is offered only in
-        # Featured selection and Cleanup, never in the Report phase, so this is not a
-        # second way to publish at the end. Keep it so if the early routes change.
-        if requested_route != early_route:
-            raise PublicationRouteRefused()
-    elif not in_cleanup_window:
+    if expected_source is not None and expected_source != current_source:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
+    if not in_cleanup_window:
         raise PublicationUnavailable()
     missing = sorted(required_precondition_ids - confirmed_precondition_ids)
     if missing:
         raise PublicationReadinessUnconfirmed(missing)
-    if requested_route is not None and featured_unconfirmed:
-        raise PublicationFeaturedUnconfirmed()
-    if (requested_route is None and phase6_required
-            and not conversation.phase6_polis_conversation_id):
+    if phase6_required and not conversation.phase6_polis_conversation_id:
         raise PublicationPhase6Missing()
-    shortened = shorten_route(conversation, requested_route) if requested_route else None
     try:
         result_filter = publish(conversation)
     except Exception:
         session.rollback()
         raise
     session.commit()
-    if shortened:
-        from_route, from_phase = shortened
-        audit(
-            'phase.route.shorten', conv_id=conversation.id, target_type='route',
-            target_id=requested_route, from_route=from_route, from_phase=from_phase,
-        )
-        audit(
-            'phase.advance', conv_id=conversation.id, target_type='phase',
-            target_id='public_results', from_phase=from_phase, phase6_created=False,
-        )
     invalidate_results(conversation)
     audit(
         'conversation.close', conv_id=conversation.id,
         excluded_tids=len(result_filter.excluded_tids),
         excluded_pids=len(result_filter.excluded_pids),
     )
-    # The Polis visibility sync comes after every audit row, so a slow or failing worker
-    # cannot leave a closed consultation without its close row.
-    if shortened:
-        sync_visibility(conversation)

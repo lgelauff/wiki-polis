@@ -6,35 +6,15 @@ import {ApiContractError} from '../../api/client';
 import {participantRemindersQuery, postParticipantReminder, postParticipantReminderRun} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
+import {TYPE_LABEL, channelLabel, statusLabel} from './reminder-labels';
 
 type ReminderType = components['schemas']['ParticipantReminderType'];
 type Queued = components['schemas']['ParticipantReminder'];
 type Outcome = components['schemas']['ParticipantReminderOutcome'];
 
-const TYPE_LABEL = {
-  phase_opened: 'admin-staff-reminder-type-phase-opened',
-  phase_closing: 'admin-staff-reminder-type-phase-closing',
-  results: 'admin-staff-reminder-type-results',
-  unanswered: 'admin-participant-reminder-type-unanswered',
-} as const;
-
-function statusLabel(msg: Message, status: Outcome['status']): string {
-  switch (status) {
-    case 'dry_run': return msg('admin-staff-reminder-outcome-dry-run');
-    case 'combined': return msg('admin-staff-reminder-outcome-combined');
-    case 'not_sent_limit': return msg('admin-staff-reminder-outcome-limit');
-    case 'skipped_expired': return msg('admin-staff-reminder-outcome-expired');
-    case 'skipped_optout': return msg('admin-staff-reminder-outcome-optout');
-    case 'pending': return msg('admin-staff-reminder-outcome-pending');
-    case 'failed': return msg('admin-participant-reminder-outcome-failed');
-    // Not possible: participant reminders are a dry run.
-    case 'sent': return status;
-  }
-}
-
 /** One line per channel and outcome, as a count. Never a name. */
 function outcomeText(msg: Message, outcome: Outcome): string {
-  const channel = msg(outcome.channel === 'email' ? 'admin-reminder-test-channel-email' : 'admin-reminder-test-channel-talk');
+  const channel = channelLabel(msg, outcome.channel);
   return msg('admin-participant-reminder-outcome', channel, statusLabel(msg, outcome.status), outcome.count);
 }
 

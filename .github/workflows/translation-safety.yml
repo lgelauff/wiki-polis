@@ -1,0 +1,38 @@
+name: Translation safety
+
+# Keep the check available on every PR, including merge queue candidates.
+# A path filter could leave a required status pending on unrelated changes.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  translation-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.0.1
+      - name: Check delivered catalogues, English markup and translation scope
+        working-directory: v2
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          SECRET_KEY: "0000000000000000000000000000000000000000"
+          FLASK_DEBUG: "1"
+        run: uv run --locked python -m pytest -q tests/test_i18n.py tests/test_i18n_audience.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: npm
+          cache-dependency-path: v2/frontend/package-lock.json
+      - name: Check that the browser renderer can read every catalogue
+        working-directory: v2/frontend
+        run: |
+          npm ci
+          npm test -- src/i18n/catalogue-parses.test.ts

@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 import requests
 
 from http_pool import session as _http
+from services import similar_statements
 from services.polis_math import RoundOpinionMath, parse_round_opinion_math
 
 logger = logging.getLogger(__name__)
@@ -180,6 +181,13 @@ def _pg_connection(db_url: str):
         if fallback_held:
             _pg_fallback_sem.release()
 
+_HIDDEN_STATEMENTS_SQL = """
+    SELECT z.zinvite, c.tid
+    FROM zinvites z
+    JOIN comments c ON c.zid = z.zid
+    WHERE z.zinvite = ANY(%s) AND c.mod = -1
+"""
+
 # Returns all active statements with vote counts, seeds first then by agree rate.
 # The agree-rate ordering is a heuristic proxy for group-representativeness when
 # cluster data (math_main) is not yet available or computed.
@@ -208,13 +216,26 @@ _STATEMENTS_SQL = """
       EXISTS (
         SELECT 1 FROM votes_latest_unique o
         WHERE o.zid = c.zid AND o.tid = c.tid AND o.pid <> c.pid
-      ) AS has_responses
+      ) AS has_responses,
+      c.created
     FROM comments c
     JOIN z ON c.zid = z.zid
     LEFT JOIN vote_stats vs ON c.tid = vs.tid
     WHERE c.active = TRUE
     ORDER BY c.tid
 """
+
+# Draft advice needs neither vote totals nor hidden statements. Select the
+# newest approved and waiting texts here, before transporting any rows (#694).
+_SIMILARITY_CANDIDATES_SQL = """
+    SELECT c.tid, c.txt
+    FROM comments c JOIN zinvites z ON z.zid = c.zid
+    WHERE z.zinvite = %s AND c.active = TRUE AND c.mod IN (0, 1)
+      AND (NOT %s OR c.tid = ANY(%s))
+    ORDER BY c.tid DESC
+    LIMIT %s
+"""
+_SIMILARITY_QUERY_TIMEOUT_MS = 500
 
 # The flags Polis's PUT /api/v3/comments overwrites. That endpoint requires
 # active, mod, is_meta and velocity together and stores the first three, so a
@@ -225,38 +246,6 @@ _STATEMENT_FLAGS_SQL = """
     FROM comments c
     JOIN zinvites z ON z.zid = c.zid
     WHERE z.zinvite = %s AND c.tid = %s
-"""
-
-_FEATURED_CANDIDATES_SQL = """
-    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
-    vote_stats AS (
-      SELECT
-        v.tid,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote = -1)::int  AS n_agree,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  1)::int  AS n_disagree,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  0)::int  AS n_pass,
-        COUNT(DISTINCT v.pid)::int                            AS n_votes
-      FROM votes_latest_unique v, z WHERE v.zid = z.zid GROUP BY v.tid
-    )
-    SELECT
-      c.tid,
-      c.txt,
-      c.is_seed,
-      COALESCE(vs.n_agree,    0) AS n_agree,
-      COALESCE(vs.n_disagree, 0) AS n_disagree,
-      COALESCE(vs.n_pass,     0) AS n_pass,
-      COALESCE(vs.n_votes,    0) AS n_votes
-    FROM comments c
-    JOIN z ON c.zid = z.zid
-    LEFT JOIN vote_stats vs ON c.tid = vs.tid
-    -- A meta statement asks about the participant, not the topic: never featured (#415).
-    WHERE c.active = TRUE AND c.mod >= 0 AND c.is_meta = FALSE
-    ORDER BY
-      c.is_seed DESC,
-      (COALESCE(vs.n_votes, 0) - COALESCE(vs.n_pass, 0) >= 3) DESC,
-      COALESCE(vs.n_agree, 0)::float
-        / NULLIF(COALESCE(vs.n_votes, 0) - COALESCE(vs.n_pass, 0), 0) DESC NULLS LAST
-    LIMIT %s
 """
 
 # The Polis system account (Q173, owner 2026-12-12). Proto creates every Polis
@@ -275,16 +264,48 @@ def _not_system_account(pid: str, zid: str) -> str:
     )
 
 
-# Per-statement vote counts for a Phase 6 (informed voting) conversation.
+# Rank the complete Explore list. A seed's automatic pass must not move a
+# statement over the response minimum, or change the share used by the report.
+_FEATURED_CANDIDATES_SQL = f"""
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    vote_stats AS (
+      SELECT
+        v.tid,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote = -1)::int  AS n_agree,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  1)::int  AS n_disagree,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  0)::int  AS n_pass,
+        COUNT(DISTINCT v.pid)::int                            AS n_votes
+      FROM votes_latest_unique v, z
+      WHERE v.zid = z.zid AND {_not_system_account('v.pid', 'v.zid')}
+      GROUP BY v.tid
+    )
+    SELECT
+      c.tid,
+      c.txt,
+      c.is_seed,
+      COALESCE(vs.n_agree,    0) AS n_agree,
+      COALESCE(vs.n_disagree, 0) AS n_disagree,
+      COALESCE(vs.n_pass,     0) AS n_pass,
+      COALESCE(vs.n_votes,    0) AS n_votes
+    FROM comments c
+    JOIN z ON c.zid = z.zid
+    LEFT JOIN vote_stats vs ON c.tid = vs.tid
+    -- A meta statement asks about the participant, not the topic: never featured (#415).
+    WHERE c.active = TRUE AND c.mod = 1 AND c.is_meta = FALSE
+    ORDER BY c.tid
+    LIMIT %s
+"""
+
+# Per-statement vote counts for either Explore or informed voting.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
 # table Polis math uses — so counts are deduplicated and authoritative.
-# allowed_tids filters to confirmed featured statements; hidden/moderated tids
+# allowed_tids limits the query to the visible set in this round. Hidden tids
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
-# (banned participants); pass an empty array when no bans are in effect.
+# within this round only. Proto retains all votes after a ban (#660).
 # The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
-_PHASE6_VOTE_COUNTS_SQL = f"""
+_ROUND_VOTE_COUNTS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT
       v.tid,
@@ -300,10 +321,10 @@ _PHASE6_VOTE_COUNTS_SQL = f"""
     GROUP BY v.tid
 """
 
-# Total distinct participant count for a Phase 6 conversation, optionally
-# excluding banned pids, and never counting the system account.
+# Total distinct participant count for either round, optionally
+# excluding round-local pids, and never counting the system account.
 # Used as the denominator for participation rate.
-_PHASE6_PARTICIPANT_COUNT_SQL = f"""
+_ROUND_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(DISTINCT v.pid)
     FROM votes_latest_unique v, z
@@ -340,6 +361,69 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
     FROM rounds
 """
 
+# The lifecycle page's two intersections with Explore (#463). Keep identity joins
+# in Postgres. Like the report's matched-round count, a response includes a pass
+# and a person counts once, irrespective of how many statements they answered.
+# The current votes determine membership. Only the first response time needs
+# append-only history, so a change of answer cannot reset that clock.
+def _median_minutes(alias: str, opened: str) -> str:
+    """No clock for a partial history, an unknown opening or a small sample."""
+    return f"""
+        CASE WHEN COUNT({alias}.uid) >= r.minimum
+              AND COUNT({alias}.first_ms) = COUNT({alias}.uid)
+              AND MIN({alias}.first_ms) >= r.{opened}
+             THEN ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {alias}.first_ms)
+                         - r.{opened}) / 60000)::bigint END
+    """
+
+
+_PHASE_RETURNS_SQL = f"""
+    WITH rounds AS (
+        SELECT z2.zid AS explore, z6.zid AS informed,
+               %s::bigint AS argument_opened, %s::bigint AS informed_opened, %s::int AS minimum
+        FROM zinvites z2 LEFT JOIN zinvites z6 ON z6.zinvite = %s AND z6.zid <> z2.zid
+        WHERE z2.zinvite = %s
+    ),
+    explorers AS (
+        SELECT DISTINCT p2.uid
+        FROM rounds r JOIN participants p2 ON p2.zid = r.explore
+        WHERE NOT (p2.pid = ANY(%s))
+          AND {_not_system_account('p2.pid', 'p2.zid')}
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
+          )
+    ),
+    arguments AS (
+        SELECT pu.uid, MIN(a.at_ms) AS first_ms
+        FROM UNNEST(%s::text[], %s::int[], %s::bigint[]) AS a(subject, tid, at_ms)
+        JOIN particiapi_users pu ON pu.subject = a.subject
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+        JOIN rounds r ON TRUE
+        JOIN comments c ON c.zid = r.explore AND c.tid = a.tid AND c.active AND c.mod >= 0
+        GROUP BY pu.uid
+    ),
+    informed AS (
+        SELECT p6.uid, MIN(h.created) AS first_ms
+        FROM rounds r JOIN participants p6 ON p6.zid = r.informed
+        JOIN explorers e ON e.uid = p6.uid
+        LEFT JOIN votes h ON r.informed_opened IS NOT NULL AND h.zid = p6.zid AND h.pid = p6.pid
+        WHERE NOT (p6.pid = ANY(%s))
+          AND {_not_system_account('p6.pid', 'p6.zid')}
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p6.zid AND v.pid = p6.pid
+          )
+        GROUP BY p6.uid
+    )
+    SELECT COUNT(e.uid), COUNT(a.uid), {_median_minutes('a', 'argument_opened')},
+           CASE WHEN r.informed IS NOT NULL THEN COUNT(i.uid) END,
+           {_median_minutes('i', 'informed_opened')}
+    FROM rounds r LEFT JOIN explorers e ON TRUE
+    LEFT JOIN arguments a ON a.uid = e.uid
+    LEFT JOIN informed i ON i.uid = e.uid
+    GROUP BY r.explore, r.informed, r.argument_opened, r.informed_opened, r.minimum
+"""
+
+
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
 # with a per-conversation SUBJECT (``_conversation_subject`` in app.py). Particiapi records
 # that in ``particiapi_users(subject, issid, uid)`` + ``particiapi_issuers(issid, issuer)``,
@@ -348,11 +432,9 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
 # and ``xids.zid`` (Polis migration 000015) does not exist on production, so they failed
 # with "column x.zid does not exist".
 
-# Statement vote progress per conversation for one participant. The subject differs per
-# conversation, so the request is (zinvite, subject) pairs as two parallel text arrays,
-# plus the issuer. One row per zinvite with approved statements: total approved
-# statements and how many the participant has answered (a pass counts as answered).
-_STATEMENTS_REMAINING_BULK_SQL = """
+# One person's read across multiple rounds. Every lookup is scoped to the
+# Particiapi issuer, the subject in that consultation and that round's zid.
+_OWN_ROUNDS_SQL = """
     WITH req AS (
         SELECT r.zinvite, r.subject
         FROM UNNEST(%s::text[], %s::text[]) AS r(zinvite, subject)
@@ -363,12 +445,91 @@ _STATEMENTS_REMAINING_BULK_SQL = """
         JOIN req ON req.zinvite = zi.zinvite
     ),
     pid_map AS (
-        SELECT zmap.zid, p.pid
+        SELECT zmap.zinvite, zmap.zid, p.pid
         FROM zmap
         JOIN particiapi_users pu ON pu.subject = zmap.subject
         JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
         JOIN participants p ON p.uid = pu.uid AND p.zid = zmap.zid
-    ),
+    )
+"""
+
+# Continuity preflight (#96). Never request a session, create a uid, or send
+# a uid/pid across the database boundary. Keep repeats in the input distinct.
+_CONTINUITY_SQL = """
+    WITH req AS (
+        SELECT * FROM UNNEST(%s::text[], %s::text[], %s::text[])
+        WITH ORDINALITY AS r(zinvite, previous, proposed, n)
+    ), bindings AS (
+        SELECT u.subject, u.uid FROM particiapi_users u
+        JOIN particiapi_issuers i ON i.issid = u.issid AND i.issuer = %s
+    ), checked AS (
+        SELECT r.n, CASE
+            WHEN COUNT(DISTINCT z.zid) <> 1 THEN 'ambiguous_round'
+            WHEN COUNT(old.uid) = 0 THEN 'missing_current'
+            WHEN COUNT(proposed.uid) = 0 THEN 'missing_alias'
+            WHEN COUNT(DISTINCT old.uid) <> 1 OR COUNT(DISTINCT proposed.uid) <> 1
+                OR MIN(old.uid) <> MIN(proposed.uid) THEN 'conflicting_identity'
+            WHEN COUNT(other.uid) > 0 THEN 'conflicting_identity'
+            WHEN COUNT(p.pid) = 0 THEN 'missing_participant'
+            WHEN COUNT(p.pid) <> 1 THEN 'ambiguous_binding'
+            ELSE 'verified'
+        END AS status
+        FROM req r
+        LEFT JOIN zinvites z ON z.zinvite = r.zinvite
+        LEFT JOIN bindings old ON old.subject = r.previous
+        LEFT JOIN bindings proposed ON proposed.subject = r.proposed
+        LEFT JOIN bindings other ON other.uid = old.uid AND other.subject NOT IN (r.previous, r.proposed)
+        LEFT JOIN participants p ON p.zid = z.zid AND p.uid = old.uid
+        GROUP BY r.n
+    )
+    SELECT status, COUNT(*) FROM checked GROUP BY status
+"""
+
+
+# A reaction is a deliberate response, including a pass. Ignore automatic
+# author votes. Replacements count once. No choice or participant id is read
+# into the application, only a count per requested round.
+_OWN_REACTIONS_SQL = _OWN_ROUNDS_SQL + f"""
+    SELECT z.zinvite, COUNT(DISTINCT c.tid)
+    FROM zmap z
+    LEFT JOIN pid_map p ON p.zinvite = z.zinvite AND p.zid = z.zid
+    LEFT JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+        AND {_not_system_account('v.pid', 'v.zid')}
+    LEFT JOIN comments c ON c.zid = z.zid AND c.tid = v.tid AND c.pid <> p.pid
+    GROUP BY z.zinvite
+"""
+
+
+# Authorship belongs to the Explore round only. The mapped informed copy is
+# seeded by the system and has its own moderation decision. Return no item ids.
+_OWN_FEATURED_SQL = _OWN_ROUNDS_SQL + f""",
+    listed AS (
+        SELECT * FROM UNNEST(%s::text[], %s::int[], %s::text[], %s::int[])
+            AS selection(zinvite, tid, informed, informed_tid)
+    )
+    SELECT DISTINCT p.zinvite, s.tid
+    FROM pid_map p
+    JOIN listed s ON s.zinvite = p.zinvite
+    JOIN comments c ON c.zid = p.zid AND c.tid = s.tid AND c.pid = p.pid
+    WHERE c.active AND c.mod = 1 AND c.is_seed IS NOT TRUE AND c.is_meta IS NOT TRUE
+      AND {_not_system_account('p.pid', 'p.zid')}
+      AND (s.informed IS NULL OR EXISTS (
+          SELECT 1 FROM zinvites z JOIN comments i ON i.zid = z.zid
+          WHERE z.zinvite = s.informed AND i.tid = s.informed_tid AND i.active AND i.mod = 1
+      ))
+"""
+
+
+def _own_round_params(subjects_by_zinvite: dict[str, str | None]) -> tuple | None:
+    pairs = [(z, subject) for z, subject in subjects_by_zinvite.items()
+             if _SAFE_ZINVITE.fullmatch(z or '') and subject]
+    if not pairs:
+        return None
+    return [z for z, _ in pairs], [subject for _, subject in pairs], PARTICIAPI_ISSUER
+
+
+# Progress on approved statements, including a pass as an answer.
+_STATEMENTS_REMAINING_BULK_SQL = _OWN_ROUNDS_SQL + """,
     total_stmts AS (
         SELECT zmap.zinvite, COUNT(c.tid)::int AS n_total
         FROM comments c
@@ -489,6 +650,33 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
     WHERE v.tid = ANY(%s)
 """
 
+# Pack order is the order of FIRST answers (#505), whatever mode the participant
+# selected at the time. Replacing an answer changes its value, never its position.
+# Exclude authors' automatic votes up front. Filter moderation AFTER slicing so
+# removing a statement does not move somebody else's card into this pack.
+_OWN_EXPLORE_PACK_SQL = """
+    WITH pack AS (
+        SELECT p.zid, p.pid, v.tid, MIN(v.created) AS first_answer
+        FROM zinvites z
+        JOIN particiapi_users pu ON pu.subject = %s
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+        JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+        JOIN votes v ON v.zid = p.zid AND v.pid = p.pid
+        JOIN comments c ON c.zid = v.zid AND c.tid = v.tid AND c.pid <> p.pid
+        WHERE z.zinvite = %s
+        GROUP BY p.zid, p.pid, v.tid
+        ORDER BY first_answer, v.tid
+        LIMIT %s OFFSET %s
+    )
+    SELECT c.tid, c.txt, c.is_meta, v.vote
+    FROM pack
+    JOIN comments c ON c.zid = pack.zid AND c.tid = pack.tid
+    JOIN votes_latest_unique v ON v.zid = pack.zid AND v.pid = pack.pid AND v.tid = pack.tid
+    WHERE c.active = TRUE AND c.mod = 1
+    ORDER BY pack.first_answer, pack.tid
+"""
+
+
 # How many responses one participant gave over the given rounds of a consultation, by
 # their conversation-scoped subject: every statement they answered counts once, passes
 # included. Params: text[] of zinvites, subject, issuer. Only the count leaves Postgres.
@@ -574,6 +762,35 @@ _ANSWER_CHANGE_COUNTS_SQL = """
 # The cross tables are an extra on the results page: a slow one is left out, not waited for.
 _ANSWER_TABLES_TIMEOUT_MS = 5000
 
+# Consultation snapshots (#500). One response per participant, round and
+# statement. Keep votes on hidden statements except the author's automatic
+# response to their own removed submission. Group by uid across both rounds,
+# returning only the subject needed to deduplicate local argument contributors.
+# A missing zinvite suppresses the entire result, even if the other round exists.
+_CONSULTATION_COUNTS_SQL = f"""
+    WITH rounds AS (
+        SELECT zid, zinvite FROM zinvites WHERE zinvite = ANY(%s)
+    ), voters AS (
+        SELECT p.uid, COUNT(DISTINCT (v.zid, v.tid)) AS responses
+        FROM rounds r JOIN votes_latest_unique v ON v.zid = r.zid
+        JOIN participants p ON p.zid = v.zid AND p.pid = v.pid
+        LEFT JOIN comments c ON c.zid = v.zid AND c.tid = v.tid
+        WHERE {_not_system_account('v.pid', 'v.zid')}
+          AND (c.pid IS DISTINCT FROM v.pid OR (c.active AND c.mod >= 0))
+        GROUP BY p.uid
+    ), visible AS (
+        SELECT COUNT(*) AS statements FROM rounds r JOIN comments c ON c.zid = r.zid
+        WHERE r.zinvite = %s AND c.active AND c.mod = 1
+    )
+    SELECT visible.statements, (
+        SELECT pu.subject FROM particiapi_users pu
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid
+        WHERE pi.issuer = %s AND pu.uid = voters.uid
+    ), voters.responses
+    FROM visible LEFT JOIN voters ON TRUE
+    WHERE (SELECT COUNT(*) FROM rounds) = %s
+"""
+
 # The About figures. Participants and votes leave out the system account; the
 # statement counts still count the statements it seeded.
 _POLIS_STATS_SQL = f"""
@@ -602,11 +819,36 @@ _POLIS_STATS_SQL = f"""
     FROM vs, ss
 """
 
-_VALID_VOTE_COUNT_SQL = """
+# Cumulative Overview series (#768). Match _POLIS_STATS_SQL above: a person's
+# first response includes pass, votes cast count non-pass actions in the history.
+# Polis stores created in milliseconds since the epoch. Only UTC days leave SQL.
+_DAILY_ACTIVITY_SQL = f"""
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    by_person AS (
+        SELECT v.pid,
+               (to_timestamp(v.created / 1000.0) AT TIME ZONE 'UTC')::date AS day,
+               COUNT(*) FILTER (WHERE v.vote != 0) AS responses
+        FROM votes v JOIN z ON z.zid = v.zid
+        WHERE {_not_system_account('v.pid', 'v.zid')}
+        GROUP BY v.pid, day
+    ),
+    activity AS (
+        SELECT day, responses, ROW_NUMBER() OVER (PARTITION BY pid ORDER BY day) AS visit
+        FROM by_person
+    )
+    SELECT day, COUNT(*) FILTER (WHERE visit = 1), COALESCE(SUM(responses), 0)::bigint
+    FROM z LEFT JOIN activity ON TRUE
+    GROUP BY day ORDER BY day
+"""
+
+# What blocks deleting a consultation. The passes Polis records for the system account when
+# a statement is seeded are not responses, so a consultation nobody answered stays deletable.
+_VALID_VOTE_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(*)::int
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
+      AND {_not_system_account('v.pid', 'v.zid')}
 """
 
 
@@ -1191,6 +1433,31 @@ class PolisServerClient:
                 logger.exception('Postgres %s failed', label)
                 return None
 
+    def get_similarity_candidates(
+        self, zinvite: str, sibling_tids: list[int] | None = None,
+    ) -> list[similar_statements.Candidate] | None:
+        """Bounded, newest-first candidates for an optional draft check (#561, #694).
+
+        None checks all eligible statements. An empty list means no siblings.
+        The draft itself is never sent to Postgres.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        if sibling_tids == []:
+            return []
+        rows = self._pg_query(
+            _SIMILARITY_CANDIDATES_SQL,
+            (zinvite, sibling_tids is not None, sibling_tids or [], similar_statements.MAX_CANDIDATES),
+            'get_similarity_candidates', timeout_ms=_SIMILARITY_QUERY_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if rows is None:
+            return None
+        return [
+            similar_statements.Candidate(tid, text) for tid, text in rows
+            if type(tid) is int and isinstance(text, str)
+        ]
+
     def get_statements(self, zinvite: str) -> tuple[list, list, list] | None:
         """Return (pending, approved, hidden) from Postgres, or None if unavailable.
 
@@ -1216,6 +1483,7 @@ class PolisServerClient:
                 'is_meta':        bool(r[7]),
                 # Someone other than the author has responded (seeds carry the author's pass).
                 'has_responses':  bool(r[8]),
+                'created':        r[9],  # Polis epoch milliseconds
             }
             if r[2] == 1:
                 approved.append(s)
@@ -1226,11 +1494,11 @@ class PolisServerClient:
         return pending, approved, hidden
 
     def get_featured_candidates(self, zinvite: str,
-                                max_statements: int = 20) -> list[dict] | None:
+                                max_statements: int | None = None) -> list[dict] | None:
         """Return candidate statements for featuring, or None if unavailable.
 
         Each item: {tid, text, is_seed, n_agree, n_disagree, n_pass, n_votes}.
-        Seeds always appear first; remainder ranked by agree rate.
+        All approved, non-meta statements in Explore order by default.
         Returns None when db_url is absent or the query fails.
         """
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
@@ -1251,6 +1519,19 @@ class PolisServerClient:
             return None
         rows = self._pg_query(_ROUND_OPINION_MATH_SQL, (zinvite,), 'get_round_opinion_math')
         return parse_round_opinion_math(*rows[0]) if rows else None
+
+    def get_consultation_counts(self, explore: str, informed: str | None):
+        """Approved Explore statements and (scoped subject, responses) per voter."""
+        rounds = [explore, informed] if informed else [explore]
+        if not self._db_url or any(not _SAFE_ZINVITE.fullmatch(z or '') for z in rounds):
+            return None
+        rows = self._pg_query(
+            _CONSULTATION_COUNTS_SQL, (rounds, explore, PARTICIAPI_ISSUER, len(rounds)),
+            'get_consultation_counts', timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+        )
+        if not rows:
+            return None
+        return int(rows[0][0]), [(name, int(n)) for _, name, n in rows if n is not None]
 
     def get_polis_stats(self, zinvite: str) -> dict | None:
         """Return conversation stats from Polis Postgres, or None if unavailable."""
@@ -1274,8 +1555,22 @@ class PolisServerClient:
         except (ValueError, IndexError):
             return None
 
+    def get_daily_activity(self, zinvite: str) -> dict[str, tuple[int, int]] | None:
+        """Daily new respondents and votes cast. A missing round is not an empty one."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        rows = self._pg_query(_DAILY_ACTIVITY_SQL, (zinvite,), 'get_daily_activity',
+                              timeout_ms=2000, log_error_text=False)
+        if not rows:
+            return None
+        if rows == [(None, 0, 0)]:
+            return {}
+        if any(day is None for day, _, _ in rows):
+            return None
+        return {day.isoformat(): (people, votes) for day, people, votes in rows}
+
     def get_valid_vote_count(self, zinvite: str) -> int | None:
-        """Return latest valid Polis vote rows for one conversation.
+        """Return latest valid Polis vote rows for one conversation, without the system account's.
 
         Uses votes_latest_unique so one participant contributes at most one current
         vote per statement. Returns None if Postgres is unavailable.
@@ -1288,13 +1583,13 @@ class PolisServerClient:
             return None
         return int(rows[0][0]) if rows else 0
 
-    def get_phase6_vote_counts(
+    def get_round_vote_counts(
         self,
         zinvite: str,
         allowed_tids: list[int],
         excluded_pids: list[int] | None = None,
     ) -> dict[int, dict] | None:
-        """Return per-statement vote counts for a Phase 6 conversation.
+        """Return per-statement vote counts for the round identified by zinvite.
 
         Queries votes_latest_unique (one vote per participant per statement).
         Only counts votes for tids in allowed_tids — caller passes the
@@ -1302,7 +1597,7 @@ class PolisServerClient:
         excluded from aggregates.
 
         excluded_pids is an optional list of Polis participant IDs to suppress
-        (e.g. banned participants). Pass None or [] when no bans are in effect.
+        in this round only. Pass None or [] to retain all human responses.
 
         Returns dict[tid → {n_agree, n_disagree, n_pass, n_voters}], or None
         if the Postgres connection is unavailable.
@@ -1315,9 +1610,9 @@ class PolisServerClient:
             return {}
         pids = list(excluded_pids or [])
         rows = self._pg_query(
-            _PHASE6_VOTE_COUNTS_SQL,
+            _ROUND_VOTE_COUNTS_SQL,
             (zinvite, allowed_tids, pids),
-            'get_phase6_vote_counts',
+            'get_round_vote_counts',
         )
         if rows is None:
             return None
@@ -1331,23 +1626,23 @@ class PolisServerClient:
             for r in rows
         }
 
-    def get_phase6_participant_count(
+    def get_round_participant_count(
         self,
         zinvite: str,
         excluded_pids: list[int] | None = None,
     ) -> int | None:
-        """Return the number of distinct participants in a Phase 6 conversation.
+        """Return the number of distinct participants who voted in the specified round.
 
-        Excludes any pids in excluded_pids (banned participants).
+        Excludes any round-local pids in excluded_pids.
         Returns None if Postgres is unavailable.
         """
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
             return None
         pids = list(excluded_pids or [])
         rows = self._pg_query(
-            _PHASE6_PARTICIPANT_COUNT_SQL,
+            _ROUND_PARTICIPANT_COUNT_SQL,
             (zinvite, pids),
-            'get_phase6_participant_count',
+            'get_round_participant_count',
         )
         if rows is None:
             return None
@@ -1376,6 +1671,37 @@ class PolisServerClient:
             'get_matched_round_participant_count',
         )
         return int(rows[0][0]) if rows else None
+
+    def get_phase_returns(
+        self, explore: str, informed: str | None, *,
+        argument_activity: list[tuple[str, int, int]] | None,
+        argument_opened: int | None, informed_opened: int | None,
+        explore_exclusions: list[int], informed_exclusions: list[int], minimum: int,
+    ) -> dict | None:
+        """One aggregate read. No subjects or individual timestamps in the result or logs."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(explore or ''):
+            return None
+        if informed == explore or not _SAFE_ZINVITE.fullmatch(informed or ''):
+            informed = None
+        if informed is None and argument_activity is None:
+            return None
+        subjects, tids, times = (map(list, zip(*argument_activity))
+                                 if argument_activity else ([], [], []))
+        rows = self._pg_query(
+            _PHASE_RETURNS_SQL,
+            (argument_opened, informed_opened, minimum, informed, explore, explore_exclusions,
+             subjects, tids, times, PARTICIAPI_ISSUER, informed_exclusions),
+            'get_phase_returns', timeout_ms=2000, log_error_text=False,
+        )
+        if not rows:
+            return None
+        base, argued, argument_minutes, voted, informed_minutes = rows[0]
+        result = {'explore': base}
+        if argument_activity is not None:
+            result['argument_mapping'] = (argued, argument_minutes)
+        if informed and voted is not None:
+            result['informed_voting'] = (voted, informed_minutes)
+        return result
 
     def get_answer_pair_counts(
         self,
@@ -1447,6 +1773,67 @@ class PolisServerClient:
             counts.setdefault(int(p6_tid), {})[(int(explore_vote), int(informed_vote))] = int(people)
         return counts
 
+    def check_identity_continuity(self, pairs: list[tuple[str, str, str]]) -> dict[str, int] | None:
+        """Check already provisioned subjects using the same issuer as live reads."""
+        if (not self._db_url or not pairs
+                or any(not _SAFE_ZINVITE.fullmatch(z or '') or not old or not new or old == new
+                       for z, old, new in pairs)):
+            return None
+        rows = self._pg_query(
+            _CONTINUITY_SQL, (*map(list, zip(*pairs)), PARTICIAPI_ISSUER),
+            'identity_continuity', timeout_ms=10000, log_error_text=False,
+        )
+        if not rows:
+            return None
+        counts = dict(rows)
+        allowed = {'ambiguous_round', 'missing_current', 'missing_alias', 'conflicting_identity',
+                   'missing_participant', 'ambiguous_binding', 'verified'}
+        if (len(rows) != len(counts) or counts.keys() - allowed
+                or any(type(n) is not int or n <= 0 for n in counts.values())
+                or sum(counts.values()) != len(pairs)):
+            return None
+        return counts
+
+    def get_own_featured_rounds(
+        self, candidates: list[tuple[str, int, str | None, int | None]],
+        subjects: dict[str, str],
+    ) -> set[str]:
+        """Rounds with at least one approved, published selection by this caller."""
+        return {z for z, _ in self.get_own_featured_matches(candidates, subjects)}
+
+    def get_own_featured_matches(
+        self, candidates: list[tuple[str, int, str | None, int | None]],
+        subjects: dict[str, str],
+    ) -> set[tuple[str, int]]:
+        """Only exact matches, never a round-wide proxy for individual authorship."""
+        if not self._db_url or not candidates:
+            return set()
+        if any(informed is not None and not _SAFE_ZINVITE.fullmatch(informed)
+               for _, _, informed, _ in candidates):
+            return set()
+        params = _own_round_params({z: subjects.get(z) for z, *_ in candidates})
+        if not params:
+            return set()
+        # Four parallel arrays for the published Explore and informed id pairs.
+        rows = self._pg_query(
+            _OWN_FEATURED_SQL, params + tuple(map(list, zip(*candidates))),
+            'get_own_featured_rounds', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        return {(z, tid) for z, tid in rows or ()}
+
+    def get_own_reaction_counts(
+        self, subjects_by_zinvite: dict[str, str | None],
+    ) -> dict[str, int]:
+        """Counts for the signed-in person (#483). An absent round means unknown."""
+        params = _own_round_params(subjects_by_zinvite)
+        if not self._db_url or not params:
+            return {}
+        rows = self._pg_query(
+            _OWN_REACTIONS_SQL, params, 'get_own_reaction_counts',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        return {zinvite: int(count) for zinvite, count in rows or ()}
+
     def get_statements_remaining_bulk(
         self,
         subjects_by_zinvite: dict[str, str | None],
@@ -1475,16 +1862,12 @@ class PolisServerClient:
         """
         if not self._db_url or not subjects_by_zinvite:
             return None
-        pairs = [
-            (zinvite, subject) for zinvite, subject in subjects_by_zinvite.items()
-            if _SAFE_ZINVITE.match(zinvite or '') and subject
-        ]
-        if not pairs:
+        params = _own_round_params(subjects_by_zinvite)
+        if not params:
             return {}
         rows = self._pg_query(
-            _STATEMENTS_REMAINING_BULK_SQL,
-            ([z for z, _ in pairs], [s for _, s in pairs], PARTICIAPI_ISSUER),
-            'get_statement_progress_bulk',
+            _STATEMENTS_REMAINING_BULK_SQL, params, 'get_statement_progress_bulk',
+            log_error_text=False,
         )
         if rows is None:
             return None
@@ -1496,6 +1879,30 @@ class PolisServerClient:
             }
             for r in rows
         }
+
+    def get_hidden_statement_ids(self, zinvites: list[str]) -> dict[str, set[int]] | None:
+        """Live Explore exclusions for featured cards, in one bounded read (#786).
+
+        The decks need only ids. Avoid reading every text and counting every vote on
+        every interaction. Standalone setups without the stats DB cannot moderate
+        statements (_require_flags) and keep their local deck. A configured DB that
+        stops answering is different: do not show or accept votes on unverified cards.
+        """
+        if not self._db_url:
+            return {}
+        if any(not _SAFE_ZINVITE.fullmatch(z or '') for z in zinvites):
+            return None
+        safe = sorted(set(zinvites))
+        if not safe:
+            return {}
+        rows = self._pg_query(_HIDDEN_STATEMENTS_SQL, (safe,), 'get_hidden_statement_ids',
+                              timeout_ms=_OWN_VOTES_TIMEOUT_MS)
+        if rows is None:
+            return None
+        hidden = {}
+        for zinvite, tid in rows:
+            hidden.setdefault(zinvite, set()).add(int(tid))
+        return hidden
 
     def get_pending_statement_counts(self, zinvites: list[str]) -> dict[str, int] | None:
         """Return {zinvite: statements awaiting moderation} for many conversations at once.
@@ -1600,6 +2007,21 @@ class PolisServerClient:
         if rows is None:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_explore_pack(
+        self, zinvite: str, subject: str | None, *, offset: int, size: int,
+    ) -> list[dict] | None:
+        """Current answers to the visible statements in one completed pack, never cached."""
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        rows = self._pg_query(
+            _OWN_EXPLORE_PACK_SQL, (subject, PARTICIAPI_ISSUER, zinvite, size, offset),
+            'get_own_explore_pack', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        if rows is None:
+            return None
+        return [{'tid': int(tid), 'txt': text, 'is_meta': bool(meta), 'vote': int(vote)}
+                for tid, text, meta, vote in rows]
 
     def get_own_response_count(
         self,

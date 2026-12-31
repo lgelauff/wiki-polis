@@ -119,8 +119,10 @@ test('under qqx, the arguments tab carries no English but participant content', 
   // states CSS switches between, the hidden-argument badge and moderator buttons, the
   // against side's threshold note, the circles, and every aria-label.
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
-  // The orientation toggle's second label.
-  fireEvent.click(within(panel()!).getByRole('button', {name: /\(conv-orient-collapse\)/}));
+  // The same switch and guide link as the other participant cards.
+  const tip = await within(panel()!).findByRole('switch', {name: '(conv-tip-name: (conv-tab-arguments))', checked: true});
+  expect(tip.closest('.help-card')).toHaveTextContent('(conv-tip-arguments)');
+  expect(within(panel()!).getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', '/help/arguments');
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
 
   // The flag form's placeholder for the "other" reason, and its thanks once sent.
@@ -143,14 +145,13 @@ test("under qqx, the for side's threshold note and the finished tab carry no Eng
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
   unmount();
 
-  // Once every statement is done, each panel header becomes a toggle with an expand and a
-  // collapse name.
+  // Once every statement is done, each panel has a toggle with an expand and a collapse name.
   serve(doneMapping());
   renderPanel();
   await screen.findByText(STATEMENTS[0]!);
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
   fireEvent.click(document.querySelector('#fs-8 .at-head')!);
-  expect(document.querySelector('#fs-8 .at-head')).toHaveAttribute('aria-label', '(conv-arg-panel-collapse-aria)');
+  expect(document.querySelector('#fs-8 .at-panel-toggle')).toHaveAttribute('aria-label', '(conv-arg-panel-collapse-aria)');
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
 });
 
@@ -198,7 +199,7 @@ test("each side names its own threshold, and the step lines show each statement'
   expect(document.getElementById('volnote-pro-8')?.textContent).toBe('You can mark the most important once there are more than 2 arguments in favour (2 so far).');
   expect(document.getElementById('volnote-con-8')?.textContent).toBe('You can mark the most important once there are more than 1 argument against (0 so far).');
   expect(document.getElementById('step2-sub-8')?.textContent)
-    .toBe('You marked 1 of 2 in favour and 0 of 1 against. You can still change these.');
+    .toBe('You marked 1 of 2 in favour and 0 of 1 against. To change a choice, unmark it first.');
 });
 
 test('step 1 says per side whether it is done, and the step numbers stay numbers', async () => {
@@ -230,6 +231,22 @@ test('progress circles and flag icons have readable names', async () => {
   const first = document.getElementById('fs-8')!;
   expect(first.querySelector('.content-flag--corner summary')).toHaveAttribute('aria-label', 'Flag this statement for moderator review');
   expect(screen.getByText(BODIES[1]!).closest('.at-card')!.querySelector('summary')).toHaveAttribute('aria-label', 'Flag this argument for moderator review');
+});
+
+test('unclear wording can be flagged on a statement without voting and is absent on arguments', async () => {
+  serve(mapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  const statement = document.querySelector<HTMLDetailsElement>('#fs-8 .content-flag--corner')!;
+  const argument = document.querySelector<HTMLDetailsElement>('[data-arg-id="92"] details.content-flag')!;
+  statement.open = true;
+  argument.open = true;
+  expect(within(statement).getByRole('option', {name: 'Unclear wording'})).toHaveValue('unclear');
+  expect(within(argument).queryByRole('option', {name: 'Unclear wording'})).toBeNull();
+  fireEvent.change(within(statement).getByRole('combobox'), {target: {value: 'unclear'}});
+  expect(within(statement).getByRole('textbox')).not.toBeRequired();
+  fireEvent.click(within(statement).getByRole('button', {name: 'Send'}));
+  expect(await within(statement).findByText(/Thanks for reporting/)).toBeInTheDocument();
 });
 
 test('the argument box names the character limit it enforces', async () => {
@@ -589,4 +606,87 @@ test('a failed save is announced with the text box: its error is in the box\'s d
   expect(error.id).not.toBe('');
   expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
   expect(document.getElementById(error.id)).toBe(error);
+});
+
+test('a stale action on the last card refreshes the deck and leaves a visible statement', async () => {
+  const data = mapping();
+  data.featuredStatements.pop();
+  serve(data);
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/9/contributions/con/skip'), () => {
+    data.featuredStatements.pop();
+    return HttpResponse.json({error: {code: 'not_found', message: 'No longer available.'}}, {status: 404});
+  }));
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  fireEvent.click(document.querySelector('#fs-8 .at-navbtn--next')!);
+  fireEvent.click(document.querySelector('#fs-9 .contribute-wrapper[data-side="con"] .contribute-direct-skip')!);
+  await waitFor(() => expect(document.getElementById('fs-9')).toBeNull());
+  expect(document.getElementById('fs-8')).not.toHaveAttribute('aria-hidden');
+});
+
+test('once every statement is done, a button opens the arguments again, and the header takes a click too', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+
+  const block = document.getElementById('fs-8')!;
+  const header = block.querySelector<HTMLElement>('.at-head')!;
+  const toggle = within(header).getByRole('button', {expanded: false});
+  expect(toggle).toHaveAccessibleDescription(STATEMENTS[0]!);
+  // One toggle per click, on the button (Enter and Space click it) as on the header.
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(block).toHaveClass('at-panel--expanded');
+  fireEvent.click(header);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(header);
+
+  // Reporting the statement, from inside the header, does not fold the panel.
+  fireEvent.click(header.querySelector('.content-flag-trigger')!);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a finished panel still exposes its statement and both step statuses, folded and open', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+
+  // Everything inside a button is hidden from screen readers, and a control in one is unreachable.
+  const block = document.getElementById('fs-8')!;
+  const parts = ['.at-stmt', '#step1-sub-8', '#step2-sub-8', '.content-flag'];
+  for (const expanded of [false, true]) {
+    const toggle = within(block).getByRole('button', {expanded});
+    for (const part of parts) {
+      expect(block.querySelector(part)!.closest('button, [role="button"], [aria-hidden="true"]')).toBeNull();
+    }
+    fireEvent.click(toggle);
+  }
+});
+
+test('finishing the last task moves the focus to the completion message, which is read with it', async () => {
+  let done = false;
+  server.use(
+    http.get(url('/api/v1/conversations/community-strategy/arguments'), () => HttpResponse.json({data: done ? doneMapping() : mapping()})),
+    http.put(url('/api/v1/conversations/community-strategy/featured-statements/:id/contributions/:side/skip'), () => {
+      done = true;
+      return HttpResponse.json({data: {status: 'skipped'}});
+    }),
+  );
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  const skip = document.querySelector<HTMLButtonElement>('#fs-9 .contribute-wrapper[data-side="con"] .contribute-direct-skip')!;
+  skip.focus();
+  fireEvent.click(skip);
+
+  const title = document.querySelector<HTMLElement>('#at-complete h2')!;
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(title).toBeVisible();
+  expect(title).toHaveAccessibleDescription(title.nextElementSibling!.textContent!);
+});
+
+test('opening the tab with everything already done leaves the focus alone', async () => {
+  serve(doneMapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  expect(document.querySelector('#at-complete h2')).not.toHaveFocus();
 });

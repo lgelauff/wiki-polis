@@ -76,6 +76,13 @@ def wiki(app, monkeypatch):
         REMINDERS_BOT_EMAIL_USERNAME='Protowikibot@mail', REMINDERS_BOT_EMAIL_PASSWORD='pw',
         REMINDERS_BOT_TALK_USERNAME='Protowikibot@talk', REMINDERS_BOT_TALK_PASSWORD='pw',
         OAUTH_REDIRECT_URI='https://proto.example/oauth-callback')
+    from services import reminder_wikis
+    from db import ReminderWikiApproval
+    approvals = {'nlwiki': '#581', 'metawiki': '#582'}
+    monkeypatch.setattr(reminder_wikis, 'AUTOMATED_SEND_WIKIS', approvals)
+    db.session.add_all(ReminderWikiApproval(wiki=wiki, reference=ref)
+                       for wiki, ref in approvals.items())
+    db.session.commit()
     fake = FakeWiki()
     monkeypatch.setattr(app_module, 'default_client_factory', fake.factory)
     return fake
@@ -525,7 +532,7 @@ def test_a_stale_claim_from_a_dead_run_is_settled_and_never_resent(
 # ── A real mail held back, then the next day's dry runs (finding A, 2026-12-10) ─
 
 def test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_day(
-        admin_client, app, conv, people, wiki, admin_participant, monkeypatch):
+        admin_client, app, conv, people, wiki, admin_participant):
     """The path production takes: a staff "Send for real" to an account that cannot
     receive wiki-mail holds the mail back a day. The next day's scheduled run (always a
     dry run for participants, B6-7 a) and a run by hand of that reminder must not record
@@ -533,17 +540,21 @@ def test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_da
     that never went out. It waits for a real send, or expires."""
     from datetime import time, timedelta
 
-    from services import reminder_participant_run, reminder_wikis
+    from services import reminder_participant_run
     from services.reminder_participant_run import QueuedReminderNotFound
 
-    # The bot is approved on nlwiki, so the scheduled run looks at this wiki's rows.
-    monkeypatch.setattr(reminder_wikis, 'AUTOMATED_SEND_WIKIS', {'nlwiki': '#581'})
     wiki.options = {'emailable': False}
     response = _send(admin_client, conv)
     assert response.status_code == 200, response.get_json()
     reminder_id = response.get_json()['data']['reminderId']
     mail = ReminderDelivery.query.filter_by(reminder_id=reminder_id, channel='email').one()
     assert mail.status == 'delayed_not_emailable'
+    rows = response.get_json()['data']['rows']
+    assert [r['status'] for r in rows if r['channel'] == 'email'] == [mail.status]
+    schemas = admin_client.get('/api/v1/openapi.json').get_json()['components']['schemas']
+    result = schemas['StaffReminderDryRunResponse']['properties']['data']
+    fields = result['properties']['rows']['items']['properties']
+    assert mail.status in fields['status']['enum']
     assert mail.participation.participant_id == people['organizer'].id
 
     day_two = datetime.combine(mail.attempted_at.date() + timedelta(days=1), time(6))
@@ -566,3 +577,58 @@ def test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_da
                                  active_phases=app_module._active_phases, email_cap=20)
     db.session.expire_all()
     assert db.session.get(ReminderDelivery, mail.id).status == 'skipped_expired'
+
+
+def test_wiki_approval_requires_review_and_a_site_admin_and_can_be_revoked(
+        app, admin_client, admin_participant, conv, people, wiki, monkeypatch):
+    from db import ReminderWikiApproval
+    from services import reminder_wikis
+    ReminderWikiApproval.query.delete()
+    db.session.commit()
+
+    def change(action, who=admin_participant):
+        return app.test_cli_runner().invoke(args=[
+            'reminder-wiki', 'nlwiki', action, '--by', who.mw_username,
+        ])
+
+    assert change('approve', people['organizer']).exit_code != 0
+    assert _send(admin_client, conv).status_code == 409
+    assert _nothing_happened(wiki)
+    assert change('approve').exit_code == 0
+    assert change('approve').exit_code == 0
+    assert reminder_wikis.is_approved('nlwiki')
+    assert AuditEvent.query.filter_by(operation='reminder.wiki_approve').count() == 1
+    monkeypatch.setitem(reminder_wikis.AUTOMATED_SEND_WIKIS, 'nlwiki', 'new-decision')
+    assert not reminder_wikis.is_approved('nlwiki')
+    assert change('approve').exit_code == 0
+    assert change('revoke').exit_code == 0
+    assert not reminder_wikis.is_approved('nlwiki')
+    monkeypatch.delitem(reminder_wikis.AUTOMATED_SEND_WIKIS, 'nlwiki')
+    assert change('approve').exit_code != 0
+    assert _nothing_happened(wiki)
+
+
+def test_mail_reservation_outlives_the_utc_day_without_a_recipient_link(
+        admin_client, conv, people, wiki, monkeypatch):
+    from datetime import timedelta
+    from db import ReminderMailSlot
+
+    elapsed = 0
+    monkeypatch.setattr(reminder_batch, 'monotonic', lambda: elapsed)
+    initial = []
+
+    def check_reservation():
+        nonlocal elapsed
+        initial.append(ReminderMailSlot.query.one().expires_at)
+        elapsed += 90
+
+    wiki.before_mail = check_reservation
+    assert _send(admin_client, conv).status_code == 200
+    assert wiki.mailed
+    slot = ReminderMailSlot.query.one()
+    assert slot.expires_at == initial[0] + timedelta(seconds=90)
+    assert set(ReminderMailSlot.__table__.columns.keys()) == {'id', 'expires_at'}
+    ReminderDelivery.query.delete()
+    db.session.commit()
+    assert reminder_batch.mail_room_today(slot.expires_at - timedelta(seconds=1), 1) == 0
+    assert reminder_batch.mail_room_today(slot.expires_at, 1) == 1

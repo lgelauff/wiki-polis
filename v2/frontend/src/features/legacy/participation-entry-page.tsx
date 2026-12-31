@@ -11,6 +11,7 @@ import {
   sessionQuery,
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
+import {ConductLink} from './conduct-link';
 import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {useMessage} from '../../i18n/messages';
@@ -244,7 +245,7 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
           </p>
         )}
         {copy.invite && data.canModerate && data.links.manageInvites && (
-          <div style={{background: '#f0f4ff', border: '1px solid #c7d3f5', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
+          <div style={{background: 'var(--info-fill)', border: '1px solid var(--info-edge)', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
             <strong>{msg('forbidden-invite-mod-lead')}</strong>
             {` ${msg('forbidden-invite-mod-body')} `}
             <InternalLink href={data.links.manageInvites} style={{color: 'var(--accent)'}}>{msg('forbidden-invite-mod-link')}</InternalLink>
@@ -314,7 +315,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
   const formError = join.error ? joinErrorCopy(msg, join.error) : null;
 
   return (
-    <LegacyShell headerCrumb={(
+    <LegacyShell title={msg('conv-doc-title', data.conversation.title)} headerCrumb={(
       <span className="header-crumb">
         <span className="header-crumb-sep">/</span>
         <span>{msg('accept-crumb')}</span>
@@ -333,6 +334,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
         <h1 id="accept-title" style={{fontSize: 30, fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.02em', lineHeight: 1.2, margin: 0}}>
           {data.conversation.title}
         </h1>
+        {/* The server renders organizer Markdown and sanitizes it with nh3 in render_markdown. */}
         {data.conversation.descriptionHtml && (
           <div style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', marginTop: 14}} dangerouslySetInnerHTML={{__html: data.conversation.descriptionHtml}} />
         )}
@@ -381,6 +383,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
                 <span>{msg('accept-notify-email')}</span>
               </label>
             ) : (
+              // Catalogue link labels are already filtered. Escape again as a safety net in HTML.
               <p className="muted" style={{marginTop: '.25rem'}} dangerouslySetInnerHTML={richHtml(
                   msg('accept-notify-email-unavailable',
                     `<a href="https://meta.wikimedia.org/wiki/Special:Preferences#mw-prefsection-personal" target="_blank" rel="noopener">`
@@ -397,11 +400,15 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
           <div className="accept-section" id="accept-privacy-note">
             <h2>{msg('accept-privacy-heading')}</h2>
             <p>{msg(voucher ? 'accept-privacy-summary-voucher' : 'accept-privacy-summary')}</p>
+            {/* The extra escape keeps the filtered licence label plain text inside this HTML link. */}
             <p id="accept-licence-note" dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
               `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
               + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
-            {/* A new tab, so the form (pseudonym, notification and consent ticks) is not lost. */}
-            <p><InternalLink href="/privacy" target="_blank" rel="noopener">{msg('base-privacy-link')}<span className="sr-only"> {msg('common-opens-in-new-tab')}</span></InternalLink></p>
+            {/* Keep both links outside the versioned consent label and preserve the form in this tab. */}
+            <p>
+              <InternalLink href="/privacy" target="_blank" rel="noopener">{msg('base-privacy-link')}<span className="sr-only"> {msg('common-opens-in-new-tab')}</span></InternalLink>
+              {' · '}<ConductLink />
+            </p>
           </div>
 
           <label className="consent-label" id="consent-label" htmlFor="consent-check" style={{marginTop: '1.25rem'}}>

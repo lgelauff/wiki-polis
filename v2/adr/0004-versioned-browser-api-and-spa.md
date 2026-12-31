@@ -2,6 +2,10 @@
 
 **Status:** Implemented · **Date:** 2026-08
 
+> **Since then:** the Jinja frontend described below was removed in
+> [#351](https://github.com/lgelauff/wiki-polis/pull/351). The text records the situation when
+> the decision was made.
+
 ## Context
 
 The current browser interface is server-rendered Jinja with forms, redirects, flash

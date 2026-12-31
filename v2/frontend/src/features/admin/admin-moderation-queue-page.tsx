@@ -1,4 +1,4 @@
-import {useCallback, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -8,12 +8,12 @@ import {
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
 } from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage, type Message} from '../../i18n/messages';
 import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
-import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
-import {StatementActions} from './admin-statement-actions';
+import {moveInWorkspace, StatementActions} from './admin-statement-actions';
 import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenance';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
@@ -64,11 +64,25 @@ type Sort = 'oldest' | 'based-on';
 
 function sortStatements(rows: Statement[], all: Statement[], sort: Sort): BasedOnEntry<Statement>[] {
   if (sort === 'based-on') return sortByFamily(rows, all);
-  return flatEntries([...rows].sort((left, right) => left.id - right.id));
+  return flatEntries([...rows].sort((left, right) => {
+    if (left.waitingSince || right.waitingSince) {
+      const byArrival = (left.waitingSince ?? '').localeCompare(right.waitingSince ?? '');
+      if (byArrival) return byArrival;
+    }
+    return left.id - right.id;
+  }));
 }
 
 function errorMessage(error: Error, msg: Message): string {
   return error instanceof ApiContractError ? error.message : msg('adminconv-command-failed');
+}
+
+function waitingTime(msg: Message, since: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(since)) / 60000);
+  if (minutes < 1) return msg('admin-waiting-new');
+  if (minutes < 60) return msg('admin-waiting-minutes', minutes);
+  if (minutes < 1440) return msg('admin-waiting-hours', Math.floor(minutes / 60));
+  return msg('admin-waiting-days', Math.floor(minutes / 1440));
 }
 
 /** One statement as one row: the text, its number, where it came from, and what can be
@@ -80,9 +94,10 @@ function errorMessage(error: Error, msg: Message): string {
  *  are icon-only (a check and a cross) because they are the two ends of one decision and
  *  the same two words on every row are noise; the words live in the accessible name and in
  *  the tooltip. */
-function QueueRow({conversationId, statement, depth, context, csrfToken, move, onError}: {
+function QueueRow({conversationId, statement, now, depth, context, csrfToken, move, onError}: {
   conversationId: number;
   statement: Statement;
+  now: number;
   depth: number;
   context: Statement | null;
   csrfToken: string;
@@ -97,6 +112,9 @@ function QueueRow({conversationId, statement, depth, context, csrfToken, move, o
       <div className="admin-row__text" style={familyIndent(depth)}>
         {statement.text}
         <span className="admin-row__suffix">{` #${displayStatementNumber(statement.id)}`}</span>
+        {statement.waitingSince && <span className="admin-row__suffix">
+          {' · '}{waitingTime(msg, statement.waitingSince, now)}
+        </span>}
         {source && (
           <StatementProvenance provenance={source}
             href={`/admin/conversations/${conversationId}/content/statements#statement-${source.derivedFromId}`} />
@@ -120,6 +138,13 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
   const {data: settings} = useSuspenseQuery(adminSettingsQuery(conversationId));
   const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
   const [position, setPosition] = useState<Position>('unmoderated');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (position !== 'unmoderated' || !data.statements.pending.length) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, [position, data.statements.pending.length]);
   const [sort, setSort] = useState<Sort>('oldest');
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -142,16 +167,8 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
     announcer.announce(msg(MOVED[status], displayStatementNumber(statement.id)));
     // The receipt names the new state, so the row moves between the lists rather than
     // refetching: the queue keeps its scroll position and its sort while a moderator works.
-    queryClient.setQueryData<Workspace>(options.queryKey, (workspace) => {
-      if (!workspace) return workspace;
-      const lists = {
-        pending: workspace.statements.pending.filter((row) => row.id !== statement.id),
-        approved: workspace.statements.approved.filter((row) => row.id !== statement.id),
-        hidden: workspace.statements.hidden.filter((row) => row.id !== statement.id),
-      };
-      lists[status] = [...lists[status], {...statement, moderation: status}];
-      return {...workspace, statements: lists};
-    });
+    queryClient.setQueryData<Workspace>(options.queryKey, moveInWorkspace(statement, status));
+    refreshContent(queryClient, conversationId, data.conversation.slug, {updatedStatements: true});
   }
 
 
@@ -168,6 +185,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
       <div className="admin-page">
         <h1>{msg('admin-shell-moderation')}</h1>
         <AdminTabStrip label={msg('admin-shell-moderation')} tabs={tabs} current="queue" />
+        <p className="admin-note">{msg('admin-moderation-queue-help')}</p>
 
         <div className="admin-toolbar">
           {/* Not a labelled group: the three positions are three toggle buttons, each
@@ -205,6 +223,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
             {entries.map(({row: statement, depth, context}) => (
               <QueueRow
                 key={statement.id}
+                now={now}
                 conversationId={conversationId}
                 statement={statement}
                 depth={depth}
@@ -220,10 +239,6 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
           // nothing approved.
           <p className="admin-empty" ref={emptyRef} tabIndex={-1}>{msg(EMPTY[position])}</p>
         )}
-
-        {/* The waiting time on each row would need a timestamp the statements endpoint does
-            not return today; the moderation log lists decisions, not arrivals. */}
-        <AdminComing what="how long each statement has been waiting" issue={664} />
       </div>
     </AdminShell>
   );

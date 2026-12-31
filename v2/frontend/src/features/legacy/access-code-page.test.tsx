@@ -216,6 +216,7 @@ test.each([
   {name: 'the site-wide rate limit', answer: refusal('rate_limited', 429), shown: '(voucher-error-unknown)', kept: true},
   {name: 'an expired session', answer: refusal('csrf_failed', 400), shown: '(voucher-error-unknown)', kept: true},
   {name: 'a server error', answer: refusal('internal_error', 500), shown: '(voucher-error-unknown)', kept: true},
+  {name: 'read-only', answer: refusal('read_only', 503), shown: '(read-only-error)', kept: true},
   {name: 'maintenance', answer: refusal('maintenance', 503), shown: '(maintenance-error)', kept: true},
 ])('typed, refused: $name', async ({answer, shown, kept}) => {
   renderAsQqx();

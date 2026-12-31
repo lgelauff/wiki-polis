@@ -42,7 +42,7 @@ const args = (pro: number, con: number) => ({
   against: Array.from({length: con}, (_, index) => `Against ${index + 1}.`),
 });
 
-// #4 (id 2) and #9 (id 3) split most evenly; id 1 does not split. Ids 1 and 3 gained support.
+// #4 (id 2) and #9 (id 3) split most evenly; id 1 does not split. Agreement rose on id 1 only.
 const statements = [
   statement(1, 7, tally(16, 2, 2), 12, args(5, 1)),
   statement(2, 4, tally(8, 4, 8)),
@@ -156,13 +156,25 @@ test('opinion groups sit in the landscape, marked experimental', async () => {
   expect(within(part).getByText('(report-groups-experimental-note)')).toBeInTheDocument();
 });
 
-test('Highlights: statements that gained support, largest first, and the opinion groups', async () => {
-  renderReport();
+test('Highlights: statements whose agreement rose by 10 points or more, largest first, and the opinion groups', async () => {
+  const rise = (id: number, number: number, before: ReturnType<typeof tally>, after: ReturnType<typeof tally>, shift: number | null = null) =>
+    ({...statement(id, number, after, shift), initial: before});
+  // With the section about people who answered in both rounds on the page, too.
+  const answerChanges = [{featuredStatementId: 1, belowFloor: false, counts: [[10, 0, 0], [0, 5, 0], [5, 0, 10]]}];
+  renderReport({...base, answerChanges, statements: [
+    rise(1, 7, tally(50, 0, 50), tally(60, 0, 40)),
+    rise(2, 4, tally(50, 0, 50), tally(59, 0, 41), 20),  // 9 points: left out, whatever the tested shift says
+    rise(3, 9, tally(30, 0, 70), tally(65, 0, 35)),
+    rise(4, 2, tally(80, 0, 20), tally(50, 0, 50)),
+    {...rise(5, 1, tally(10, 0, 90), tally(90, 0, 10)), initial: {counts: null, percentages: null, belowFloor: true}},
+  ]});
   const part = await sectionOf('report-hl-heading');
   const items = [...part.querySelectorAll('.report-hl-list > li')];
 
-  const gained = items.find((item) => item.textContent!.includes('(report-hl-gained: 2)'))!;
-  expect([...gained.querySelectorAll('tbody th .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 10)', '(report-statement-number: 8)']);
+  const risen = items.find((item) => item.textContent!.includes('(report-hl-risen: 2, 10)'))!;
+  expect([...risen.querySelectorAll('tbody th .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 10)', '(report-statement-number: 8)']);
+  // It compares everyone in each round, as the statement cards do.
+  expect(within(risen as HTMLElement).getByRole('link', {name: /\(report-hl-details\)/})).toHaveAttribute('href', '#report-responses');
   const groups = items.find((item) => item.textContent!.includes('(report-hl-groups: 2,'))!;
   expect(groups).toHaveTextContent('(report-groups-experimental)');
   expect(within(groups as HTMLElement).getByRole('link', {name: /\(report-hl-details\)/})).toHaveAttribute('href', '#report-groups');
@@ -171,10 +183,37 @@ test('Highlights: statements that gained support, largest first, and the opinion
   ]);
 });
 
-test('Highlights say so when no statement gained support, and leave groups out without them', async () => {
-  renderReport({...base, opinionGroups: [], statements: base.statements.map((each) => ({...each, agreementShift: null}))});
+test('Highlights: the rest of a long list of rises is in the statement cards', async () => {
+  const answerChanges = [{featuredStatementId: 1, belowFloor: false, counts: [[10, 0, 0], [0, 5, 0], [5, 0, 10]]}];
+  renderReport({...base, answerChanges, statements: [1, 2, 3, 4].map((id) => ({...statement(id, id, tally(80, 0, 20)), initial: tally(20, 0, 80)}))});
+  const part = await sectionOf('report-hl-heading');
+  const risen = [...part.querySelectorAll<HTMLElement>('.report-hl-list > li')].find((item) => item.textContent!.includes('(report-hl-risen: 4, 10)'))!;
+  expect(within(risen).getByRole('link', {name: '(report-hl-more: 1)'})).toHaveAttribute('href', '#report-responses');
+});
+
+test('Highlights in a preview, where percentages are ranges, leave out the rise in agreement', async () => {
+  const band = (lower: number) => ({lower, upper: lower + 10});
+  const banded = (agree: number) => ({counts: null, belowFloor: false, percentages: {agree: band(agree), pass: band(0), disagree: band(50)}});
+  renderReport({...base, publication: 'preview', statements: base.statements.map((each) => ({...each, initial: banded(30), informed: banded(40)}))});
   const part = await sectionOf('report-hl-heading');
 
-  expect(within(part).getByText('(report-hl-gained-none)')).toBeInTheDocument();
+  expect(part.textContent).not.toContain('(report-hl-risen');
+});
+
+test('Highlights say so when agreement rose by 10 points on no statement, and leave groups out without them', async () => {
+  renderReport({...base, opinionGroups: [], statements: base.statements.map((each) => ({...each, informed: each.initial}))});
+  const part = await sectionOf('report-hl-heading');
+
+  expect(within(part).getByText('(report-hl-risen-none: 10)')).toBeInTheDocument();
   expect(part.textContent).not.toContain('(report-hl-groups');
+});
+
+test('with minimums lowered on staging a small box in the landscape shows its count (#741)', async () => {
+  const lowerMinimums = {responses: 3, groupMembers: 3, smallCount: 1, intermediateParticipants: 3, ownResponses: 3};
+  renderReport({...base, dataAvailability: {...base.dataAvailability, lowerMinimums}});
+  const part = await sectionOf('report-landscape-heading');
+
+  const cells = [...part.querySelectorAll('td.lens-cell')] as HTMLElement[];
+  expect(cells.some((cell) => cell.textContent!.includes('results-count-under'))).toBe(false);
+  expect(cells[1]).toHaveTextContent('(conv-participant-count: 3)');
 });

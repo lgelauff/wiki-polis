@@ -3,11 +3,17 @@ import {http, HttpResponse} from 'msw';
 import type {components} from '../api/schema';
 import catalogue from '../../../i18n/en.json';
 
+export const emptyFeaturedAdvice: components['schemas']['AdminFeaturedWorkspace']['guidance']['advice'] = {
+  minimumResponses: 10, clearMajorityPercent: 70, marginPoints: 10,
+  clearMajority: [], strongMajority: [], divided: [],
+};
+
 type Role = 'moderator' | 'organizer';
 
 function lifecycleFixture(schedule = {canSchedule: true, scheduledAt: null as string | null, targetKey: null as string | null, targetLabel: null as string | null, frozen: false}): components['schemas']['AdminLifecycle'] {
   return {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: schedule.scheduledAt && !schedule.frozen ? 'scheduled' : 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
+    labels: [], automaticLabels: {phases: [], sizes: null},
     operator: {roleLabel: 'Global admin'},
     phase: {linear: true, currentIndex: 0, activeKeys: ['preparation'], steps: [
       {key: 'preparation', label: 'Preparation', effect: 'Configure and seed the conversation.', state: 'current'},
@@ -22,7 +28,7 @@ function lifecycleFixture(schedule = {canSchedule: true, scheduledAt: null as st
     schedule,
     publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
     statistics: {upstreamUnavailable: false, groups: [{key: 'preparation', label: 'Preparation', tiles: []}], informedVoting: null},
-    counts: {participants: 12, openFlags: 1, featuredStatements: 4}, capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
+    counts: {participants: 12, openFlags: 1, featuredStatements: 4}, capabilities: {advancePhase: true, pause: true, publish: false, endParticipation: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
     links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
   };
 }
@@ -45,12 +51,18 @@ function statementWorkspaceFixture(
   };
 }
 
+export const dashboardFixture: components['schemas']['DashboardDetails'] = {
+  listing: 'normal', phases: ['preparation'], organizers: [], joined: 0,
+  respondents: null, responses: null, lastActionDate: null, codeUse: null,
+};
+
 /** `selfId` marks that participant's row as the caller's own (`self`), as the server does. */
 export function adminCatalogFixture(
   includeNewAdmin = false, selfId: number | null = null,
 ): components['schemas']['AdminCatalog'] {
   return {
-    conversations: [{id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z', links: {participant: '/c/community-strategy', manage: '/admin/conversations/7'}}],
+    labels: [],
+    conversations: [{dashboard: dashboardFixture, labels: [], automaticLabels: {phases: [], sizes: null}, id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z', links: {participant: '/c/community-strategy', manage: '/admin/conversations/7'}}],
     configuredAdmins: ['Config admin'],
     globalAdmins: [
       {participantId: 1, username: 'adminuser', self: selfId === 1},
@@ -72,6 +84,7 @@ export function phaseAdvanceFixture(
   const receipt = {
       transition: {sourceKey: 'preparation', targetKey: 'submission', targetLabel: 'Explore', phase6Created: false, phase6SyncMessage: null, visibilitySynced: true},
       lifecycle: {
+        labels: [], automaticLabels: {phases: [], sizes: null},
         conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
         operator: {roleLabel: 'Global admin'},
         phase: {linear: true, currentIndex: 1, activeKeys: ['submission'], steps: [{key: 'preparation', label: 'Preparation', effect: 'Configure and seed the conversation.', state: 'completed'}, {key: 'submission', label: 'Explore', effect: 'Participants submit and vote on statements.', state: 'current'}, {key: 'public_results', label: 'Report', effect: 'Prepare and publish final results.', state: 'upcoming'}], transition: null, phase6Setup: null, advancedControls: [{key: 'submission', label: 'Explore', effect: 'Participants submit and vote on statements.', active: true, requiresInitialization: false, initialized: true}]},
@@ -79,7 +92,7 @@ export function phaseAdvanceFixture(
         publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
         statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}], informedVoting: null},
         counts: {participants: 12, openFlags: 1, featuredStatements: 4},
-        capabilities: {advancePhase: false, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
+        capabilities: {advancePhase: false, pause: true, publish: false, endParticipation: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
         links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
       },
   } as components['schemas']['AdminPhaseAdvanceReceipt'];
@@ -124,9 +137,10 @@ export const testPolicies = [
 
 export const handlers = [
   http.get(new URL('/api/v1/admin/eligibility-policies', globalThis.location.origin).toString(), () => HttpResponse.json({data: {available: true, configured: true, policies: testPolicies}})),
+  http.get(new URL('/api/v1/admin/tasks', globalThis.location.origin).toString(), () => HttpResponse.json({data: {}})),
   http.get(new URL('/api/v1/admin', globalThis.location.origin).toString(), () => HttpResponse.json({data: adminCatalogFixture()})),
   http.get(new URL('/api/v1/admin/home', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversations: [{id: 7, title: 'Community strategy', role: 'Organizer', status: 'active', openFlags: 1, pendingStatements: 2, links: {overview: '/admin/conversations/7'}}],
+    conversations: [{labels: [], automaticLabels: {phases: [], sizes: null}, id: 7, title: 'Community strategy', role: 'Organizer', status: 'active', openFlags: 1, pendingStatements: 2, links: {overview: '/admin/conversations/7'}}],
     links: {self: '/api/v1/admin/home', siteAdminDashboard: null},
   }})),
   http.post(new URL('/api/v1/admin/conversations', globalThis.location.origin).toString(), () => HttpResponse.json({data: {conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'}, links: {manage: '/admin/conversations/7', catalog: '/api/v1/admin'}}}, {status: 201})),
@@ -140,9 +154,9 @@ export const handlers = [
   }),
   http.get(new URL('/api/v1/admin/conversations/7/featured-statements', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
-    selected: [{featuredId: 61, statementId: 12, text: 'An approved seed statement.', systemSuggested: true, provenance: null, arguments: [{id: 71, side: 'pro', body: 'A useful supporting argument.', proposerPseudonym: 'quiet-otter', hidden: false, createdAt: '2026-08-13T10:00:00Z'}]}],
+    selected: [{featuredId: 61, statementId: 12, text: 'An approved seed statement.', hidden: false, systemSuggested: true, provenance: null, arguments: [{id: 71, side: 'pro', body: 'A useful supporting argument.', proposerPseudonym: 'quiet-otter', hidden: false, createdAt: '2026-08-13T10:00:00Z'}]}],
     candidates: [{statementId: 13, text: 'A candidate preserving another viewpoint.', seed: false, votes: {agree: null, pass: null, disagree: null, total: 6, agreementPercent: null, agreementMarked: false}, provenance: null}],
-    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
+    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice}, capabilities: {manage: true, correctText: false},
     links: {self: '/api/v1/admin/conversations/7/featured-statements', lifecycle: '/admin/conversations/7'},
   }})),
   http.put(new URL('/api/v1/admin/conversations/7/featured-statements/:statementId', globalThis.location.origin).toString(), ({params}) => HttpResponse.json({data: {featuredId: 62, statementId: Number(params.statementId), changed: true, links: {featured: '/api/v1/admin/conversations/7/featured-statements'}}})),
@@ -202,6 +216,10 @@ export const handlers = [
       tiers: [{key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5}}, {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8}}, {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12}}],
     }}});
   }),
+  http.get(new URL('/api/v1/admin/conversations/7/activity', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    points: [{day: '2026-08-01', joined: 12, explore: {responded: 7, responses: 45}, informed: null}],
+    informedVisible: false, events: [],
+  }})),
   http.get(new URL('/api/v1/admin/conversations/7', globalThis.location.origin).toString(), () => HttpResponse.json({data: lifecycleFixture()})),
   http.put(new URL('/api/v1/admin/conversations/7/schedule', globalThis.location.origin).toString(), async ({request}) => {
     const body = await request.json() as {scheduledAt: string | null; frozen: boolean};
@@ -404,6 +422,19 @@ export const handlers = [
     },
   ),
   http.get(
+    new URL('/api/v1/feature-preferences', globalThis.location.origin).toString(),
+    () => HttpResponse.json({data: {
+      groupRewordings: {default: false, choice: null},
+      writingTips: {default: true, choice: null},
+      statementChecks: {default: true, choice: null},
+      nextStatementTip: {default: true, choice: null},
+      rewordTip: {default: true, choice: null},
+      proposeTip: {default: true, choice: null},
+      argumentsTip: {default: true, choice: null},
+      reportTip: {default: true, choice: null},
+    }}),
+  ),
+  http.get(
     new URL('/api/v1/session', globalThis.location.origin).toString(),
     () => HttpResponse.json({
       data: {
@@ -580,6 +611,7 @@ export const handlers = [
       state: 'ready',
       participantCount: 12,
       smallSample: true,
+      breakingPoints: [],
       consensus: [
         {choice: 'agree', statement: 'Shared maintenance matters.', percentage: {lower: 80, upper: 90}},
         {choice: 'disagree', statement: 'Centralize every budget.', percentage: {lower: 60, upper: 70}},
@@ -926,11 +958,7 @@ export const handlers = [
   http.post(
     new URL('/api/v1/conversations/community-strategy/flags', globalThis.location.origin).toString(),
     async ({request}) => {
-      const body = await request.json() as {
-        contentType: 'statement' | 'argument';
-        targetId: number;
-        category: 'personal_attack' | 'privacy' | 'off_topic' | 'other';
-      };
+      const body = await request.json() as components['schemas']['CreateContentFlagRequest'];
       return HttpResponse.json({
         data: {
           ...body,

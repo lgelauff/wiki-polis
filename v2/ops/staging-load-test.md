@@ -5,6 +5,11 @@
 > **connection-churn avoidance**, and end-to-end **latency/throughput under real network +
 > TLS to the VPS**. Output: a go / no-go for ~1000 participants, plus the pool/thread numbers.
 
+> ⚠️ **The load generator doesn't work against the current app** (checked in the code on
+> 2026-12-21). `synthetic_traffic.py` calls the `/proxy/particiapi/…` and
+> `/c/<slug>/statements/new` routes, which were removed with the old frontend. It has to be
+> moved to `/api/v1/*` before this plan can be run ([#130](https://github.com/lgelauff/wiki-polis/issues/130)).
+
 ## Why staging, not local
 
 A local run understates the change because loopback has ~no per-connection cost (no TLS, no
@@ -28,7 +33,10 @@ real server. This plan measures those.
 
 1. **Deploy the scaling branch** to `wiki-polis-dev` (`bash ~/wiki-polis/deploy.sh <branch>`).
 2. **Install the threaded uWSGI config** on the staging tool: copy `v2/ops/uwsgi.ini` to
-   `~/www/python/uwsgi.ini`, then `toolforge webservice restart` (raise pod memory too:
+   `~/www/python/uwsgi.ini`. After [cutover](webservice-jobs.md), set the memory
+   and CPU in `~/webservice.yaml` and reload the definition or run
+   `toolforge jobs restart webservice` for an unchanged definition.
+   On a legacy tool use `toolforge webservice restart` (raise pod memory too:
    `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`).
 3. **Fix already in place:** the soak-submit coverage check (#130) — so `submit` is exercised
    and a run where it silently 401/404s fails loudly.

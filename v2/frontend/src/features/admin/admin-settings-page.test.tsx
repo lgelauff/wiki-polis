@@ -433,7 +433,7 @@ test('a list without the default policy leaves the picker empty', async () => {
   // The list is there -- "no eligibility check" and the two other policies are offered --
   // and none of them was chosen.
   fireEvent.click(box);
-  expect(await screen.findAllByRole('option')).toHaveLength(1 + (testPolicies.length - 1));
+  expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(1 + (testPolicies.length - 1));
   expect(box).toHaveValue('');
   await saveNarrowing(sent);
 
@@ -935,29 +935,18 @@ test('Basics carries the texts, the topic size and the CC0 line', async () => {
   expect(screen.queryByRole('group', {name: 'Who can take part'})).toBeNull();
 });
 
-test('Basics names the one thing that is not built yet', async () => {
-  serve(settings);
+test('Basics shows the independent language and approval of the selected wiki', async () => {
+  serve({...settings, conversation: {...settings.conversation,
+    homeWiki: 'metawiki', homeLanguage: 'fr', argumentTarget: 7,
+    wikiOptions: [{id: 'metawiki', approved: false}, {id: 'nlwiki', approved: true}],
+  }});
   renderPage('basics');
-
-  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  // Scoped to the page: the console frame carries two "Also coming" lines of its own
-  // (#477), both outside <main>.
-  const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(1);
-  expect(lines.map((line) => line.textContent)).toEqual([
-    'Also coming: the language the consultation is written in — not available yet (#513)',
-  ]);
-  for (const line of lines) {
-    // A control whose value nothing reads is not a control: muted like the frame's own
-    // lines, in English, and nothing to tab into.
-    expect(line).toHaveClass('admin-shell__coming');
-    expect(line).toHaveAttribute('lang', 'en');
-    // Not inside a control, and not itself focusable. `<main tabindex="-1">` is the frame's
-    // skip target, not a control these lines live in.
-    expect(line.closest('a, button')).toBeNull();
-    expect(line).not.toHaveAttribute('tabindex');
-    expect(line.parentElement?.closest('a, button, [tabindex]:not(main)')).toBeNull();
-  }
+  const wiki = await screen.findByRole('combobox', {name: 'Home wiki'});
+  expect(screen.getByText('Automated reminders are off until this wiki approves them.')).toBeVisible();
+  fireEvent.change(wiki, {target: {value: 'nlwiki'}});
+  expect(screen.getByText('Automated reminders are approved on this wiki.')).toBeVisible();
+  expect(screen.getByLabelText('Home language code')).toHaveValue('fr');
+  expect(screen.getByLabelText('Target number of arguments per featured statement')).toHaveValue(7);
 });
 
 const STATEMENTS_URL = new URL(
@@ -1004,8 +993,9 @@ test('Basics has one Save button, at the bottom, and the Approval section has no
 
   await screen.findByRole('radio', {name: /^Moderate every statement/}, {timeout: 10_000});
   const buttons = within(screen.getByRole('main')).getAllByRole('button');
-  expect(buttons.map((button) => button.textContent)).toEqual(['Save']);
-  const save = buttons[0]!;
+  expect(buttons.map((button) => button.textContent)).toEqual(['Download saved configuration', 'Save']);
+  expect(buttons[0]).toHaveAttribute('type', 'button');
+  const save = buttons[1]!;
   // Every control on the tab is in the one form the Save submits, and none comes after it.
   const form = save.closest('form');
   expect(form).not.toBeNull();

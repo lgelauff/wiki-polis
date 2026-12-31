@@ -1,5 +1,11 @@
 # Deployment Guide
 
+For each tool, check whether `~/.wiki-polis-jobs-webservice` exists first.
+Follow [Webservice jobs](ops/webservice-jobs.md) for staging cutover, the
+replacement template, logs, status, resource limits and rollback. Existing
+tools use their original service until the owner completes the cutover.
+The interactive Python debug shell is still needed for initial setup.
+
 wiki-polis v2 runs as two separate services:
 
 ```
@@ -331,9 +337,10 @@ A successful response returns JSON with a `uid`. Store the email and password in
 
 ### Embedding sidecar (optional, for semantic similarity)
 
-The semantic-similarity sidecar runs on the VPS as a separate container and is consumed
-by future Flask statement-submission code. It is intentionally not a Toolforge
-dependency.
+The semantic-similarity sidecar runs on the VPS as a separate container. The Flask app
+uses it for one thing: scoring how close a rewording is to its original. It is optional and
+intentionally not a Toolforge dependency: without it the app uses a simpler built-in score.
+The check for similar existing statements never uses the sidecar.
 
 ```bash
 cd ~/wiki-polis/v2/embedding_sidecar
@@ -341,9 +348,14 @@ docker-compose -f docker-compose.embedding.yaml up -d --build
 curl -fsS http://127.0.0.1:8015/health
 ```
 
-Expose it only on loopback or the private Docker/VPS network. When the Flask integration
-lands, set `EMBEDDING_SIDECAR_URL` to the internal URL (for example
-`http://<vps-private-ip>:8015` if Toolforge must reach it over the private network).
+Expose it only on loopback or the private Docker/VPS network. To use it, set
+`STATEMENT_SIMILARITY_URL` on Toolforge to the full address of its similarity endpoint,
+for example `http://<vps-private-ip>:8015/similarity`. The compose file publishes the port on
+loopback only. For Toolforge to reach it, change `127.0.0.1:8015:8015` to
+`<vps-private-ip>:8015:8015` in `docker-compose.embedding.yaml`, recreate the container, and
+allow the port only from Toolforge. Once the address is set, every submitted rewording is sent
+to the sidecar; participants are asked to confirm one only when
+`STATEMENT_DERIVATIVE_MIN_SIMILARITY` is set too (see the variables below).
 The HTTP contract is documented in `embedding_sidecar/README.md`.
 
 ### Backups
@@ -444,7 +456,12 @@ The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (r
 ```bash
 # on the tool account (after `become wiki-polis`, and again after `become wiki-polis-dev`)
 cp ~/wiki-polis/v2/ops/uwsgi.ini ~/www/python/uwsgi.ini
-cd ~ && toolforge webservice restart
+cd ~
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs show webservice && toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
@@ -460,7 +477,7 @@ If the first command prints anything but `0`, or the second prints nothing, the 
 
 This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
 
-The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with the load test** (`synthetic_traffic.py`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (raise with `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
+The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with a load test** (`synthetic_traffic.py` is out of date and must be moved to `/api/v1` first, see `ops/staging-load-test.md`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (set `mem` and `cpu` in `~/webservice.yaml` on a jobs service). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
 
 Opening a connection to Polis Postgres is limited to 5 seconds (`POLIS_PG_CONNECT_TIMEOUT`, in seconds), for every Polis Postgres read. Without it an unreachable database host holds each request for the system's TCP timeout. A `connect_timeout` written in `POLIS_DATABASE_URL` itself takes precedence.
 
@@ -562,6 +579,8 @@ exit
 
 # start from the bastion
 cd ~   # webservice commands must run from home directory
+# Legacy provisioning only. For a prepared jobs service use
+# toolforge jobs load ~/webservice.yaml instead (see the cutover guide).
 toolforge webservice python3.13 start
 ```
 
@@ -713,13 +732,11 @@ moves the file, which is not normally needed.
 
 ## Ongoing deploys
 
-> **Budget four to five minutes.** `deploy.sh` is not instant and gives little output
-> while it works, so it reads as hung when it is not. Most of the time is the React
-> build: on a Toolforge bastion there is no `npm`, so the script opens an ephemeral
-> `node20` runtime shell and runs `npm ci` plus `npm run build` inside it. Dependency
-> sync, `toolforge jobs load` and the webservice restart account for the rest.
-> When the lock files are unchanged, the installs are skipped (see
-> [Skipped installs](#skipped-installs) below) and only the build itself remains.
+> Allow several minutes. The script prints timings for each step. A Node 22 job
+> runs the build, skipping the install when its inputs match the recorded stamp.
+> Python dependencies, any requested migration, scheduled jobs and the restart
+> are measured separately. See [staging measurements](ops/webservice-jobs.md#timing-a-staging-deploy)
+> for the owner-only rehearsal, including the first anonymous browser load.
 >
 > Wait it out rather than interrupting — a deploy killed midway can leave dependencies
 > synced against a revision whose assets were never built. The `--expect` guard only
@@ -741,7 +758,11 @@ If the deploy includes database migrations, run them **before** restarting (see 
 source ~/wiki-polis/v2/ops/toolforge-account-guard.sh || exit 1
 wiki_polis_require_tool_account 'manual webservice restart' || exit 1
 cd ~   # webservice commands must run from home directory
-toolforge webservice restart
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs show webservice && toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 Or use the deploy script (which handles all steps):
@@ -777,6 +798,17 @@ directly instead of temporarily changing `origin`:
 ```bash
 bash ~/wiki-polis/deploy.sh --pr 303 --expect 94fda38
 ```
+
+To go back to an earlier commit, pass its SHA (7 to 40 characters). A branch on GitHub must
+contain it:
+
+```bash
+bash ~/wiki-polis/deploy.sh 94fda38
+```
+
+This works for commits whose own `deploy.sh` knows it, because the script restarts itself from
+the checked-out revision. For an older commit the script stops before it changes anything:
+create a branch at that commit on GitHub and deploy the branch.
 
 The script fetches with pruning and validates `--expect` before installing
 dependencies, building assets, running migrations, or restarting the service. A
@@ -840,37 +872,47 @@ a revision with a new migration was deployed without `--migrate`, or its migrati
 scheduled transitions stay silently paused until the database is at head: run
 `deploy.sh --migrate` again.
 
-The script also builds the React frontend on every deploy. When `npm` is available it builds
-directly; on a Toolforge bastion, where application runtimes are intentionally absent, it
-automatically opens an ephemeral `node20` runtime shell and builds there. Toolforge mounts the
-tool's shared home directory into that shell, so the resulting `v2/static/spa` assets are ready
-for the Python webservice restart. No manual npm or partial-deployment recovery step is needed.
+Without `--migrate`, `deploy.sh` first asks the database which migration it is at, in a
+one-off job (`v2/ops/check_migrations.py`). If the revision has migrations that have not run,
+it stops before the build and the restart: make a dump and run it again with `--migrate`. A
+database ahead of the code (a rollback of only the code) passes.
 
-### Node 20 build shell (2026-10-23)
+### Frontend build and serving jobs
 
-A Node security release on 2026-10-20 (relayed via a WMCS notice) fixed Node 22.23.4, 24.22.1
-and 26.12.1. Node 20 reached end of life in April 2026 and gets no fix, so the `node20` shell
-that `deploy.sh` opens stays below the patched versions. Toolforge only offers the runtimes WMCS
-ships: on 2026-10-23 its registry had `toolforge-node20-*` images and no node22 or node24 ones.
-Last checked on 2026-10-23; #536 part a (2026-12) did not check again and kept `node20`.
-Check on the bastion with `toolforge jobs images`, which lists the available runtime images.
+Both existing services and [webservice jobs](ops/webservice-jobs.md) run
+`v2/bin/build-spa.sh` as a one-off `node22` job with 2 GiB and shared home.
+Check `toolforge jobs images` and quota on staging before using this path.
+The build runs TypeScript and Vite, so it needs the locked development dependencies.
+The job writes to `v2/frontend/dist/spa-next`, not to the live files. After the build, the
+migration and the scheduled jobs, `deploy.sh` moves that folder to `v2/static/spa` and restarts
+at once. A failed job or missing completion file stops the deploy before that, so visitors keep
+the old frontend. The replaced build is kept in `v2/frontend/dist/spa-previous`, and its files
+are copied along once for pages that are still open. If the restart command fails, the script
+puts the previous build back.
 
-The exposure is limited because the shell is **build-only**: it runs `v2/bin/build-spa.sh`
-(`npm ci` unless the lock file is unchanged, then `npm run build`) with the tool's home mounted, and exits. It starts no server
-process, listens on no port and handles no user input. Its only outside input is the npm
-registry download, pinned by the integrity hashes in `v2/frontend/package-lock.json`. The app
-itself is served by the Python webservice. CI (`.github/workflows/test.yml`) builds and tests
+The owner controls the webservice cutover on each tool. Only the serving process
+changes then. The script keeps the legacy restart command until the marker
+is present because a jobs restart silently succeeds when the job does not exist.
+After cutover use `toolforge jobs show webservice` and `toolforge jobs logs webservice`
+to check status and logs. Interactive setup still uses the legacy debug shell.
+
+### Node 22 build image
+
+WMCS added the `node22` image on 2026-11-04
+([T443499](https://phabricator.wikimedia.org/T443499)) and decides which 22.x it has. The Node
+security release of 2026-10-20 fixed 22.23.4. To see the version, open the shell with
+`toolforge webservice --backend=kubernetes node22 shell`, run `node --version` in it, then `exit`.
+The job is build-only: it starts no server process and handles no user input. CI builds and tests
 with the exact patched Node 24.22.1.
 
-Switch `deploy.sh` (and `v2/tests/test_deploy_script.py`) to a node22 or node24 runtime as soon as
-WMCS ships one for Toolforge with a patched Node. The build needs Node `^20.19.0 || >=22.12.0`
-(vite's `engines` range).
+The build needs Node 22.12.0 or later (vite's `engines` range). The strictest 22.x range in the lock
+file is 22.22.2 (jsdom, tests only); on an older 22.x, `npm ci` warns about it but does not stop.
 
 ### Buildservice status
 
 Toolforge buildservice has been evaluated but is **not** the default deploy path. The
-repo still contains legacy top-level Flask files while the live app is under `v2/`, so a
-root buildpack/Procfile migration could accidentally build the wrong app. Use the
+live app is under `v2/`, not at the repository root, so a build must be given that folder
+explicitly. Use the
 current `python3.13` webservice flow until a staging pilot with an explicit `v2/`
 Dockerfile/build context passes. See `ops/toolforge-buildservice.md`.
 
@@ -878,32 +920,22 @@ Dockerfile/build context passes. See `ops/toolforge-buildservice.md`.
 
 ## Database migrations
 
-There are two ways to run Alembic migrations. **The supported path is `bash ~/wiki-polis/deploy.sh --migrate`** (see below) — it handles the environment for you. The manual webservice-shell path is documented after it as a fallback / for ad-hoc upgrades.
-
-The underlying constraint: `toolforge envvars` (including `DATABASE_URL`) are injected into the webservice pod, not into bastion sessions, **and** the app's production startup runs checks (TRUSTED_HOSTS, distributed rate-limit storage) that also depend on pod-only values. So a bare `flask db upgrade` on the bastion fails twice over — first on `DATABASE_URL`, then on those startup checks.
+Use `bash ~/wiki-polis/deploy.sh --migrate` on the bastion. The one-off
+Python job receives Toolforge envvars directly, including `DATABASE_URL`.
+Use the manual debug shell below only for diagnosis or a supervised fallback.
 
 ### `deploy.sh --migrate` and `MIGRATION_MODE`
 
-`deploy.sh --migrate` runs the migration from the bastion by:
-1. **Loading all Toolforge envvars** into the environment dynamically (so `DATABASE_URL` etc. are present — no hard-coded list to maintain).
-2. Running `MIGRATION_MODE=1 flask --app app db upgrade`.
-
-**`MIGRATION_MODE=1`** tells `create_app()` to **skip the web-server-only startup checks** (TRUSTED_HOSTS, RATELIMIT_STORAGE_URI / key / identity secret) that require Kubernetes-injected values unavailable on the bastion. It has **no effect on which code runs** — migrations only touch the database — so it is safe and is the intended way to migrate outside the pod. (It is also handy when running the test suite or any one-off Flask command on a machine without the full production env.)
-
-```bash
-# from the bastion, as the wiki-polis tool
-bash ~/wiki-polis/deploy.sh --migrate
-```
-
-### Manual path (fallback)
-
-Run inside the webservice shell, where pod envvars are present (here you do **not** set `MIGRATION_MODE` — the real env satisfies the checks):
+The one-off job runs `MIGRATION_MODE=1 flask --app app db upgrade` using
+the shared Python 3.13 venv. This skips web-only checks for trusted hosts and
+rate limiting in the migration process. Never set migration mode for the serving
+app. No per-secret calls, value parsing, or exports on the bastion are needed.
 
 ### Migration history
 
-Ordered chain (oldest → newest); the current head is `d3e4f5a6b7c8`. Run `flask --app app db upgrade` to apply everything up to the head — you do not apply these individually.
+Ordered chain (oldest → newest); the current head is `dfc92a465b81`. Run `flask --app app db upgrade` to apply everything up to the head — you do not apply these individually.
 
-The chain is linear except for one fork: rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
+The chain is linear except for one fork (rows 28 onwards are linear again): rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
 
 | Order | Revision | Description |
 |---|---|---|
@@ -934,9 +966,37 @@ The chain is linear except for one fork: rows 25 and 26 both descend from row 24
 | 25 | `b0c1d2e3f4a5` | ↳ *Branch A.* Adds gated-process access settings to `conversations` (`gated`, `gating_type`, `announce`, `information`, `results_shared`, `show_usernames`, `access_request_text`) and `conversation_invites` (`mw_user_id`, `invited_by`); migrates legacy admission and backfills invites (PR #427). |
 | 26 | `6a7090c4c5d7` | ↳ *Branch B.* Adds `participants.account_kind` (default `wikimedia`) and `participants.conversation_id`; makes `mw_user_id`/`mw_username` nullable for voucher identities (PR #426). |
 | 27 | `c1d2e3f4a5b6` | **Merge revision** of `b0c1d2e3f4a5` + `6a7090c4c5d7` — no schema change (PR #439). |
-| 28 | `d3e4f5a6b7c8` | Adds the `voucher_batches` and `voucher_codes` tables (codes stored only as an HMAC; at most one code per participant) (PR #442). **Current head.** |
+| 28 | `d3e4f5a6b7c8` | Adds the `voucher_batches` and `voucher_codes` tables (codes stored only as an HMAC; at most one code per participant) (PR #442). |
+| 29 | `e1f2a3b4c5d6` | Stores the fixed access answers of practice (demo) consultations on every demo conversation. |
+| 30 | `a7b8c9d0e1f2` | Adds the `reminders` and `reminder_deliveries` tables, and `conversations.reminder_wiki` and `reminder_talk_names_consultation` (#577). |
+| 31 | `b8c9d0e1f2a3` | Rewrites five stored plain-text columns (arguments, ban summaries, flag notes) clean instead of HTML-escaped, and widens `arguments.body` from 280 to 1000 (#616). Dump the affected rows first (query in the migration). |
+| 32 | `c9d0e1f2a3b4` | Adds `voucher_batches.link_resume_until` (#412). |
+| 33 | `d0e1f2a3b4c5` | Adds `participations.consent_at` and `consent_version` (#517). |
+| 34 | `e2f3a4b5c6d7` | Adds the `eligibility_verdicts` table, one verdict per account and policy (#406 part a). |
+| 35 | `f3a4b5c6d7e8` | Adds the `reminder_optins` table (reminder choices per channel and message type) (#576 part b). |
+| 36 | `a5b6c7d8e9f1` | Adds the `reminder_mail_states` table (accounts wiki-mail cannot reach: one talk-page note, then a pause) and the delivery status `delayed_not_emailable`; widens `reminder_deliveries.status` to 32 (#579). |
+| 37 | `b6c7d8e9f0a1` | Adds `reminders.staff_run`: a staff run counts as a reminder of its own (#576). |
+| 38 | `c7d8e9f0a1b2` | Adds `conversations.reminder_channels`, chosen by the organizer. |
+| 39 | `d8e9f0a1b2c3` | Adds `conversations.new_statements_closed` (#304 part a). |
+| 40 | `ec8d7db6715c` | Adds `conversations.short_title` (#688). |
+| 41 | `e9f0a1b2c3d4` | Adds the `statement_revisions` table (corrections of featured statements) (#600). |
+| 42 | `9461d309d17e` | Rewrites stored introduction and closing texts from HTML to Markdown (#631 part a). **On a database below this row, check first:** `flask --app app db upgrade e9f0a1b2c3d4`, then `flask --app app markdown-check` (read-only); fix the texts it lists, then upgrade to the head. |
+| 43 | `4a0816c3d9e2` | Adds the `copied_statements` table (where a duplicated consultation's statements came from) (#408). |
+| 44 | `b759c0de0001` | Adds the `published_reports` table (the report as stored at publication) (#759). |
+| 45 | `ab304e3a79cd` | Adds `conversations.scheduled_close_statements` (close new statements 24 hours before a scheduled end of Explore) (#304). |
+| 46 | `ab287f1a900d` | Adds the category `unclear` to `content_flags.category` (#287). |
+| 47 | `ab677fe19a0d` | Adds the `feature_preferences` table (optional interface settings per account) (#677). |
+| 48 | `89f1bace2d47` | Adds the `consultation_labels`, `conversation_labels` and `consultation_counts` tables (#499, #500). |
+| 49 | `c2714e8fb3a0` | Adds the `dashboard_preferences` table, and `conversations.code_entries_accepted` and `code_entries_invalid` (#664). |
+| 50 | `71bca1ea23d4` | Adds the `consultation_requests` table (requests to organize a consultation) (#291). |
+| 51 | `d87e5a4509ba` | Adds `consultation_counts.generation` and makes the counts and `taken_at` nullable, so an attempt without counts can be kept (#500). |
+| 52 | `2a67bade013c` | Adds the `reminder_wiki_approvals` and `reminder_mail_slots` tables (#725, #589). |
+| 53 | `47f2e65ab09c` | Adds the `recognition_links` table (#486). |
+| 54 | `b84afc5812ad` | Adds the `published_report_pdfs` table (one public PDF per report version) (#766). |
+| 55 | `dfc92a465b81` | Adds `published_reports.pdf_last_attempt_at` (#766). |
+| 56 | `c1d766ab40e2` | Adds `published_reports.withdrawn_at` (earlier report versions a site admin withdrew) (#766). Undoing it makes those versions public again. **Current head.** |
 
-Verify the live head with `flask --app app db current`; confirm it matches `d3e4f5a6b7c8` after deploying. When new migrations land, append them here. `flask --app app db heads` must print exactly one revision; if it prints two, parallel branches have each added a migration and a merge revision (`flask --app app db merge -m "..." <head1> <head2>`) is needed before deploying.
+Verify the live head with `flask --app app db current` and confirm it matches the last row of the table after deploying. When new migrations land, append them here. `flask --app app db heads` must print exactly one revision; if it prints two, parallel branches have each added a migration and a merge revision (`flask --app app db merge -m "..." <head1> <head2>`) is needed before deploying.
 
 > **If `db upgrade`/`db stamp` ever fails with `Can't locate revision identified by '...'`:** the live `alembic_version` table is stamped at a revision that no longer exists in this chain — almost certainly a squashed/renamed migration from a branch that was reconciled differently than what actually got deployed (this happened once, 2026-07-10, after a long-overdue big-bang deploy). Diagnose with `flask --app app db history` and compare against the table above to find where the live stamp actually sits in the *real* chain, then re-point it with `flask --app app db stamp --purge <correct-revision>` (`--purge` is required — a plain `stamp` still tries to resolve the invalid current value and fails the same way) before running `db upgrade` again. Back up any table a skipped/renamed migration touches first.
 
@@ -950,7 +1010,7 @@ ls ~/wiki-polis/v2/migrations/versions/
 
 If there are new files since the last deploy, run the migration steps below before restarting.
 
-### Run migrations
+### Run migrations manually in the legacy debug shell
 
 ```bash
 # On the Toolforge bastion, verify the active account before opening the migration shell.
@@ -961,7 +1021,7 @@ wiki_polis_require_tool_account 'manual database migration' || exit 1
 toolforge webservice python3.13 shell
 
 # Step 2 — activate the venv (flask is not on PATH by default)
-source /data/project/wiki-polis/www/python/venv/bin/activate
+source ~/www/python/venv/bin/activate
 
 # Step 3 — run the migration from the app directory
 cd ~/wiki-polis/v2
@@ -989,7 +1049,11 @@ Run this from the **bastion** (not inside the webservice shell):
 source ~/wiki-polis/v2/ops/toolforge-account-guard.sh || exit 1
 wiki_polis_require_tool_account 'manual post-migration restart' || exit 1
 cd ~
-toolforge webservice restart
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs show webservice && toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 ### Verify
@@ -1002,6 +1066,31 @@ tail -50 /data/project/wiki-polis/uwsgi.log | grep -v lseek
 
 ### If something goes wrong — rollback
 
+**A downgrade can delete data.** For example, undoing `b84afc5812ad` drops all stored
+report PDFs, and undoing `b759c0de0001` drops all stored reports and their earlier versions. Read the migration's docstring first and dump the
+tables it touches. Often rolling back only the code is enough; the docstring says when the
+downgrade is needed too.
+
+**Rolling back only the code to a revision without `ab287f1a900d`** ("unclear" as a reason to flag
+a statement, #287): the older code cannot read such a flag, and the moderation flags of that
+consultation do not open. Leave the schema as it is. Right after the older code is live (until
+then new "unclear" flags can still come in), move these flags to "other"; the reason stays in the
+note. On the bastion, with the Toolforge envvars loaded and the venv active, in `v2/`:
+
+```bash
+MIGRATION_MODE=1 flask --app app shell <<'PY'
+from db import db
+from sqlalchemy import text
+moved = db.session.execute(text(
+    "UPDATE content_flags SET detail = CONCAT('Unclear wording', COALESCE(CONCAT(': ', detail), '')), "
+    "category = 'other' WHERE category = 'unclear'"))
+db.session.commit()
+print('flags moved:', moved.rowcount)
+PY
+```
+
+Going forward again later needs nothing extra; these flags stay under "other".
+
 To undo the last migration:
 
 ```bash
@@ -1010,7 +1099,7 @@ source ~/wiki-polis/v2/ops/toolforge-account-guard.sh || exit 1
 wiki_polis_require_tool_account 'manual database rollback' || exit 1
 
 toolforge webservice python3.13 shell
-source /data/project/wiki-polis/www/python/venv/bin/activate
+source ~/www/python/venv/bin/activate
 cd ~/wiki-polis/v2
 flask --app app db downgrade   # rolls back one step
 exit
@@ -1018,7 +1107,7 @@ exit
 
 Then revert the code change and follow the guarded restart steps above.
 
-Rolling back the code with `deploy.sh` (an older branch, commit or `--pr`) needs nothing extra for
+Rolling back the code with `deploy.sh` (an older branch, [commit](#ongoing-deploys) or `--pr`) needs nothing extra for
 the install stamps (see [Skipped installs](#skipped-installs)). If the older revision has other
 lock files, its dependencies are installed as on any deploy. If it predates #536, its own
 `deploy.sh` runs and installs its requirements without updating the stamp; the next deploy of a
@@ -1030,7 +1119,7 @@ what is installed likewise forces a full install on the next deploy.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `RuntimeError: DATABASE_URL is not set` | Running `flask` on the bastion shell without exporting envvars | Use `deploy.sh --migrate`, or export manually (see below) |
-| `flask: command not found` | Venv not activated | `source /data/project/wiki-polis/www/python/venv/bin/activate` |
+| `flask: command not found` | Venv not activated | `source ~/www/python/venv/bin/activate` |
 | `Error: No such command 'db'` | Wrong working directory or FLASK_APP not set | `cd ~/wiki-polis/v2` first, then `flask --app app db upgrade` |
 | `No such file or directory: .../activate` | Wrong venv path | Run `find /data/project/wiki-polis -name activate -path "*/venv/*"` to find the real path |
 
@@ -1073,7 +1162,7 @@ export DATABASE_URL
 | `pip install` breaks uWSGI | Always install inside `toolforge webservice python3.13 shell` |
 | OAuth callback fails silently | `uwsgi.ini` must have `[uwsgi]` section header + `buffer-size = 65536`; without the header uWSGI ignores the file |
 | `webservice restart` fails | Must run from `~`, not from inside the repo |
-| Frontend build dies with "JavaScript heap out of memory" in the `node20` shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
+| Frontend build dies with "JavaScript heap out of memory" in the Node shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, the site still runs the old version: run `deploy.sh` again |
 | A change to `deploy.sh` itself had no effect on the deploy that brought it | bash keeps reading the copy of the script it started with. `deploy.sh` now notices when the checkout changed it and restarts itself once (`DEPLOY_REEXEC=1`), pinned to the same revision with `--expect` |
 | `error: Your local changes to the following files would be overwritten by checkout: v2/frontend/src/api/schema.ts` | The frontend build regenerates that tracked file in place (`api:generate`). `deploy.sh` now restores it before switching revisions. Any other file named in that message is a local edit: commit, stash or discard it by hand, then deploy again |
 | No SQLite CLI on Toolforge | Use `python3 -c 'import sqlite3; ...'` if needed |
@@ -1113,7 +1202,16 @@ export DATABASE_URL
 | `LOKI_QUEUE_SIZE` | optional | Async log shipping queue size; default `1000` |
 | `LOKI_TIMEOUT` | optional | Loki POST timeout in seconds; default `2.0` |
 | `WIKI_POLIS_ENV` | optional | Environment label for logs and staging-only operational gates, e.g. `staging` or `prod` |
-| `EMBEDDING_SIDECAR_URL` | future optional | Internal URL for the VPS embedding sidecar once semantic similarity is wired |
+| `STAGING_LOWER_REPORT_MINIMUMS` | no, staging only | Lowers the report's minimums for testing with a few users (#741): a figure from 3 responses, an opinion group from 3 members, intermediate opinion groups and the answer-pair tables from 3 participants (25 in production), a participant's own cross tables from 3 own responses (10), and no "fewer than 5" in the tables per opinion group, the flows' small moves or the opinion landscape's small boxes. Read only when the app runs as staging (`TOOL_NAME=wiki-polis-dev`, `WIKI_POLIS_ENV=staging`, or the staging host in `TRUSTED_HOSTS`); production ignores it, and `TOOL_NAME=wiki-polis` or `WIKI_POLIS_ENV=prod`/`production` switches it off whatever else is set. Any true value (`1`, `true`) switches it on at the next restart. Every results page and stored report built with it carries a "Test settings" banner. A report published while it was on keeps the lowered figures in its stored copy until a site admin regenerates it |
+| `STATEMENT_SIMILARITY_URL` | optional | Full URL of the embedding sidecar's similarity endpoint, for example `http://<vps-private-ip>:8015/similarity`. Used only to score a rewording against its original. Unset or unreachable → the built-in score. (`EMBEDDING_SIDECAR_URL` is read only by the smoke test `microservice_smoke.py`, not by the app) |
+| `STATEMENT_SIMILARITY_TIMEOUT` | optional | Seconds to wait for the sidecar; default `1.5` |
+| `STATEMENT_DERIVATIVE_MIN_SIMILARITY` | optional | Below this score (0 to 1) a participant is asked to confirm a suggested rewording; default `0` = off |
+| `STATEMENT_DUPLICATE_MIN_SIMILARITY` | optional | From this score on, the check before submitting shows the participant a similar existing statement; advice only; default `0` = off. Uses the built-in comparison, never the sidecar |
+| `STATEMENT_SIBLING_MIN_SIMILARITY` | optional | The same, for a rewording compared with other rewordings of the same statement; default `0` = off. Uses the built-in comparison, never the sidecar |
+| `XID_HASH_SECRET` | recommended (prod) | Key for the participant identifier sent to the voting service. Unset → `SECRET_KEY` is used. It is used only when an account is first seen: existing accounts keep the identifier they have |
+| `PHASE6_RESULTS_CACHE_TTL` | optional | Seconds that result figures are kept in memory; default `30` |
+| `TOOLSDB_POOL_TIMEOUT` | optional | Seconds to wait for a free ToolsDB connection; default `10` |
+| `POLIS_PG_FALLBACK_MAX` | optional | Most Polis Postgres connections opened outside the pool when it is full; default: the pool size (`POLIS_PG_POOL_MAXCONN`) |
 | `DEV_LOGIN_USER` | dev only | Bypasses OAuth in local dev; never set in production |
 | `DEV_FAKE_LOGIN` | dev only | Set to `1` to show hardcoded test-user badges on the home page; never set in production |
 | `STAGING_DEV_TOKEN` | staging only | HMAC secret for `/dev/login/<username>?token=...` on `wiki-polis-dev`; never set on production |

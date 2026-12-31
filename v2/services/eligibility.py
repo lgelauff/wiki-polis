@@ -43,6 +43,7 @@ log carries the participant id, not the username.
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import re
 
 import requests
 from flask import current_app
@@ -50,6 +51,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from db import EligibilityVerdict, db
+from logging_setup import ELIGIBILITY_CALLS
 
 VERDICTS = ('eligible', 'not_eligible', 'indeterminate')
 REFUSAL_REUSE = timedelta(hours=1)
@@ -150,8 +152,21 @@ def _retry_after_header(response) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _log_id(value) -> str:
+    """Only log bounded rule and policy identifiers, never upstream prose."""
+    return value if isinstance(value, str) and re.fullmatch(r'[a-zA-Z0-9._:-]{1,80}', value) else 'unknown'
+
+
+def _metric_ids(unmeasured: list[dict]) -> str:
+    return ','.join(dict.fromkeys(_log_id(rule['metric']) for rule in unmeasured)) or 'unknown'
+
+
 def _log_failure(policy_id, *, status=None, exception_class=None, retry_after=None) -> None:
     """Log only diagnostics that cannot identify the Wikimedia account."""
+    policy_id = _log_id(policy_id)
+    # Retry-After can be arbitrary upstream text. Only log numeric delays.
+    if not (isinstance(retry_after, str) and re.fullmatch('[0-9]{1,10}', retry_after)):
+        retry_after = None
     if status is not None:
         current_app.logger.error(
             'eligibility check failed policy=%s status=%s retry_after=%s',
@@ -165,20 +180,14 @@ def _log_failure(policy_id, *, status=None, exception_class=None, retry_after=No
 
 
 def _log_indeterminate(policy_id: str, participant_id: int, unmeasured: list[dict],
-                       kept: str | None = None) -> None:
-    metrics = []
-    for rule in unmeasured:
-        if rule['metric'] and rule['metric'] not in metrics:
-            metrics.append(rule['metric'])
-    if kept:
-        current_app.logger.warning(
-            'eligibility re-check indeterminate, kept %s policy=%s participant_id=%s '
-            'metrics=%s', kept, policy_id, participant_id, ','.join(metrics) or 'unknown',
-        )
-        return
+                       *, conversation_id: int | None, kept: str | None = None) -> None:
+    # The cache is shared across consultations. Only record the one that made
+    # the live request. Reusing the verdict elsewhere is not another failure.
+    action = f're-check indeterminate, kept {kept}' if kept else 'check indeterminate'
     current_app.logger.warning(
-        'eligibility check indeterminate policy=%s participant_id=%s metrics=%s',
-        policy_id, participant_id, ','.join(metrics) or 'unknown',
+        'eligibility %s policy=%s participant_id=%s metrics=%s',
+        action, _log_id(policy_id), participant_id, _metric_ids(unmeasured),
+        extra={'conversation_id': conversation_id},
     )
 
 
@@ -307,7 +316,7 @@ def _save(row: EligibilityVerdict, now: datetime) -> None:
 def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent: str,
                       now: datetime | None = None, keep_last: bool = False,
                       ask: bool = True, cap_kept: bool = True,
-                      admit_fresh: bool = True) -> Decision:
+                      admit_fresh: bool = True, conversation_id: int | None = None) -> Decision:
     """Return the decision for ``participant`` under ``policy_id``, asking canivote if due.
 
     ``keep_last``: when canivote cannot answer now (a failed call, ``retry_at`` or the
@@ -348,6 +357,18 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     row = claimed
     payload, retry_delay = _ask_canivote(base_url, participant.mw_username, policy_id,
                                          user_agent, now)
+    # Exactly one anonymous record per actual upstream call, after all cache,
+    # claim and backoff exits. Count both kinds of conclusive answer together.
+    inconclusive = payload is not None and payload['verdict'] == 'indeterminate'
+    kept = inconclusive and keep_last and row.verdict == 'eligible'
+    criteria = payload.get('criteria') if payload is not None else None
+    unmeasured = _rules(criteria, None)
+    outcome = 'failed' if payload is None else 'indeterminate' if inconclusive else 'conclusive'
+    ELIGIBILITY_CALLS.info(
+        'eligibility live policy=%s outcome=%s kept=%d metrics=%s',
+        _log_id(policy_id), outcome, kept, _metric_ids(unmeasured) if inconclusive else '-',
+        extra={'conversation_id': conversation_id},
+    )
     row.attempted_at = now
     if payload is None:
         # Keep whatever verdict the row holds; only the attempt and the wait move.
@@ -356,25 +377,25 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         _save(row, now)
         return decision
 
-    criteria = payload.get('criteria')
-    if keep_last and row.verdict == 'eligible' and payload['verdict'] == 'indeterminate':
+    if kept:
         # R10 (owner, 2026-12-08): for someone who has joined and was eligible,
         # "could not measure a rule" is a failed re-check, not a new verdict. The
         # eligible verdict stays; the next try is the hourly re-check.
         row.retry_at = now + REFUSAL_REUSE
         decision = _last_or_unavailable(row, keep_last, now, cap_kept)
-        _log_indeterminate(policy_id, participant.id, _rules(criteria, None),
-                           kept='eligible')
+        _log_indeterminate(policy_id, participant.id, unmeasured,
+                           conversation_id=conversation_id, kept='eligible')
         _save(row, now)
         return decision
     row.verdict = payload['verdict']
     row.failed_rules = _rules(criteria, False)
-    row.unmeasured_rules = _rules(criteria, None)
+    row.unmeasured_rules = unmeasured
     row.checked_at = now
     row.retry_at = None
     decision = _decision(row)
     if row.verdict == 'indeterminate':
-        _log_indeterminate(policy_id, participant.id, row.unmeasured_rules)
+        _log_indeterminate(policy_id, participant.id, row.unmeasured_rules,
+                           conversation_id=conversation_id)
     _save(row, now)
     return decision
 

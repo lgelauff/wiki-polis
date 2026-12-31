@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from db import FLAG_CATEGORIES, ContentFlag, Conversation, Participation, db
+from db import FLAG_CATEGORIES, FLAG_CONTENT_TYPES, ContentFlag, Conversation, Participation, db
 from services.text_rules import clean_note
 
 
@@ -16,12 +16,19 @@ class FlagResult:
     created: bool
 
 
+def valid_flag_category(content_type, category) -> bool:
+    # Feedback on a statement's wording is available before or after any vote.
+    # It never records or implies a particular choice (#287).
+    return (content_type in FLAG_CONTENT_TYPES and category in FLAG_CATEGORIES
+            and (category != 'unclear' or content_type == 'statement'))
+
+
 def submit_content_flag(
     *, conversation: Conversation, participation: Participation,
     content_type: str, target_id: int, category: str, detail: str | None,
     audit,
 ) -> FlagResult:
-    if content_type not in {'statement', 'argument'} or category not in FLAG_CATEGORIES:
+    if not valid_flag_category(content_type, category):
         raise InvalidFlag()
     clean_detail = clean_note(detail)
     if category == 'other' and not clean_detail:

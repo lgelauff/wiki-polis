@@ -77,9 +77,11 @@ def test_lists_only_the_callers_consultations_with_role_status_and_open_flags(cl
     # Newest first; only the two consultations the caller holds a role in.
     assert data['conversations'] == [
         {'id': moderated.id, 'title': 'Title moderated', 'role': 'Moderator', 'status': 'paused',
+         'labels': [], 'automaticLabels': {'phases': [], 'sizes': None},
          'openFlags': 2, 'pendingStatements': None,
          'links': {'overview': f'/admin/conversations/{moderated.id}'}},
         {'id': organized.id, 'title': 'Title organized', 'role': 'Organizer', 'status': 'active',
+         'labels': [], 'automaticLabels': {'phases': [], 'sizes': None},
          'openFlags': 0, 'pendingStatements': None,
          'links': {'overview': f'/admin/conversations/{organized.id}'}},
     ]
@@ -386,3 +388,54 @@ def test_a_practice_session_is_unauthorized(client, demo_is_global_admin):
 
     assert response.status_code == 401
     assert response.get_json()['error']['code'] == 'unauthorized'
+
+
+def test_admin_tasks_are_scoped_to_the_actual_role_and_stage(client, participant):
+    from db import FeaturedStatement
+
+    selecting = _conversation('selecting', phase_personal_results=True)
+    ready = _conversation('ready', phase_personal_results=True)
+    review = _conversation('review', phase_public_results=True)
+    moderate = _conversation('moderate', phase_public_results=True)
+    paused = _conversation('paused', paused=True, phase_public_results=True)
+    advanced = _conversation('advanced', phase_submission=True, phase_public_results=True)
+    other = _conversation('other', phase_public_results=True)
+    for conv in (ready, review, paused, advanced):
+        _role(participant, conv, 'organizer')
+    for conv in (selecting, moderate):
+        _role(participant, conv, 'moderator')
+    db.session.add(FeaturedStatement(conversation_id=ready.id, polis_statement_id=0,
+                                    confirmed_by_admin=True))
+    db.session.commit()
+    login(client, 'testuser')
+    rows = {row['id']: row for row in client.get(HOME).json['data']['conversations']}
+    assert other.id not in rows
+    assert rows[selecting.id]['nextAction'] == 'featured'
+    assert rows[ready.id]['nextAction'] == 'readiness'
+    assert rows[review.id]['nextAction'] == 'report'
+    for conv in (moderate, paused, advanced):
+        assert 'nextAction' not in rows[conv.id]
+    assert client.get('/api/v1/admin/tasks').status_code == 403
+
+
+def test_site_tasks_use_one_bulk_count_and_return_only_aggregate_signals(admin_client, participant):
+    due = datetime(2026, 12, 14, 14, 30)
+    active = _conversation('scheduled', phase_submission=True, scheduled_transition_at=due,
+                           scheduled_transition_target='featured_selection')
+    frozen = _conversation('frozen', phase_submission=True, scheduled_transition_at=due,
+                           scheduled_transition_target='featured_selection',
+                           scheduled_transition_frozen=True)
+    archived = _conversation('archived', active=False)
+    _flag(active, participant)
+    _flag(archived, participant)
+    fake = _fake_polis({active.polis_id: 3, frozen.polis_id: 0})
+    with patch('app._polis_server_client', return_value=fake):
+        response = admin_client.get('/api/v1/admin/tasks')
+    assert response.status_code == 200 and response.cache_control.no_store
+    fake.get_pending_statement_counts.assert_called_once()
+    assert set(fake.get_pending_statement_counts.call_args.args[0]) == {active.polis_id, frozen.polis_id}
+    assert response.json['data'] == {
+        str(active.id): {'pendingStatements': 3, 'openFlags': 1, 'scheduledAt': '2026-12-14T14:30:00Z'},
+        str(frozen.id): {'pendingStatements': 0, 'openFlags': 0},
+        str(archived.id): {'pendingStatements': None, 'openFlags': 1},
+    }

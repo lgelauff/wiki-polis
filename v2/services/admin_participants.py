@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import joinedload
 
-from db import (ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, Conversation, ConversationBan,
+from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Argument, ArgumentVote, Conversation, ConversationBan,
                 ConversationInvite, EligibilityVerdict, FeaturedStatement, Participant,
                 Participation, db)
 from services.access import conversation_gating_type, is_gated_conversation
@@ -21,6 +21,13 @@ def _utc_iso(value) -> str | None:
         return None
     aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+# Keep the roster API's integer contract. A moderator-only row names a Participation,
+# never a Participant: account ids also appear next to names in the roles API. Tag
+# membership keys outside the 32-bit account id range so a stale tab after a role
+# change cannot inadvertently ban a different person. Both fit exactly in JS numbers.
+_MEMBERSHIP_TAG = 1 << 32
 
 
 def is_code_account(participant: Participant, conversation_id: int) -> bool:
@@ -148,11 +155,18 @@ class AdminParticipantRow:
     # Progress on the featured statements in the informed opinion phase (#690), counted as
     # the person's own screen counts it; None before that phase or when it cannot be read.
     informed_progress: dict | None = None
+    roles: tuple[str, ...] = ()
 
     def to_api(self, *, include_username: bool = True,
                can_withdraw_access: bool = False) -> dict:
         data = self._base_api(include_username=include_username,
                               can_withdraw_access=can_withdraw_access)
+        # A code batch and a redemption day can single out a pseudonym (#544).
+        if self.participant.account_kind != ACCOUNT_KIND_VOUCHER:
+            data['joinedOn'] = _utc_day(self.participation.accepted_at)
+        # Even the role name can identify the only organizer on a consultation.
+        if include_username and self.roles:
+            data['roles'] = sorted(self.roles)
         # Labels go to organizers and site admins only (owner, 2026-12-09, B5-10): the same
         # viewers who get the username. A moderator's row has no such key at all, so a
         # pseudonym is never tied to an eligibility fact.
@@ -169,7 +183,8 @@ class AdminParticipantRow:
     def _base_api(self, *, include_username: bool, can_withdraw_access: bool) -> dict:
         progress = self.statement_progress
         return {
-            'participantId': self.participant.id,
+            'participantId': (self.participant.id if include_username
+                              else _MEMBERSHIP_TAG + self.participation.id),
             # Null for a moderator-only viewer: moderators know people by the pseudonym
             # they take part under, never by their Wikimedia account (owner decision,
             # 2026-10-08). Organizers and site admins keep the username.
@@ -302,13 +317,21 @@ def build_admin_participant_roster(
     answered_by_subject = None
     votable: set[int] = set()
     if informed_started and polis_pg_configured:
-        votable = votable_statement_ids(conversation.id)
-        answered_by_subject = polis_client.get_voted_statements_for_participants(
-            conversation.phase6_polis_conversation_id, list(progress_subjects.values()),
-        )
+        hidden = polis_client.get_hidden_statement_ids([conversation.polis_id])
+        if hidden is not None:
+            votable = votable_statement_ids(
+                conversation.id, hidden_tids=hidden.get(conversation.polis_id, set()))
+            answered_by_subject = polis_client.get_voted_statements_for_participants(
+                conversation.phase6_polis_conversation_id, list(progress_subjects.values()),
+            )
     informed_progress_unavailable = (
         informed_started and polis_pg_configured and answered_by_subject is None
     )
+    roles = {}
+    for account, role in db.session.query(AdminRole.participant_id, AdminRole.role).filter_by(
+        conversation_id=conversation.id,
+    ):
+        roles.setdefault(account, []).append(role)
     active_bans = {
         ban.participant_id: ban
         for ban in ConversationBan.query.filter_by(
@@ -366,6 +389,7 @@ def build_admin_participant_roster(
             eligibility=eligibility,
             rules_not_met=rules_not_met,
             informed_progress=informed,
+            roles=tuple(roles.get(participation.participant_id, ())),
         ))
     return AdminParticipantRoster(
         conversation=conversation,
@@ -413,7 +437,7 @@ def withdraw_participant_access(
 
 @dataclass(frozen=True)
 class ParticipantAccessResult:
-    participant_id: int
+    roster_key: int
     banned: bool
     changed: bool
     changed_at: datetime | None
@@ -421,22 +445,24 @@ class ParticipantAccessResult:
 
 
 def set_participant_access(
-    *, conversation: Conversation, participant_id: int, banned: bool,
-    summary: str | None, actor: Participant | None, audit,
+    *, conversation: Conversation, roster_key: int, banned: bool,
+    summary: str | None, actor: Participant | None, audit, by_account: bool,
 ) -> ParticipantAccessResult:
-    """Replace one participant's ban state, safely replaying identical requests."""
+    """Resolve the same roster key the caller can see, then replace the ban state."""
+    target = roster_key if by_account else roster_key - _MEMBERSHIP_TAG
+    if not 0 < target < _MEMBERSHIP_TAG:
+        raise ParticipantNotInConversation()
+    key = Participation.participant_id if by_account else Participation.id
     participation = (
         Participation.query
-        .filter_by(
-            conversation_id=conversation.id,
-            participant_id=participant_id,
-        )
+        .filter(Participation.conversation_id == conversation.id, key == target)
         .with_for_update()
         .first()
     )
     if participation is None:
         raise ParticipantNotInConversation()
 
+    participant_id = participation.participant_id
     active_ban = ConversationBan.query.filter_by(
         conversation_id=conversation.id,
         participant_id=participant_id,
@@ -483,7 +509,7 @@ def set_participant_access(
     if not changed and active_ban is not None:
         changed_at = active_ban.created_at
     return ParticipantAccessResult(
-        participant_id=participant_id,
+        roster_key=roster_key,
         banned=banned,
         changed=changed,
         changed_at=changed_at,

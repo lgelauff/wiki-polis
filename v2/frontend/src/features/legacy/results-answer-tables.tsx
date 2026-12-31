@@ -3,6 +3,7 @@ import {useId, useState, type CSSProperties} from 'react';
 import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {smallCountLimit} from './report-flows';
 import {mostDivisive} from './report-sections';
 import {answerLabel} from './results-support-line';
 
@@ -19,17 +20,16 @@ function tableAnswerLabel(msg: ReturnType<typeof useMessage>, choice: Choice) {
 /** The order of rows and columns the server uses for each table shape. */
 const GRID = ['agree', 'pass', 'disagree'] as const;
 const QUADRANTS = ['agree', 'disagree'] as const;
-/** In the opinion landscape a box of fewer people shows "fewer than" this (#729). */
-const SMALL_BOX = 5;
 
 /** A cross table of answers as an HTML table, which is its own text equivalent. `own` is
  *  the viewer's own cell (row answer, column answer), marked by a label and a border.
  *  Before close each cell is a band of ten points, after close a whole percent. `shaded`
  *  is the opinion landscape's grid (#729): each box in a neutral grey as dark as its share,
- *  and a box of 1-4 people as "fewer than 5", without its share. */
-function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = false}: {
+ *  and a box of 1-4 people as "fewer than 5", without its share. `smallBox` is that 5 (#729),
+ *  lowered on staging only (#741, ``smallCountLimit``). */
+function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = false, smallBox}: {
   table: Table; order: readonly Choice[]; label: string; rowTitle: string; columnTitle: string;
-  own: readonly [Choice, Choice] | null; shaded?: boolean;
+  own: readonly [Choice, Choice] | null; shaded?: boolean; smallBox: number;
 }) {
   const msg = useMessage();
   const locale = useLocale();
@@ -50,12 +50,12 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = 
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
           const count = table.counts?.[row]?.[column];
-          const small = shaded && count !== undefined && count > 0 && count < SMALL_BOX;
+          const small = shaded && count !== undefined && count > 0 && count < smallBox;
           const share = table.percentages![row]![column]!;
           const style = shaded && !small && typeof share === 'number' ? {'--share': share} as CSSProperties : undefined;
           return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}${shaded ? ' lens-cell--shaded' : ''}`} style={style}>
             {small
-              ? <span className="lens-cell-share">{msg('results-count-under', formatCount(locale, SMALL_BOX))}</span>
+              ? <span className="lens-cell-share">{msg('results-count-under', formatCount(locale, smallBox))}</span>
               : <>
                 <span className="lens-cell-share">{format(share)}</span>
                 {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', count!)}</span>}
@@ -76,6 +76,27 @@ function useBaseText() {
     : msg('results-participant-range', formatCount(base));
 }
 
+/** The pair a reader without own answers opens on: the shown pair whose quadrants are
+ *  closest to a quarter each, ties by the lower ids, as the server picks it for such a
+ *  reader (answer_views.build_answer_pairs). Reads the exact counts, or the percentages
+ *  where there are none. Null when no pair is shown. */
+export function evenestPair(view: NonNullable<Report['answerPairs']>) {
+  let best: {a: number; b: number; distance: number; base: number} | null = null;
+  for (const pair of view.pairs) {
+    const cells = (pair.quadrants.counts ?? pair.quadrants.percentages)?.flat();
+    if (pair.quadrants.belowFloor || !cells) continue;
+    const numbers = cells.map((cell) => typeof cell === 'number' ? cell : (cell.lower + cell.upper) / 2);
+    const base = numbers.reduce((sum, cell) => sum + cell, 0);
+    if (base <= 0) continue;
+    // The distance from a quarter each is distance / (4 * base); compared crosswise, so
+    // whole counts compare exactly.
+    const distance = numbers.reduce((sum, cell) => sum + Math.abs(4 * cell - base), 0);
+    const order = best === null ? -1 : distance * best.base - best.distance * base || pair.a - best.a || pair.b - best.b;
+    if (order < 0) best = {a: pair.a, b: pair.b, distance, base};
+  }
+  return best && {a: best.a, b: best.b};
+}
+
 /** Two featured statements against each other in the informed opinion round (#229). The
  *  server sends this only where the consultation is large enough; the viewer's own cell
  *  comes from their own answers on the statement rows, when the server sent those.
@@ -92,8 +113,16 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
   const divisive = landscape ? mostDivisive(report).flatMap((statement) => statement.featuredStatementId ?? []) : [];
   const split = divisive.length > 1 && offered.has(`${divisive[0]}:${divisive[1]}`) ? {a: divisive[0]!, b: divisive[1]!} : null;
   const first = split ?? view?.default ?? view?.pairs[0] ?? null;
-  const [rows, setRows] = useState<number | null>(first?.a ?? null);
-  const [columns, setColumns] = useState<number | null>(first?.b ?? null);
+  // Until the reader picks a pair the view follows `first`, so a report drawn again
+  // without the reader's own answers (#327) also opens on its own default.
+  // A pair that is no longer in a refreshed report is dropped too.
+  const [chosen, setPicked] = useState<{rows: number; columns: number} | null>(null);
+  const picked = chosen && view?.pairs.some((pair) => (pair.a === chosen.rows && pair.b === chosen.columns)
+    || (pair.a === chosen.columns && pair.b === chosen.rows)) ? chosen : null;
+  const rows = picked?.rows ?? first?.a ?? null;
+  const columns = picked?.columns ?? first?.b ?? null;
+  const setRows = (value: number) => setPicked({rows: value, columns: columns!});
+  const setColumns = (value: number) => setPicked({rows: rows!, columns: value});
   const [withPass, setWithPass] = useState(false);
   if (!view || rows === null || columns === null) return null;
   const ids = new Set(view.pairs.flatMap((pair) => [pair.a, pair.b]));
@@ -130,7 +159,7 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
       {table.base === null
         ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
-          <AnswerTable table={table} order={order} label={heading} own={own} shaded={landscape}
+          <AnswerTable table={table} order={order} label={heading} own={own} shaded={landscape} smallBox={smallCountLimit(report)}
             rowTitle={byId.get(rows)?.statement ?? ''} columnTitle={byId.get(columns)?.statement ?? ''} />
           <p className="muted lens-note">{withPass && !landscape
             ? msg('results-lens-pair-base-grid', baseText(table.base))

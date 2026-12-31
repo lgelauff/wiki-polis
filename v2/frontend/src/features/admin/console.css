@@ -40,6 +40,21 @@
   line-height: 1.5;
 }
 
+/* The site's dark palette, under the console's own names (#721). */
+@media screen and (forced-colors: none) {
+  :root[data-theme="dark"] .admin-shell {
+    --focus: var(--success);
+    --accent: var(--success);
+    --shell-ink: var(--ink);
+    --shell-body: var(--body);
+    --shell-muted: var(--muted);
+    --shell-line: var(--hairline);
+    --shell-sunken: var(--bg);
+    --shell-surface: var(--surface);
+    --shell-danger: var(--danger);
+  }
+}
+
 /* The maintenance banner (#619) sits between the top bar and the body: a row of its own, so it
    takes its text's height and the body keeps the stretching row. */
 .admin-shell:has(> .maintenance-banner) {
@@ -217,6 +232,29 @@
   background: var(--shell-sunken);
   border-inline-end: 1px solid var(--shell-line);
   min-block-size: 100%;
+}
+
+.admin-shell__consultations {
+  overflow-wrap: anywhere;
+}
+
+.admin-shell__consultations summary {
+  cursor: pointer;
+  padding-block: .5rem;
+  font-weight: 600;
+}
+
+.admin-shell__consultations ul {
+  max-block-size: 15rem;
+  overflow-y: auto;
+  list-style: none;
+  padding: .25rem;
+  margin: 0;
+}
+
+.admin-shell__consultations a {
+  display: block;
+  padding-block: .375rem;
 }
 
 .admin-shell__mark {
@@ -470,6 +508,154 @@
   font-size: 13px;
 }
 
+
+/* Overview history. Both plots share a chronological axis and the same event
+   guides. The votes use their own scale so a large round keeps the people legible. */
+.admin-shell .admin-activity p {
+  margin-block: .5rem;
+}
+
+.admin-shell .activity-scroll {
+  overflow-x: auto;
+  padding-block: .5rem;
+}
+
+.admin-shell .activity-charts {
+  min-inline-size: 19rem;
+  margin-inline: 4.5rem 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .activity-legend,
+.admin-shell .activity-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+}
+
+.admin-shell .activity-legend {
+  margin-block: .5rem 1rem;
+}
+
+.admin-shell .activity-legend span::before {
+  content: '';
+  display: inline-block;
+  inline-size: 1.5rem;
+  margin-inline-end: .5rem;
+  border-block-start: 3px solid var(--accent);
+  vertical-align: middle;
+}
+
+.admin-shell .activity-legend span + span::before {
+  border-block-start: 3px dashed var(--shell-ink);
+}
+
+.admin-shell .activity-plot,
+.admin-shell .activity-axis {
+  position: relative;
+}
+
+.admin-shell .activity-plot {
+  block-size: 7rem;
+  margin-block-end: 1.25rem;
+  border-block: 1px solid var(--shell-line);
+}
+
+.admin-shell .activity-plot span {
+  position: absolute;
+  inset-inline-end: calc(100% + .5rem);
+  inset-block-start: 0;
+  transform: translateY(-50%);
+}
+
+.admin-shell .activity-plot span:last-of-type {
+  inset-block-start: 100%;
+}
+
+.admin-shell .activity-plot svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  fill: none;
+}
+
+.admin-shell .activity-plot :is(path, line) {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--shell-line);
+}
+
+.admin-shell .activity-plot path {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.admin-shell .activity-plot path + path {
+  stroke: var(--shell-ink);
+  stroke-dasharray: 6 4;
+}
+
+.admin-shell .activity-axis {
+  block-size: 2.5rem;
+}
+
+.admin-shell .admin-activity .activity-marker {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 0;
+  min-inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--shell-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-shell .activity-marker:is([aria-expanded="true"], :hover) {
+  background: var(--accent);
+  color: var(--shell-surface);
+}
+
+.admin-shell .activity-popup {
+  position: absolute;
+  inset-block-end: calc(100% + .25rem);
+  z-index: 1;
+  inline-size: min(100%, 22rem);
+  max-block-size: 11rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  padding: .75rem;
+  border: 1px solid var(--shell-line);
+  border-radius: .5rem;
+  background: var(--shell-surface);
+}
+
+.admin-shell .activity-popup ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-shell .activity-popup li {
+  margin-block-start: .5rem;
+}
+
+.admin-shell .activity-dates {
+  justify-content: space-between;
+  color: var(--shell-muted);
+}
+
+.admin-shell .activity-dates span:only-child {
+  margin-inline: auto;
+}
+
+.admin-shell .admin-activity summary {
+  cursor: pointer;
+  color: var(--accent);
+}
 
 /* One list, one grid: every row of a list shares the list's three columns (text, facts,
    actions) through subgrid, so counts, facts and buttons line up from row to row whatever
@@ -913,7 +1099,7 @@
 .admin-shell .admin-page .admin-button--primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-solid);
 }
 
 /* One disabled look for every control of the console: faded, and no pointer that
@@ -931,7 +1117,8 @@
   list-style: none;
 }
 
-.admin-shell .admin-row__sub > li {
+.admin-shell .admin-row__sub > li,
+.admin-shell div.admin-row__sub {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1511,4 +1698,203 @@
   flex-basis: 100%;
   margin: 0;
   color: var(--shell-danger);
+}
+
+/* Private consultation labels (#499, #500). Shape and line style carry the kind
+   in high contrast mode too. Only the picker has a panel. */
+.admin-shell .consultation-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-block: .25rem;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .consultation-labels:empty {
+  display: none;
+}
+
+.admin-shell .consultation-label {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: .25rem;
+  box-sizing: border-box;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  max-inline-size: 100%;
+  padding: .125rem .5rem;
+  border: 1px solid;
+  border-radius: 2rem;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--shell-ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  background: var(--shell-surface);
+}
+
+.admin-shell .consultation-label svg {
+  flex: none;
+}
+
+.admin-shell button.consultation-label {
+  cursor: pointer;
+}
+
+.admin-shell button.consultation-label:hover {
+  text-decoration: underline;
+}
+
+.admin-shell .consultation-label--site_admin {
+  border-radius: 0;
+  border-width: 2px;
+}
+
+.admin-shell .consultation-label--automatic {
+  border: 1px dashed var(--shell-muted);
+  background: var(--shell-sunken);
+}
+
+.admin-shell .label-picker {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+
+.admin-shell .label-picker:has(.label-picker__panel) {
+  display: block;
+}
+
+.admin-shell .label-picker__panel {
+  box-sizing: border-box;
+  inline-size: min(16rem, 100%);
+  padding: .5rem;
+  border: 1px solid var(--shell-line);
+  border-radius: .25rem;
+}
+
+.admin-shell .label-picker input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.admin-shell .label-picker [role="menu"] {
+  max-block-size: 16rem;
+  overflow-y: auto;
+  padding: .25rem;
+}
+
+.admin-shell .label-picker [role^="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  inline-size: 100%;
+  min-block-size: 2rem;
+  padding: .25rem;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: start;
+  color: var(--accent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .label-picker [role^="menuitem"]:hover {
+  background: var(--shell-sunken);
+}
+
+.admin-shell .label-picker__check {
+  flex: 0 0 1rem;
+  block-size: 1rem;
+  border: 1px solid;
+  text-align: center;
+  line-height: 1;
+}
+
+.admin-shell .label-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  grid-column: 1 / -1;
+}
+
+.admin-shell .label-editor .admin-field {
+  min-inline-size: 0;
+  flex: 1 1 10rem;
+}
+
+/* Stack a consultation's title and controls at phone widths. Keep the table
+   headings available to assistive technology. */
+@media (max-width: 719px) {
+  .admin-shell .consultation-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
+
+  .admin-shell .admin-page .consultation-table,
+  .admin-shell .consultation-table tbody,
+  .admin-shell .consultation-row {
+    display: block;
+    min-inline-size: 0;
+  }
+
+  .admin-shell .admin-page .consultation-row td {
+    display: block;
+    overflow-wrap: anywhere;
+    padding: .25rem;
+    border-block-end: 0;
+  }
+
+  .admin-shell .consultation-row {
+    border-block-end: 1px solid var(--shell-line);
+    padding-block: .5rem;
+  }
+}
+
+.admin-shell .dashboard-details {
+  color: var(--shell-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Dashboard tasks stay grouped by consultation, including in narrow views. */
+.admin-shell .admin-tasks {
+  margin-block-end: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-shell .admin-tasks__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: .25rem 1rem;
+  border-block-end: 1px solid var(--shell-line);
+  padding-block: .5rem;
+}
+
+.admin-shell .admin-tasks li > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+@media (max-width: 719px) {
+  .admin-shell .admin-tasks__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

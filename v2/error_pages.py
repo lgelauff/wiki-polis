@@ -220,6 +220,10 @@ def maintenance_message() -> str:
     return _t('maintenance-error', _MAINTENANCE_MESSAGE)
 
 
+def read_only_message() -> str:
+    return _t('read-only-error', 'Proto is temporarily read-only. Check whether your changes were saved before trying again.')
+
+
 def _page_language() -> str:
     """The negotiated locale, or the source language outside a request."""
     try:

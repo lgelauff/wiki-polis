@@ -3,6 +3,7 @@
 from datetime import timezone
 
 from services import reporting_rules
+from services.vote_choices import POLIS_CHOICES
 
 
 def utc_iso(value) -> str | None:
@@ -32,7 +33,7 @@ def _choice(vote: int | None) -> str | None:
     read "Agreed"/"Disagreed"/"Passed": none of those match the identifiers below. The
     SPA translates the identifier, so no display text crosses the API for it.
     """
-    return {-1: 'agree', 1: 'disagree', 0: 'pass'}.get(vote) if vote is not None else None
+    return POLIS_CHOICES.get(vote) if vote is not None else None
 
 
 def _personal_delta(row: dict) -> dict | None:
@@ -97,7 +98,7 @@ def build_results_report(
     final report, and to no preliminary results or preview. A reader's own two answers
     (``personalDelta``) go with it only in that reader's own view.
     ``paired_shifts`` maps a featured statement id to its shift among the people who
-    responded in both rounds, already tested (reporting_rules.paired_shifts); the final
+    responded in both rounds (reporting_rules.measured_shifts); the final
     report shows it to every viewer, as a single number. ``contributions`` holds the
     timeline's counts (statements, arguments, responses), final report only.
 
@@ -176,9 +177,9 @@ def build_results_report(
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
     # The clear-majority list (#699): set by the last round whose tally is shown, the
-    # informed opinion round when it was held, else Explore (owner, 2026-12-18). The live
-    # preliminary view (banded, not report-shaped) lists at 70%, a band edge, so the list
-    # reveals nothing the bands do not; the final report and a preview at two thirds.
+    # informed opinion round when it was held, else Explore (owner, 2026-12-18). At 70%
+    # everywhere (owner, 2026-12-24): a band edge, so in the banded preliminary view the
+    # list reveals nothing the bands do not.
     if detailed and informed_held:
         majority_round = 'informed'
     elif detailed and report_shape:
@@ -192,7 +193,7 @@ def build_results_report(
                     int((row.get(row_key) or {}).get('n_disagree') or 0),
                     int((row.get(row_key) or {}).get('n_voters') or 0))
             for index, row in enumerate(results.get('statements', []))
-        }, banded=not report_shape)
+        })
         for index, side in sides.items():
             statements[index]['clearMajority'] = {'round': majority_round, 'side': side}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
@@ -206,6 +207,7 @@ def build_results_report(
             sources.append('informed_voting')
     groups = (opinion_groups or []) if report_shape and full_view else []
     result_filter = results.get('filter')
+    removed = len(result_filter.excluded_pids) if result_filter else 0
     links = {
         'self': self_link,
         'conversation': conversation_link,
@@ -247,7 +249,8 @@ def build_results_report(
         },
         'moderation': {
             'excludedStatements': (len(result_filter.excluded_tids) if result_filter else 0) if full_view else None,
-            'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
+            # The removal count is public after publication, even without ranked results.
+            'excludedParticipants': removed if final or full_view else None,
         },
         'statements': statements,
         'opinionGroups': groups,
@@ -282,6 +285,11 @@ def build_results_report(
         payload['context']['sources'] = sources
     if preview or (conversation.closed_at and not informed_in_route):
         payload['dataAvailability']['informedRound'] = informed_round
+    # Staging only (#741): built with lowered minimums, so the page says it is a test. Kept
+    # in the stored copy, whose figures were built with them.
+    lowered = reporting_rules.lowered_minimums()
+    if lowered:
+        payload['dataAvailability']['lowerMinimums'] = lowered
     return payload
 
 

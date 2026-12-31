@@ -37,6 +37,11 @@ def meta_statements(statement_rows, *, frozen_excluded_tids=None) -> list[dict]:
     )
 
 
+def _correction(item: dict) -> dict:
+    # Preserve the report's original wording in new snapshots. Old snapshots have none.
+    return {'originalStatement': item['originalStatement']} if 'originalStatement' in item else {}
+
+
 def overall(statements: list[dict], counts: dict, *, banded: bool) -> list[dict]:
     """The overall answers. A statement with fewer responses than the floor is withheld.
 
@@ -45,6 +50,7 @@ def overall(statements: list[dict], counts: dict, *, banded: bool) -> list[dict]
     """
     return [{
         'statement': item['text'],
+        **_correction(item),
         'tally': reporting_rules.tally(
             counts.get(item['tid'], _NO_ANSWERS), exact_counts=True, banded=banded,
         ),
@@ -68,7 +74,7 @@ def _statement_by_group(text: str, tallies: list, overall_counts: dict, *, bande
     if any(count < 0 for count in residual):
         return withheld
     checked = [*table, residual] if any(residual) else table
-    marks = reporting_rules.suppress_cells(checked)
+    marks = reporting_rules.suppress_cells(checked, min_cell=reporting_rules.min_cell())
     if marks is None:
         return withheld
     marks = marks[:len(table)]
@@ -108,9 +114,9 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
     before.
     """
     groups = math.groups if math is not None else ()
-    block = {'status': 'withheld', 'smallCountLimit': reporting_rules.MIN_CELL, 'statements': []}
+    block = {'status': 'withheld', 'smallCountLimit': reporting_rules.min_cell(), 'statements': []}
     if (participants_excluded or not groups
-            or any(group.member_count < reporting_rules.MIN_GROUP_MEMBERS for group in groups)):
+            or any(group.member_count < reporting_rules.min_group_members() for group in groups)):
         return block
     block['status'] = 'shown'
     block['statements'] = [
@@ -139,7 +145,7 @@ def to_snapshot(statements: list[dict], counts: dict, math) -> dict:
     """
     tids = [item['tid'] for item in statements]
     return {
-        'statements': [{'tid': int(item['tid']), 'text': item['text']} for item in statements],
+        'statements': [{'tid': int(item['tid']), 'text': item['text'], **_correction(item)} for item in statements],
         'counts': [{'tid': int(tid), **_saved_tally(counts[tid])}
                    for tid in tids if tid in counts],
         'groups': None if math is None else [{
@@ -162,7 +168,7 @@ def from_snapshot(data: dict) -> dict:
         (),
     )
     return {
-        'statements': [{'tid': int(item['tid']), 'text': item['text']}
+        'statements': [{'tid': int(item['tid']), 'text': item['text'], **_correction(item)}
                        for item in data.get('statements', [])],
         'counts': by_tid(data.get('counts', [])),
         'math': math,

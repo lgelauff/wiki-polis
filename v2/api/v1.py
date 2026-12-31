@@ -35,8 +35,9 @@ from services.argument_commands import (
     ContributionGateClosed, ExistingArgumentConflict, HiddenArgument,
     InvalidArgument, PrioritizationUnavailable, PriorityBudgetExceeded,
 )
-from services.content_flags import InvalidFlag
+from services.content_flags import InvalidFlag, valid_flag_category
 from services.text_rules import clean_text, fits
+from services.feature_preferences import DEFAULTS as FEATURE_DEFAULTS
 from services.identity_reveal import RevealUnavailable
 from services.reminders import REMINDER_TYPES
 from services.access import AccessRequired
@@ -92,6 +93,12 @@ def error_response(code: str, message: str, status: int, *, details=None):
     return _no_store(jsonify({'error': error})), status
 
 
+def _skip_similarity_limit() -> bool:
+    # Stable callable across app factories: the limiter registers decorators
+    # globally and would count a new lambda once per app instance.
+    return (request.view_args or {}).get('criterion') != 'similar'
+
+
 def create_api_v1_blueprint(
     *,
     resolve_participant: Callable[[], Participant | None],
@@ -99,6 +106,10 @@ def create_api_v1_blueprint(
     resolve_global_admin: Callable[[Participant | None], bool],
     resolve_developer_logins: Callable[[], list[dict]],
     resolve_git_version: Callable[[], str],
+    submit_consultation_request: Callable[[dict], dict],
+    review_consultation_request: Callable[[int, dict], dict],
+    resolve_own_contributions: Callable[[], dict],
+    resolve_recognition: Callable,
     resolve_conversation_lane: Callable[[bool], dict],
     resolve_conversation_workspace: Callable[[str], dict],
     resolve_conversation_about: Callable[[str], dict],
@@ -106,6 +117,8 @@ def create_api_v1_blueprint(
     resolve_conversation_output: Callable[[str, str], dict],
     resolve_identity_reveal: Callable[[str], dict],
     reveal_identity: Callable[[str], tuple[dict, int]],
+    resolve_feature_preferences: Callable[[], dict],
+    set_feature_preference: Callable[[str, bool], dict],
     resolve_reminder_settings: Callable[[], dict],
     set_reminder_settings: Callable[[str, dict], dict],
     check_reminder_mail: Callable[[], dict],
@@ -117,16 +130,22 @@ def create_api_v1_blueprint(
     access_code_page_limits: Callable[[Callable], Callable],
     access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
-    resolve_explore_state: Callable[[str], dict],
+    resolve_explore_state: Callable[[str, bool], dict],
+    open_explore_pack: Callable[[str, int, bool], dict],
     resolve_argument_mapping: Callable[[str], dict],
     resolve_informed_voting: Callable[[str], dict],
     submit_informed_vote: Callable[[str, int, str], dict],
     resolve_intermediate_results: Callable[[str], dict],
-    resolve_results_report: Callable[[str], dict],
+    resolve_results_report: Callable[[str, bool], dict],
     regenerate_results_report: Callable[[str], dict],
-    resolve_results_report_version: Callable[[str, int], dict],
+    withdraw_results_report_version: Callable[[str, int], dict],
+    resolve_results_report_version: Callable[[str, int, bool], dict],
+    resolve_results_report_pdf: Callable[[str, int], tuple[bytes, str]],
     resolve_admin_catalog: Callable[[], dict],
+    require_admin_labels: Callable,
+    set_dashboard_listing: Callable[[int, str], dict],
     resolve_admin_home: Callable[[], dict],
+    resolve_site_tasks: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
     set_global_admin: Callable[[int, dict], dict],
@@ -156,6 +175,9 @@ def create_api_v1_blueprint(
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
+    resolve_admin_activity: Callable[[int], dict],
+    resolve_admin_configuration: Callable[[int], dict],
+    resolve_admin_audit: Callable[[int, str | None, str | None, str | None], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
@@ -182,8 +204,9 @@ def create_api_v1_blueprint(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
-    correct_admin_featured_text: Callable[[int, int, str], dict],
-    resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
+    end_admin_participation: Callable[[int, dict], dict],
+    correct_admin_statement_text: Callable[..., dict],
+    resolve_admin_report_preview: Callable[[int, str | None, str | None, str | None], dict],
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
     skip_argument: Callable[[str, int, str], dict],
     set_argument_priority: Callable[[str, int, bool], dict],
@@ -246,7 +269,7 @@ def create_api_v1_blueprint(
                 # everyone else sees the notice where a page or a write is refused.
                 'maintenance': maintenance.is_on(),
                 'csrfToken': generate_csrf(),
-                'developerLogins': resolve_developer_logins(),
+                'developerLogins': [] if state == 'voucher' else resolve_developer_logins(),
                 'gitVersion': resolve_git_version(),
                 # What the language switcher offers. Server config, so the SPA cannot derive
                 # it; `current` is what this request negotiated, which is also what the shell
@@ -297,7 +320,10 @@ def create_api_v1_blueprint(
         error_response=error_response,
         limiter=limiter,
         resolve_admin_catalog=resolve_admin_catalog,
+        require_admin_labels=require_admin_labels,
+        set_dashboard_listing=set_dashboard_listing,
         resolve_admin_home=resolve_admin_home,
+        resolve_site_tasks=resolve_site_tasks,
         create_admin_conversation=create_admin_conversation,
         grant_global_admin=grant_global_admin,
         set_global_admin=set_global_admin,
@@ -327,6 +353,9 @@ def create_api_v1_blueprint(
         resolve_admin_roles=resolve_admin_roles,
         replace_admin_roles=replace_admin_roles,
         resolve_admin_lifecycle=resolve_admin_lifecycle,
+        resolve_admin_activity=resolve_admin_activity,
+        resolve_admin_configuration=resolve_admin_configuration,
+        resolve_admin_audit=resolve_admin_audit,
         resolve_admin_settings=resolve_admin_settings,
         update_admin_settings=update_admin_settings,
         resolve_admin_eligibility_policies=resolve_admin_eligibility_policies,
@@ -353,9 +382,47 @@ def create_api_v1_blueprint(
         set_admin_schedule=set_admin_schedule,
         set_admin_phases=set_admin_phases,
         publish_admin_report=publish_admin_report,
-        correct_admin_featured_text=correct_admin_featured_text,
+        end_admin_participation=end_admin_participation,
+        correct_admin_statement_text=correct_admin_statement_text,
         resolve_admin_report_preview=resolve_admin_report_preview,
     )
+
+    @bp.post('/consultation-requests')
+    @limiter.limit('3 per hour')
+    def post_consultation_request():
+        data = submit_consultation_request(request.get_json(silent=True))
+        return _no_store(jsonify({'data': data})), 201
+
+    @bp.put('/admin/consultation-requests/<int:request_id>')
+    @limiter.limit('60 per minute')
+    def put_consultation_request(request_id):
+        data = review_consultation_request(request_id, request.get_json(silent=True))
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/contributions')
+    @limiter.limit('30 per minute')
+    def get_own_contributions():
+        if request.args:
+            return error_response('validation_failed', 'This view takes no parameters.', 400)
+        return _no_store(jsonify({'data': resolve_own_contributions()}))
+
+    @bp.get('/contributions/<slug>/recognition')
+    @limiter.limit('30 per minute')
+    def get_recognition(slug):
+        return _no_store(jsonify({'data': resolve_recognition(slug)}))
+
+    @bp.put('/contributions/<slug>/recognition')
+    @limiter.limit('30 per minute')
+    def change_recognition(slug):
+        resolve_recognition(slug, write=True, body=request.get_json(silent=True))
+        return _no_store(jsonify({'data': {'saved': True}}))
+
+    @bp.get('/recognition')
+    @limiter.limit('30 per minute')
+    def view_recognition():
+        # Keep the capability out of request URLs, referrers and access logs.
+        content = resolve_recognition(token=request.headers.get('X-Recognition-Link'))
+        return _no_store(jsonify({'data': content}))
 
     @bp.get('/conversations')
     @limiter.limit('120 per minute')
@@ -393,6 +460,7 @@ def create_api_v1_blueprint(
         }))
 
     @bp.get('/conversations/<slug>/outputs/<output_key>')
+    @limiter.limit('120 per minute')
     def get_conversation_output(slug: str, output_key: str):
         return _no_store(jsonify({
             'data': resolve_conversation_output(slug, output_key),
@@ -408,7 +476,7 @@ def create_api_v1_blueprint(
     @limiter.limit('5 per minute')
     def create_identity_reveal(slug: str):
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or body != {'confirm': True}:
+        if not isinstance(body, dict) or len(body) != 1 or body.get('confirm') is not True:
             return error_response(
                 'validation_failed',
                 'Explicitly confirm the irreversible identity link.',
@@ -427,6 +495,23 @@ def create_api_v1_blueprint(
                 details={'state': exc.state},
             )
         return _no_store(jsonify({'data': data})), status
+
+    @bp.get('/feature-preferences')
+    @limiter.limit('120 per minute')
+    def get_feature_preferences():
+        return _no_store(jsonify({'data': resolve_feature_preferences()}))
+
+    @bp.put('/feature-preferences')
+    @limiter.limit('30 per minute')
+    def put_feature_preferences():
+        body = request.get_json(silent=True)
+        if not (isinstance(body, dict) and set(body) == {'feature', 'enabled'}
+                and isinstance(body['feature'], str) and body['feature'] in FEATURE_DEFAULTS
+                and isinstance(body['enabled'], bool)):
+            return error_response(
+                'validation_failed', 'Give a known feature and true or false for enabled.', 400,
+            )
+        return _no_store(jsonify({'data': set_feature_preference(body['feature'], body['enabled'])}))
 
     # A person's own reminder settings (#576 part b). Not under /conversations/<slug>:
     # the page lists every consultation the caller joined, and both routes work on the
@@ -597,7 +682,7 @@ def create_api_v1_blueprint(
     @limiter.limit('180 per minute')
     def get_explore_state(slug: str):
         try:
-            data = resolve_explore_state(slug)
+            data = resolve_explore_state(slug, request.args.get('includeAnswers') == 'true')
         except ExploreUpstreamError:
             return error_response(
                 'upstream_unavailable',
@@ -605,6 +690,16 @@ def create_api_v1_blueprint(
                 502,
             )
         return _no_store(jsonify({'data': data}))
+
+    @bp.post('/conversations/<slug>/explore/packs')
+    @limiter.limit('60 per minute')
+    def post_explore_pack(slug: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'number', 'compare'}
+                or type(body['number']) is not int or body['number'] < 1
+                or type(body['compare']) is not bool):
+            return error_response('validation_failed', 'Choose a pack and view.', 400)
+        return _no_store(jsonify({'data': open_explore_pack(slug, body['number'], body['compare'])}))
 
     @bp.get('/conversations/<slug>/arguments')
     @limiter.limit('120 per minute')
@@ -629,7 +724,7 @@ def create_api_v1_blueprint(
     @limiter.limit('120 per minute')
     def get_results_report(slug: str):
         return _no_store(jsonify({
-            'data': resolve_results_report(slug),
+            'data': resolve_results_report(slug, request.args.get('anon') == '1'),
         }))
 
     @bp.post('/conversations/<slug>/results/regeneration')
@@ -643,10 +738,26 @@ def create_api_v1_blueprint(
     @bp.get('/conversations/<slug>/results/versions/<int:version_id>')
     @limiter.limit('60 per minute')
     def get_results_report_version(slug: str, version_id: int):
-        # Site admins only (#759): one stored version of the published report.
+        # One dated version of a published report, without personal overlays (#766).
         return _no_store(jsonify({
-            'data': resolve_results_report_version(slug, version_id),
+            'data': resolve_results_report_version(slug, version_id, request.args.get('anon') == '1'),
         }))
+
+    @bp.post('/conversations/<slug>/results/versions/<int:version_id>/withdrawal')
+    @limiter.limit('10 per minute')
+    def create_results_report_withdrawal(slug: str, version_id: int):
+        # Site admins only: an earlier version stops being public, for good.
+        return _no_store(jsonify({
+            'data': withdraw_results_report_version(slug, version_id),
+        }))
+
+    @bp.get('/conversations/<slug>/results/versions/<int:version_id>/pdf')
+    @limiter.limit('30 per minute')
+    def get_results_report_pdf(slug: str, version_id: int):
+        content, filename = resolve_results_report_pdf(slug, version_id)
+        response = current_app.response_class(content, mimetype='application/pdf')
+        response.headers.set('Content-Disposition', 'attachment', filename=filename)
+        return _no_store(response)
 
     @bp.get('/conversations/<slug>/intermediate-results')
     @limiter.limit('120 per minute')
@@ -760,13 +871,10 @@ def create_api_v1_blueprint(
         body = request.get_json(silent=True)
         allowed = {'contentType', 'targetId', 'category', 'detail'}
         if (not isinstance(body, dict) or set(body) - allowed
-                or body.get('contentType') not in {'statement', 'argument'}
+                or not valid_flag_category(body.get('contentType'), body.get('category'))
                 or not isinstance(body.get('targetId'), int)
                 or isinstance(body.get('targetId'), bool)
                 or body.get('targetId', 0) < 0
-                or body.get('category') not in {
-                    'personal_attack', 'privacy', 'off_topic', 'other',
-                }
                 or ('detail' in body and body['detail'] is not None
                     and not isinstance(body['detail'], str))):
             return error_response(
@@ -816,7 +924,9 @@ def create_api_v1_blueprint(
     @bp.post('/conversations/<slug>/statement-checks/<criterion>')
     # One limit for every criterion together (one endpoint), per client identity: a Check runs
     # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    # Only the optional similarity comparison spends the second budget (#694).
     @limiter.limit('120 per minute')
+    @limiter.limit('30 per minute', exempt_when=_skip_similarity_limit)
     def check_statement_draft(slug: str, criterion: str):
         body = request.get_json(silent=True)
         parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None

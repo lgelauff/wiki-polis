@@ -952,7 +952,7 @@ def test_admin_featured_workspace_accessible(admin_client, arg_conv, fs,
     }
     assert [row['featuredId'] for row in data['selected']] == [fs.id]
     assert data['selected'][0]['statementId'] == 42
-    # The Arguments round is open, so a featured text can no longer be corrected (#600).
+    # Approval cannot be verified without the stats database (#757).
     assert data['capabilities'] == {'manage': True, 'correctText': False}
     assert data['phase']['argumentMappingActive'] is True
 
@@ -1034,3 +1034,46 @@ def test_non_admin_cannot_access_featured_admin(auth_client, arg_conv):
     resp = auth_client.get(_admin_featured_path(arg_conv.id))
     assert resp.status_code == 403
     assert resp.get_json()['error']['code'] == 'forbidden'
+
+
+def test_argument_output_ranks_only_after_rating_and_honors_both_moderation_lists(
+    auth_client, arg_conv, arg_part, fs, participant,
+):
+    url = f'/api/v1/conversations/{arg_conv.slug}/outputs/argument-map'
+    fs.statement_text = 'A featured idea'
+    fs.phase6_polis_statement_id = 16
+    arg_conv.phase6_polis_conversation_id = 'nextRound'
+    older, popular, hidden = _make_args(fs.id, None, 'pro', 3)
+    hidden.hidden = True
+    db.session.add(ArgumentVote(argument_id=popular.id, participant_id=participant.id))
+    db.session.commit()
+    with patch('app._report_phase_timeline', return_value=[{'key': 'argument_mapping', 'state': 'ended'}]), \
+            patch('app.PolisServerClient.get_hidden_statement_ids', return_value={}) as exclusions:
+        # Even an inconsistent timeline cannot release the ranking while rating is live.
+        assert 'argumentMap' not in auth_client.get(url).get_json()['data']['output']
+        arg_conv.phase_argument_mapping = False
+        arg_conv.phase_informed_voting = True
+        db.session.commit()
+        data = auth_client.get(url).get_json()['data']['output']
+        assert data['argumentMap'] == [{
+            'statement': 'A featured idea', 'for': [popular.body, older.body], 'against': [],
+        }]
+        for removed in ({arg_conv.polis_id: {42}}, {'nextRound': {16}}):
+            exclusions.return_value = removed
+            assert auth_client.get(url).get_json()['data']['output']['argumentMap'] == []
+        exclusions.return_value = None
+        assert auth_client.get(url).status_code == 503
+
+
+def test_argument_output_is_never_an_alternate_live_report_after_close(
+    auth_client, arg_conv, arg_part,
+):
+    from datetime import datetime, timezone
+
+    arg_conv.closed_at = datetime.now(timezone.utc)
+    arg_conv.active = False
+    db.session.commit()
+    url = f'/api/v1/conversations/{arg_conv.slug}/outputs/argument-map'
+    data = auth_client.get(url).get_json()['data']['output']
+    assert data['argumentReport'].endswith('/report')
+    assert 'argumentMap' not in data

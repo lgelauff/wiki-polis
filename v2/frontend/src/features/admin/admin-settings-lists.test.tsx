@@ -370,7 +370,7 @@ test('a Roles result goes when another person or role is chosen', async () => {
   renderPage(<AdminRolesPage conversationId={7} csrfToken="t" />,
     '/admin/conversations/7/settings/roles');
 
-  const person = await screen.findByRole('combobox', {}, {timeout: 10_000});
+  const person = await screen.findByRole('combobox', {name: 'Participant'}, {timeout: 10_000});
   fireEvent.change(person, {target: {value: '23'}});
   fireEvent.click(screen.getByRole('checkbox', {name: /organizer/i}));
   const form = person.closest('form')!;
@@ -390,7 +390,7 @@ test('a Roles save reads the frame and the settings again', async () => {
   renderPage(<AdminRolesPage conversationId={7} csrfToken="t" />,
     '/admin/conversations/7/settings/roles', client);
 
-  const person = await screen.findByRole('combobox', {}, {timeout: 10_000});
+  const person = await screen.findByRole('combobox', {name: 'Participant'}, {timeout: 10_000});
   fireEvent.change(person, {target: {value: '23'}});
   fireEvent.submit(person.closest('form')!);
 

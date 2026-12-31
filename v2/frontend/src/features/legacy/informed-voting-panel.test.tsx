@@ -130,7 +130,10 @@ test('each card counts its position, and a rejected vote says so', async () => {
   renderPanel(workspace(), [unanswered, answered]);
 
   await screen.findByText(STATEMENT);
-  expect(screen.getAllByText(/Informed opinion · 1 of 2/)[0]).toBeInTheDocument();
+  expect(screen.getAllByRole('img', {name: 'Informed opinion'})[0]).toBeInTheDocument();
+  expect(screen.getAllByText('1 of 2')[0]).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', {name: 'In favour'})[0]).toHaveTextContent('+');
+  expect(screen.getAllByRole('heading', {name: 'Against'})[0]).toHaveTextContent('−');
   expect(screen.getByText('1 more')).toBeInTheDocument();
   expect(screen.getAllByText('No arguments yet.', {selector: '.p6-args-side--con .p6-args-empty'})[0]).toBeInTheDocument();
 
@@ -551,4 +554,18 @@ test('a failed new vote on a card answered earlier shows the error and keeps the
   expect(badge).not.toHaveTextContent('(conv-p6-voted-');
   // The answer on record is still the earlier one.
   expect(pressed(32)).toEqual({agree: 'false', pass: 'false', disagree: 'true'});
+});
+
+test('a card hidden while the participant is voting disappears when the server refuses it', async () => {
+  renderAsQqx();
+  const cards = [unanswered, {...answered, voted: false}];
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/31/informed-vote'), () => {
+    cards.shift();
+    return HttpResponse.json({error: {code: 'not_found', message: 'No longer available.'}}, {status: 404});
+  }));
+  renderPanel(workspace(), cards);
+  await screen.findByText(STATEMENT);
+  fireEvent.click(within(cardShell(31)).getByRole('button', {name: '(conv-vote-agree)'}));
+  await waitFor(() => expect(screen.queryByText(STATEMENT)).toBeNull());
+  expect(cardShell(32)).toBeVisible();
 });

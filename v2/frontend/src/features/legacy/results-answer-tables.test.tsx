@@ -1,4 +1,4 @@
-import {Suspense} from 'react';
+import {Suspense, useState} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {expect, test} from 'vitest';
@@ -109,6 +109,22 @@ test('pass can be included, and either statement swapped, with the keyboard-oper
   fireEvent.change(screen.getByRole('combobox', {name: '(results-lens-pairs-rows)'}), {target: {value: '3'}});
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.getByText(/results-tally-few: 10/)).toBeInTheDocument();
+});
+
+test('a chosen pair that a refreshed report no longer has gives way to the opening pair', async () => {
+  function Refreshable() {
+    const [pairs, setPairs] = useState(PAIRS);
+    return <>
+      <button type="button" onClick={() => setPairs({...PAIRS, pairs: PAIRS.pairs.slice(2)})}>refresh</button>
+      <ResultsAnswerPairs report={report({answerPairs: pairs, statements: [statement(1), statement(2), statement(3)]})} headingLevel={2} />
+    </>;
+  }
+  renderView(<Refreshable />);
+  await screen.findByRole('table');
+  fireEvent.change(screen.getByRole('combobox', {name: '(results-lens-pairs-columns)'}), {target: {value: '1'}});
+  fireEvent.click(screen.getByRole('button', {name: 'refresh'}));
+  expect((screen.getAllByRole('combobox') as HTMLSelectElement[]).map((select) => select.value)).toEqual(['2', '3']);
+  expect(screen.getByRole('table')).toBeInTheDocument();
 });
 
 test('the same statement cannot be chosen on both axes', async () => {

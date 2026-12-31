@@ -165,6 +165,7 @@ function serveSend(reply: () => Response) {
 const sentRun: Run = {reminderId: 4, rows: [
   {username: 'Organizer', channel: 'email', status: 'sent', reason: null, errorCode: null},
   {username: 'Organizer', channel: 'talk', status: 'failed', reason: 'nobots', errorCode: null},
+  {username: 'Moderator', channel: 'email', status: 'delayed_not_emailable', reason: null, errorCode: null},
 ]};
 
 test('the confirm step gives the counts per channel, and declining sends nothing', async () => {
@@ -195,6 +196,7 @@ test('once confirmed, the send carries the type and the counts that were shown',
   expect(statuses).toEqual([
     ['Organizer', '(admin-reminder-test-channel-email)', '(admin-staff-reminder-outcome-sent)'],
     ['Organizer', '(admin-reminder-test-channel-talk)', '(admin-reminder-test-failed-nobots)'],
+    ['Moderator', '(admin-reminder-test-channel-email)', '(admin-staff-reminder-outcome-delayed)'],
   ]);
 });
 

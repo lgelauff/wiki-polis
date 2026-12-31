@@ -19,20 +19,19 @@ from collections.abc import Iterable
 from sqlalchemy.exc import IntegrityError
 
 from db import (
-    ACCOUNT_KIND_WIKIMEDIA, Conversation, Participant, Participation, REMINDER_CHANNELS,
+    Conversation, Participant, Participation, REMINDER_CHANNELS,
     ReminderOptIn, db,
 )
+from services.identity import PRACTICE, has_wikimedia_identity, own_consultations
 from services.reminders import JOIN_TICK_TYPES, REMINDER_TYPES
 
 Settings = dict[str, dict[str, bool]]     # channel -> message type -> on
-PRACTICE = 'demo'                         # Conversation.access_policy of a practice consultation
 
 
 def can_get_reminders(participant: Participant) -> bool:
     """Only a Wikimedia account gets reminders: an access-code or practice account has
     no wiki-mail and no talk page (the same rule as ``reminders.recipients``)."""
-    return (participant.account_kind == ACCOUNT_KIND_WIKIMEDIA
-            and bool(participant.mw_username) and not participant.is_demo)
+    return has_wikimedia_identity(participant)
 
 
 def opt_in(participation: Participation, channels: Iterable[str]) -> None:
@@ -68,14 +67,7 @@ def own_settings(participant: Participant) -> list[tuple[Conversation, Settings]
     they did not join. Practice consultations are left out: opening one joins it
     without the reminder ticks, and no reminder is meant for practice.
     """
-    joined = (
-        db.session.query(Participation, Conversation)
-        .join(Conversation, Conversation.id == Participation.conversation_id)
-        .filter(Participation.participant_id == participant.id,
-                Conversation.access_policy != PRACTICE)
-        .order_by(Conversation.title, Conversation.id)
-        .all()
-    )
+    joined = own_consultations(participant)
     chosen: dict[int, list[tuple[str, str]]] = {}
     if joined:
         rows = ReminderOptIn.query.filter(

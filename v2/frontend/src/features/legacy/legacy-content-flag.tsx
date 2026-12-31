@@ -4,11 +4,13 @@ import {useMutation} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {createContentFlag} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {flagCategoryLabels} from '../../i18n/server-labels';
 import {maintenanceCopy} from '../../maintenance';
 import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 import {accessLostRefusalCopy} from './access-lost';
 
-type ContentType = components['schemas']['CreateContentFlagRequest']['contentType'];
+type FlagRequest = components['schemas']['CreateContentFlagRequest'];
+type ContentType = FlagRequest['contentType'];
 
 // Matches the panel's width in static/style.css (.content-flag form, .content-flag-thanks).
 const PANEL_WIDTH = 220;
@@ -50,17 +52,38 @@ export function placeFlagPanel(trigger: Bounds, bounds: Bounds): FlagPanelPlacem
     : {opensRight, width: Math.max(room - EDGE_GAP, MIN_PANEL_WIDTH)};
 }
 
-export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
+export function useContentFlag(slug: string, csrfToken: string) {
+  const msg = useMessage();
+  const mutation = useMutation({
+    gcTime: 0,
+    mutationFn: (flag: FlagRequest) => createContentFlag(slug, flag, csrfToken),
+  });
+  useClearedByConsent(mutation.error, mutation.reset);
+  const refusal = mutation.error && (accessLostRefusalCopy(msg, mutation.error)
+    ?? consentRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error)
+    ?? msg('conv-flag-failed'));
+  return {mutation, refusal};
+}
+
+type FlagProps = {
   slug: string;
-  target: Pick<components['schemas']['CreateContentFlagRequest'], 'contentType' | 'targetId'>;
+  target: Pick<FlagRequest, 'contentType' | 'targetId'>;
   csrfToken: string;
   corner?: boolean;
-}) {
+};
+
+export function LegacyContentFlag(props: FlagProps) {
+  // A new target must never inherit a draft or a receipt from the previous card.
+  const {slug, target} = props;
+  return <FlagForm key={[slug, target.contentType, target.targetId].join(':')} {...props} />;
+}
+
+function FlagForm({slug, target, csrfToken, corner = false}: FlagProps) {
   const msg = useMessage();
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const triggerRef = useRef<HTMLElement>(null);
   const fieldId = useId().replaceAll(':', '');
-  const [category, setCategory] = useState<'personal_attack' | 'privacy' | 'off_topic' | 'other'>('personal_attack');
+  const [category, setCategory] = useState<FlagRequest['category']>('personal_attack');
   const [detail, setDetail] = useState('');
   const [open, setOpen] = useState(false);
   // The label also shows as a tooltip on keyboard focus and on a tap, where `title` never
@@ -83,14 +106,7 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
     statement: msg('conv-flag-aria-statement'),
     argument: msg('conv-flag-aria-argument'),
   };
-  const mutation = useMutation({
-    mutationFn: () => createContentFlag(slug, {
-      ...target, category,
-      ...(detail.trim() ? {detail: detail.trim()} : {}),
-    }, csrfToken),
-  });
-  useClearedByConsent(mutation.error, mutation.reset);
-  const refusal = accessLostRefusalCopy(msg, mutation.error) ?? consentRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error);
+  const {mutation, refusal} = useContentFlag(slug, csrfToken);
   useEffect(() => {
     if (!mutation.data) return;
     // The form just hid under the focus: put it back on the trigger, which stays.
@@ -121,10 +137,15 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
         onBlur={() => setTip((current) => current === 'focus' ? null : current)}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 21V4a1 1 0 0 1 1-1h11.5a1 1 0 0 1 .8 1.6L14 9l3.3 4.4a1 1 0 0 1-.8 1.6H5" /></svg>
       </summary>
-      <form hidden={Boolean(mutation.data)} onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
+      <form hidden={Boolean(mutation.data)} onSubmit={event => {
+        event.preventDefault();
+        mutation.mutate({...target, category, ...(detail.trim() ? {detail: detail.trim()} : {})});
+      }}>
         <label className="sr-only" htmlFor={`${fieldId}-category`}>{msg('conv-flag-reason-label')}</label>
         <select id={`${fieldId}-category`} name="category" required value={category} onChange={(event) => setCategory(event.target.value as typeof category)}>
-          <option value="personal_attack">{msg('conv-flag-cat-personal')}</option><option value="privacy">{msg('conv-flag-cat-privacy')}</option><option value="off_topic">{msg('conv-flag-cat-offtopic')}</option><option value="other">{msg('conv-flag-cat-other')}</option>
+          {Object.entries(flagCategoryLabels(msg)).map(([key, label]) =>
+            key === 'unclear' && target.contentType !== 'statement'
+              ? null : <option key={key} value={key}>{label}</option>)}
         </select>
         <label className="sr-only" htmlFor={`${fieldId}-detail`}>{msg('conv-flag-details-label')}</label>
         <textarea id={`${fieldId}-detail`} name="detail" rows={2} maxLength={1000} required={category === 'other'} placeholder={category === 'other' ? msg('conv-flag-details-required-placeholder') : msg('conv-flag-details-placeholder')} value={detail} onChange={(event) => setDetail(event.target.value)} />

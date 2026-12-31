@@ -405,3 +405,24 @@ def test_the_map_says_how_many_grouped_participants_it_placed(export_dir):
     svg = participant_map(project(export), export.groups, list(report.groups), export.group_source,
                           cutoff=map_cutoff(export))
     assert f'Placed: {len(project(export))} of 60 participants with a group' in svg
+
+
+def test_generated_analysis_omits_upstream_identity_columns(export_dir, tmp_path):
+    """The offline reader may receive extra upstream columns. No output should copy them."""
+    path, _ = export_dir
+    markers = {'uid': 'hidden-uid', 'issuer': 'hidden-issuer', 'subject': 'hidden-subject'}
+    for name in ('comments.csv', 'votes.csv', 'participants-votes.csv'):
+        table = path / name
+        with table.open(newline='') as source:
+            header, *rows = csv.reader(source)
+        with table.open('w', newline='') as target:
+            writer = csv.writer(target)
+            writer.writerow([*header, *markers])
+            writer.writerows([*row, *markers.values()] for row in rows)
+    out = tmp_path / 'analysis'
+    assert main([str(path), '-o', str(out)]) == 0
+    assert (out / 'stats.json').exists()
+    for artifact in out.rglob('*'):
+        if artifact.is_file():
+            data = artifact.read_bytes()
+            assert all(value.encode() not in data for value in markers.values())

@@ -12,9 +12,27 @@ These already live in the deployment guide; this runbook is the day-2 entry poin
 them:
 
 - **Deploy a new version** → [Ongoing deploys](guide_deployment.md#ongoing-deploys) (or `bash ~/wiki-polis/deploy.sh`).
-- **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (must run inside the webservice shell).
+- **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (use `deploy.sh --migrate` for a [jobs service](ops/webservice-jobs.md)).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
 - **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
+- **Check PDF rendering on staging** (**not live yet**) → [Offline WeasyPrint preflight](docs/guide_pdf-preflight.md).
+
+## Copies that show waiting statements
+
+A duplicate of a consultation that approves statements automatically used to get a Polis
+conversation that shows waiting statements to participants. New copies are right; list the
+older ones inside the webservice shell, and correct them one at a time:
+
+```bash
+# Read-only. Tab-separated: slug, approval setting, number of statements waiting now.
+flask --app app waiting-visible
+
+# Hide waiting statements in one consultation. Approves or hides nothing itself.
+flask --app app waiting-visible --fix <slug>
+```
+
+Do not use the approval setting on the console for this: changing it in such a consultation
+approves every waiting statement first, including those a moderator sent back to waiting.
 
 ## Seeds stored escaped before #616
 
@@ -148,7 +166,9 @@ flask --app app vouchers set-link-resume <slug> never-ends
 - **Scheduled phase transitions (`phase-scheduler` job).** A Toolforge scheduled job, defined
   in `jobs.yaml` at the repo root, runs `v2/bin/phase-scheduler.sh` →
   `flask --app app process-phase-schedules` on a `*/5 * * * *` cron cadence, applying any
-  scheduled phase transition whose time has passed. `deploy.sh` reconciles it via
+  scheduled phase transition whose time has passed. It also checks for pending closures
+  of new statements in the last 24 hours of Explore. The CLI counts those separately.
+  `deploy.sh` reconciles it via
   `toolforge jobs load ~/wiki-polis/jobs.yaml` on every deploy, so the schedule is re-asserted
   each time (a failure to load is non-fatal to the web deploy but printed loudly — see
   `deploy.sh`). **If a scheduled transition didn't fire, this job is where to look:**
@@ -249,22 +269,24 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
      proxy** returned the 5xx (usually 503) because the webservice pod was momentarily
      unavailable/saturated. The app never saw it. Transient; if frequent, raise the
      uwsgi `processes`/`threads` in `~/www/python/uwsgi.ini`.
-2. **Proxy or upstream?** The Particiapi proxy returns **502** on any upstream failure
-   (`abort(502)` on `requests.RequestException`) and **never** emits 503. So a logged
-   502 + a `Particiapi proxy error` traceback (timestamp must match the incident!) means
-   the proxy couldn't reach Particiapi; a logged 503 that *did* reach the app was relayed
-   from upstream Polis/Particiapi → check the backend.
+2. **App or voting backend?** Flask calls Particiapi and Polis itself. When a vote, a
+   submission or a phase change fails there, the API answers with a 5xx and an error code in the
+   JSON body (for example `upstream_unavailable`, 502). Some results pages answer 200 and say
+   the results are unavailable instead. Look for the traceback or warning with the same
+   `request_id` (timestamp must match the incident!). If it shows a failed call to
+   Particiapi or Polis → check the backend.
 3. **Backend (VPS).** SSH to `wiki-polis-backend`; `docker ps` — anything restarting /
    unhealthy / OOMKilled? For staging remember the project flag:
    `docker-compose -p wiki-polis-staging logs --since 30m particiapi`.
-4. **Reproduce.** `v2/synthetic_traffic.py` drives the real proxy under load and exits
-   non-zero on any 5xx — use it to confirm a fix or to decide a one-off 5xx was noise.
+4. **Reproduce** by hand in a browser on staging. `v2/synthetic_traffic.py` can't help at the
+   moment: it still calls the `/proxy/particiapi/…` and `/c/<slug>/statements/new` routes that
+   were removed with the old frontend ([#130](https://github.com/lgelauff/wiki-polis/issues/130)).
 
 ## Inspecting Polis data (votes & statements)
 
 **Statement votes live only in the Polis Postgres on the VPS — never in the wiki-polis
 Flask DB.** (The Flask ToolsDB holds `participation`/pseudonyms and *argument* votes
-(`argument_vote`); a statement vote goes browser → proxy → Particiapi → Polis PG.) So to
+(`argument_vote`); a statement vote goes browser → Flask (`/api/v1/*`) → Particiapi → Polis PG.) So to
 verify a vote, query Polis PG directly. Connect with `docker exec` (no password needed)
 — note the role/db is **`polis`**, *not* `postgres`:
 
@@ -360,6 +382,13 @@ look again after each — the page, not the tick.
 
 ## Migration fails with "Duplicate column" (alembic drift)
 
+**First: did a migration stop halfway?** MariaDB keeps each table change a migration made before
+it stopped, but the revision is recorded only at the end. Then **do not stamp**: the changes after
+the stop are still missing. The migrations from `ab304e3a79cd` on skip what already exists, so run
+`deploy.sh --migrate` again. An older migration does not: compare the schema with its `upgrade()`,
+undo the part that was applied, and run it again. The rest of this section is about drift, where
+the whole migration is already in the schema.
+
 **Symptom:** `deploy.sh --migrate` fails with e.g. `(1060, "Duplicate column name 'phase6_card_order'")` while "Running upgrade `<old>` -> `<rev>`". The migration is trying to ADD a column that already exists.
 
 **Cause:** the DB's `alembic_version` lags behind the actual schema. This happens when a column reached the DB some other way than its migration — most often because the schema was built (or extended) with SQLAlchemy `create_all()`, which creates *all* current model columns, while `alembic_version` stayed stamped at an older revision. Alembic then replays a migration whose column is already present.
@@ -370,7 +399,8 @@ look again after each — the page, not the tick.
 # On the bastion, with Toolforge envvars loaded + venv active (see deploy.sh), in v2/:
 MIGRATION_MODE=1 flask --app app db current        # the lagging revision
 
-# Confirm the column the failing migration adds ALREADY exists (so stamping skips nothing):
+# Confirm that EVERYTHING the failing migration changes ALREADY exists: each table, column,
+# index and changed column in its upgrade() (so stamping skips nothing):
 MIGRATION_MODE=1 flask --app app shell <<'PY'
 from db import db
 from sqlalchemy import inspect
@@ -379,13 +409,13 @@ print('participations:', [c['name'] for c in insp.get_columns('participations')]
 print('conversations :', [c['name'] for c in insp.get_columns('conversations')])
 PY
 
-# If (and only if) the failing migration's column is present and the NEXT one's is absent:
+# If (and only if) all of that is present and the NEXT migration's changes are absent:
 MIGRATION_MODE=1 flask --app app db stamp <revision-whose-column-already-exists>
 MIGRATION_MODE=1 flask --app app db upgrade        # applies the genuinely-missing ones
 MIGRATION_MODE=1 flask --app app db current        # expect: <head> (head)
 ```
 
-`stamp` marks a revision as applied **without running it** — safe only because you verified its schema change is already present. After this the version table tracks true head and `--migrate` works normally again.
+`stamp` marks a revision as applied **without running it** — safe only because you verified that all its schema changes are already present. After this the version table tracks true head and `--migrate` works normally again.
 
 **Prevention:** add a migration for every model column (don't rely on `create_all()` to extend a live DB), and keep `alembic_version` in lockstep with the schema. (Historically the `phase_*` toggle columns were added to the model without migrations — the root of this drift.)
 
@@ -473,7 +503,7 @@ Generate a per-user login token on the bastion without putting the secret in the
 history:
 
 ```bash
-read -rsp "STAGING_DEV_TOKEN: " STAGING_DEV_TOKEN; echo
+read -rsp "STAGING_DEV_TOKEN: " STAGING_DEV_TOKEN; echo; export STAGING_DEV_TOKEN
 python3 - <<'PY'
 import hashlib, hmac, os
 for username in ("dev-user-1", "dev-user-2", "dev-user-3"):
@@ -490,23 +520,15 @@ Or print one ready login link without the secret ever appearing on screen or in 
 STAGING_DEV_TOKEN=$(toolforge envvars show STAGING_DEV_TOKEN | tail -1 | awk '{print $NF}') python3 -c 'import hmac,hashlib,os;print("https://wiki-polis-dev.toolforge.org/dev/login/dev-user-3?token="+hmac.new(os.environ["STAGING_DEV_TOKEN"].encode(),b"dev-user-3",hashlib.sha256).hexdigest())'
 ```
 
-The link works as a password for that test user: open it yourself, and don't paste it into a
-chat or an issue. To check that the route is switched on without a token, request
+The link works as a password for that test user, on staging only. You may paste it into the chat
+with your own agent, which can then open it; don't put it in an issue, a pull request or any
+other public place. To check that the route is switched on without a token, request
 `/dev/login/dev-user-1?token=x`: 403 means it is on (wrong token), 404 means it is off.
 For role checks see `guide_testing-tiers.md` → *Test identities and roles*.
 
-Then either open `/dev/login/dev-user-1?token=<token>` in a browser or let
-`synthetic_traffic.py` use the route directly:
-
-```bash
-python v2/synthetic_traffic.py \
-  --base-url https://wiki-polis-dev.toolforge.org \
-  --slug test --dry-run
-```
-
-If the signed staging route is not configured, pass `--session-cookie` from an
-authenticated staging browser session. The single-user `/dev-login` variant remains
-local-debug-only.
+Then open `/dev/login/dev-user-1?token=<token>` in a browser. (`synthetic_traffic.py` can use
+the same route, but it doesn't work against the current app, see [#130](https://github.com/lgelauff/wiki-polis/issues/130).) The single-user
+`/dev-login` variant remains local-debug-only.
 
 **Deploying to staging.** `become wiki-polis-dev`, then
 `bash ~/wiki-polis/deploy.sh <branch>` (add `--migrate` only for schema changes). Confirm
@@ -526,6 +548,40 @@ a keepalive cron job (`curl -s -o /dev/null https://wiki-polis-dev.toolforge.org
 10 min from a Toolforge cron).
 
 
+## Sending an update to people who agreed to it
+
+For site admins. There is no button that sends an update to participants; you do it from your
+own computer, through the bot account.
+
+1. In the admin console, open the consultation's Overview and find **Who agreed to updates**.
+   Download the table (CSV). Each download is recorded. Only a site admin logged in with a
+   Wikimedia account can do this.
+2. Write the message in a plain-text file.
+3. From a checkout of the repository, do a dry run. It sends nothing:
+
+   ```bash
+   python3 v2/tools/mail_from_updates_csv.py --csv who.csv --message msg.txt --subject "..."
+   ```
+
+4. Send a test to yourself with `--to YourName` in place of `--csv who.csv`, plus `--send`.
+5. Send for real by adding `--send` to the command of step 3. It asks for the bot password and
+   makes you type `SEND`.
+
+- **Mail or talk page.** The default is wiki-mail, to people who agreed to wiki-mail.
+  `--channel talk` posts on the user talk pages of people who agreed to that instead. A talk
+  page is public.
+- **Which wiki.** The default is `nlwiki`; set another with `--wiki`.
+- **Only people who still have statements to answer:** add `--skip-finished`.
+- **If a run stops,** start the same command again, with the CSV in the same folder and the
+  subject and message unchanged. The log beside the CSV (`updates-….log`) records who was
+  handled, and those people are skipped. If the script says some sends have no outcome, check
+  by hand whether those people got the message: they are not sent it again.
+- The CSV and the log both hold usernames. Don't open and re-save the CSV in a spreadsheet
+  program (that changes usernames), don't share either file, and delete both when the whole
+  send is finished.
+
+All options are explained at the top of `v2/tools/mail_from_updates_csv.py`.
+
 ## Secrets rotation
 
 `toolforge envvars` has no `update` — rotate by delete + recreate:
@@ -541,9 +597,9 @@ afterward. Candidates to rotate on a schedule or on suspected compromise: `SECRE
 production incident — treat them as a starting point, not a tested procedure.
 
 - **App down (Toolforge):** check `/health`; `tail` the uwsgi log; restart from the
-  home directory — `cd ~ && toolforge webservice restart`.
+  home directory. Use `toolforge jobs restart webservice` after the [cutover](ops/webservice-jobs.md), or `toolforge webservice restart` on a legacy service.
 - **Particiapi / Polis unreachable:** SSH to the VPS; `docker ps` (are all services
   healthy?); restart with `docker-compose restart polis-server` or the whole stack.
-  While Particiapi is unreachable the Flask proxy returns 502 and voting fails.
+  While Particiapi is unreachable the app stays up, but voting fails with a 5xx.
 - **Postgres trouble:** see Backups & restore above; check disk space on the VPS data
   volume first (`df -h`).

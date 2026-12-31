@@ -181,6 +181,7 @@ test('the keyboard chooses, and choosing fills the label with the policy title',
   expect(box).toHaveValue('Voting eligibility on German Wikipedia');
   expect(box).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByLabelText('Eligibility label')).toHaveValue('Voting eligibility on German Wikipedia');
+  expect(screen.getByLabelText('Eligibility label')).toHaveAccessibleDescription(/without changing the eligibility rules/);
   // The chosen policy's rules, in words, under the field.
   expect(screen.getByRole('list', {name: 'Voting eligibility on German Wikipedia'}))
     .toHaveTextContent('At least 200 article edits on de.wikipedia.org');
@@ -250,7 +251,7 @@ test('while canivote cannot be reached no policy can be chosen, but the check ca
   server.use(http.get(POLICIES_URL, () => HttpResponse.json({data: {available: false, configured: true, policies: []}})));
   renderField({eventId: 'nlwiki-stemprocedure', label: 'Stemgerechtigd'});
 
-  const note = await screen.findByText('The list of eligibility policies cannot be loaded now.');
+  const note = await screen.findByText('The list of eligibility policies is temporarily unavailable.');
   const box = screen.getByRole('combobox', {name: 'Eligibility policy'});
   expect(box).toHaveValue('nlwiki-stemprocedure');
   expect(box.getAttribute('aria-describedby')).toContain(note.id);
@@ -263,7 +264,7 @@ test('while canivote cannot be reached no policy can be chosen, but the check ca
   expect(current()).toEqual({eventId: '', label: ''});
 });
 
-test('without a canivote address the field says it is not configured, not "cannot be loaded now"', async () => {
+test('without a canivote address the field says it is not configured, not "temporarily unavailable"', async () => {
   server.use(http.get(POLICIES_URL, () => HttpResponse.json({data: {available: false, configured: false, policies: []}})));
   renderAsQqx();
   renderField({eventId: '', label: ''}, 'provider');
@@ -432,7 +433,7 @@ test('a moderator reads the policy, its rules and its label as text', async () =
   renderSettings();
 
   expect(await screen.findByText('Voting eligibility on Dutch Wikipedia', {}, {timeout: 10_000})).toBeVisible();
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(within(screen.getByRole('main')).queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByText('Stemgerechtigd')).toBeVisible();
   expect(screen.getByRole('list', {name: 'Voting eligibility on Dutch Wikipedia'}))
@@ -503,6 +504,7 @@ async function openCreateForm() {
   const form = heading.closest('details')!;
   fireEvent.change(within(form).getByLabelText(/Slug/), {target: {value: 'new-one'}});
   fireEvent.change(within(form).getByLabelText('Title'), {target: {value: 'New one'}});
+  fireEvent.change(within(form).getByLabelText('Polis conversation ID'), {target: {value: 'new-vote'}});
   return form;
 }
 

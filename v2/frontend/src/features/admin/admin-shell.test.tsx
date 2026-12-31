@@ -22,6 +22,7 @@ const SESSION_URL = new URL('/api/v1/session', globalThis.location.origin).toStr
  *  handed the lifecycle DTO directly, so this file never boots the page: the assertions
  *  below are about the frame, not about what is inside it. */
 const lifecycle: Lifecycle = {
+  labels: [], automaticLabels: {phases: [], sizes: null},
   conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
   operator: {roleLabel: 'Global admin'},
   phase: {linear: true, currentIndex: 0, activeKeys: ['preparation'], steps: [
@@ -31,7 +32,7 @@ const lifecycle: Lifecycle = {
   publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [], informedVoting: null},
   counts: {participants: 12, openFlags: 3, featuredStatements: 4},
-  capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
+  capabilities: {advancePhase: true, pause: true, publish: false, endParticipation: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
   links: {
     self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy',
     moderation: '/admin/conversations/7/flags',
@@ -105,7 +106,7 @@ afterEach(() => {
   restoreViewport = null;
 });
 
-test('the sidebar names the four sections and points each at the fixture href', async () => {
+test('the sidebar names the available sections and points each at the fixture href', async () => {
   serveSession();
   renderShell();
 
@@ -118,8 +119,17 @@ test('the sidebar names the four sections and points each at the fixture href', 
   // points at the consultation's own page.
   expect(within(nav).getByRole('link', {name: 'Overview'})).toHaveAttribute('href', '/admin/conversations/7');
   expect(within(nav).getByRole('link', {name: 'Overview'})).toHaveAttribute('aria-current', 'page');
+  expect(within(nav).getByRole('link', {name: 'Log'})).toHaveAttribute('href', '/admin/conversations/7/log');
   // No sub-page links: a leaf is reached from the page it belongs to, not from the frame.
   expect(within(nav).queryByRole('link', {name: /Participants|Invitations|Roles|Featured/})).toBeNull();
+});
+
+test('a moderator never sees the private log link', async () => {
+  serveSession();
+  renderShell({data: {...lifecycle, operator: {roleLabel: 'Moderator'},
+    capabilities: {...lifecycle.capabilities, editSettings: false}}});
+  const nav = await screen.findByRole('navigation', {name: 'Admin sections'});
+  expect(within(nav).queryByRole('link', {name: 'Log'})).toBeNull();
 });
 
 test('the moderation badge counts the open flags', async () => {
@@ -390,27 +400,25 @@ test('at desktop width there is no disclosure and every section is reachable', a
   expect(screen.queryByRole('button', {name: 'Sections'})).toBeNull();
 });
 
-test('the one "also coming" line is muted text, not a control', async () => {
-  serveSession();
-  const {container} = renderShell();
-
-  // A control whose value nothing reads is not a control: the line says so, in English,
-  // and takes no focus, so nobody tabs into a dead end.
-  const lines = await screen.findAllByText(/^Also coming:/);
-  // Admin home was the other one; it is built now (#538).
-  expect(lines).toHaveLength(1);
-  for (const line of lines) {
-    expect(line.closest('a, button, [tabindex]')).toBeNull();
-    expect(line).toHaveClass('admin-shell__coming');
-    // Untranslated on purpose, so it says which language it is in (WCAG 3.1.2).
-    expect(line).toHaveAttribute('lang', 'en');
+test.each([true, false])('the switcher requests the permitted list only on demand (site admin %s)', async (siteAdmin) => {
+  serveSession({capabilities: {administerSite: siteAdmin}});
+  const requests: string[] = [];
+  function list(path: string) {
+    return http.get(new URL(path, globalThis.location.origin).toString(), () => {
+      requests.push(path);
+      return HttpResponse.json({data: {conversations: [7, 9].map((id) => ({
+        id, title: 'Consultation ' + id, links: {[siteAdmin ? 'manage' : 'overview']: '/admin/conversations/' + id},
+      }))}});
+    });
   }
-  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#664)');
-  // Under the mark; the top bar has none any more.
-  const topbar = container.querySelector('.admin-shell__topbar')!;
-  expect(topbar.textContent).not.toContain('Also coming');
-  const sidebar = container.querySelector('.admin-shell__side')!;
-  expect(sidebar.textContent).toContain('switching between consultations');
+  server.use(list('/api/v1/admin'), list('/api/v1/admin/home'));
+  renderShell();
+  const toggle = await screen.findByText('Switch consultation');
+  expect(requests).toEqual([]);
+  fireEvent.click(toggle);
+  expect(await screen.findByRole('link', {name: 'Consultation 9'})).toHaveAttribute('href', '/admin/conversations/9');
+  expect(screen.queryByText('Consultation 7')).toBeNull();
+  expect(requests).toEqual([siteAdmin ? '/api/v1/admin' : '/api/v1/admin/home']);
 });
 
 test('the frame has one main, one polite live region and no other landmark', async () => {
@@ -440,11 +448,9 @@ test('under qqx the frame is all keys but the "also coming" line', async () => {
   const {container} = renderShell();
 
   await screen.findByRole('navigation', {name: '(admin-shell-nav-aria)'});
-  // The "also coming" line is the exception the issue allows, and the locale
-  // autonyms in the switcher are never translated, so both count as content here.
+  // Locale autonyms in the switcher are never translated.
   expect(untranslatedCopy([container.querySelector('.admin-shell')], [
     'Community strategy', 'Example editor', 'English', 'Nederlands',
-    'Also coming: switching between consultations — not available yet (#664)',
   ])).toEqual([]);
 });
 

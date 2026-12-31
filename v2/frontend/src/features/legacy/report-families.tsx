@@ -1,7 +1,8 @@
+import {PhaseSymbol} from './phase-symbol';
 import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount, useReportedPercentFormat} from '../../i18n/numbers';
-import {CorrectedNote, PhaseSymbol, StatementLine, StatementNumber} from './report-sections';
+import {CorrectedNote, StatementLine, StatementNumber} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Family = components['schemas']['ResultsStatementFamilies']['list'][number];

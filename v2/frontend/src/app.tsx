@@ -1,9 +1,10 @@
-import {lazy, Suspense, useDeferredValue} from 'react';
+import {lazy, Suspense, useDeferredValue, useLayoutEffect, useRef} from 'react';
 
 import {MessageProvider} from './i18n/messages';
-import {Navigate, Route, Routes, useLocation} from 'react-router-dom';
+import {Navigate, Route, Routes, useLocation, useNavigationType} from 'react-router-dom';
 
 import {ForkPage} from './features/legacy/public-pages';
+import {LogoutRequiredBoundary, SwitchAccountPage} from './features/legacy/logout-choice';
 import {LogoutNoticeProvider} from './features/legacy/logout-notice';
 import {ConversationLanePage} from './features/legacy/conversation-lane-page';
 import {ConversationWorkspacePage} from './features/legacy/conversation-workspace-page';
@@ -15,14 +16,17 @@ import {
   loadIdentityRevealPage,
   loadParticipationEntryPage,
   loadPrivacyPage,
+  loadRecognitionPage,
   loadReminderSettingsPage,
   loadResultsPage,
 } from './route-modules';
 
 const AccessCodePage = lazy(() => loadAccessCodePage().then((module) => ({default: module.AccessCodePage})));
+const HelpPage = lazy(() => loadGuidancePages().then((module) => ({default: module.HelpPage})));
 const ArgumentGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.ArgumentGuidancePage})));
 const StatementGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.StatementGuidancePage})));
 const ParticipationEntryLegacyPage = lazy(() => loadParticipationEntryPage().then((module) => ({default: module.ParticipationEntryLegacyPage})));
+const RecognitionPage = lazy(() => loadRecognitionPage().then((module) => ({default: module.RecognitionPage})));
 const PrivacyPage = lazy(() => loadPrivacyPage().then((module) => ({default: module.PrivacyPage})));
 const ReminderSettingsPage = lazy(() => loadReminderSettingsPage().then((module) => ({default: module.ReminderSettingsPage})));
 const IdentityRevealLegacyPage = lazy(() => loadIdentityRevealPage().then((module) => ({default: module.IdentityRevealLegacyPage})));
@@ -33,6 +37,7 @@ const ResultsRoute = lazy(() => loadResultsPage().then((module) => ({default: mo
 
 const AdminCatalogRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminCatalogRoute})));
 const AdminHomeRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminHomeRoute})));
+const AdminLogRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminLogRoute})));
 const AdminLifecycleRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminLifecycleRoute})));
 const AdminSettingsIndexRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsIndexRoute})));
 const AdminSectionIndexRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSectionIndexRoute})));
@@ -44,6 +49,7 @@ const AdminSettingsRolesRoute = lazy(() => loadAdminRoutes().then((module) => ({
 const AdminRedirectRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminRedirectRoute})));
 const AdminTerminationRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminTerminationRoute})));
 const AdminReportPreviewRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminReportPreviewRoute})));
+const AdminArgumentsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminArgumentsRoute})));
 const AdminStatementsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminStatementsRoute})));
 const AdminParticipantsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminParticipantsRoute})));
 const AdminModerationQueueRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminModerationQueueRoute})));
@@ -77,22 +83,45 @@ function UnmatchedRoute() {
   return <Navigate to="/consultations" replace />;
 }
 
+/** A new page starts at its top: the router changes the page without moving the scroll, so a
+ *  link or form at the bottom of one page opened the next one at its bottom. Back and forward
+ *  keep the browser's own restored position, and a link to a section keeps its target. */
+function useScrollToTop(pathname: string, hash: string) {
+  const navigationType = useNavigationType();
+  const previous = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    if (navigationType !== 'POP' && !hash && globalThis.scrollY !== 0) globalThis.scrollTo(0, 0);
+  }, [hash, navigationType, pathname]);
+}
+
 function DeferredRoutes() {
   const location = useLocation();
   const deferredLocation = useDeferredValue(location);
+  useScrollToTop(deferredLocation.pathname, deferredLocation.hash);
 
-  return (
+  const routes = (
     <Routes location={deferredLocation}>
+      <Route path="/switch-account" element={<SwitchAccountPage />} />
       <Route path="/" element={<ForkPage />} />
       <Route path="/demo" element={<ConversationLanePage space="demo" />} />
       <Route path="/consultations" element={<ConversationLanePage space="real" />} />
+      <Route path="/help" element={<HelpPage />} />
+      <Route path="/help/participation" element={<HelpPage topic="participation" />} />
+      <Route path="/help/phases" element={<HelpPage topic="phases" />} />
+      <Route path="/help/reports" element={<HelpPage topic="reports" />} />
+      <Route path="/help/organizing" element={<HelpPage topic="organizing" />} />
+      <Route path="/help/moderating" element={<HelpPage topic="moderating" />} />
       <Route path="/help/statements" element={<StatementGuidancePage />} />
       <Route path="/help/arguments" element={<ArgumentGuidancePage />} />
+      <Route path="/recognition" element={<RecognitionPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/reminders" element={<ReminderSettingsPage />} />
       <Route path="/accept/:slug" element={<ParticipationEntryLegacyPage />} />
       <Route path="/c/:slug" element={<ConversationWorkspacePage />} />
       <Route path="/c/:slug/about" element={<ConversationAboutLegacyPage />} />
+      <Route path="/c/:slug/log" element={<ModerationLogPage />} />
       <Route path="/c/:slug/moderation-log" element={<ModerationLogPage />} />
       <Route path="/c/:slug/outputs/:outputKey" element={<ConversationOutputPage />} />
       <Route path="/c/:slug/report" element={<ResultsRoute />} />
@@ -101,6 +130,7 @@ function DeferredRoutes() {
       <Route path="/admin" element={<AdminHomeRoute />} />
       <Route path="/site-admin" element={<AdminCatalogRoute />} />
       <Route path="/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />
+      <Route path="/admin/conversations/:conversationId/log" element={<AdminLogRoute />} />
       <Route path="/admin/conversations/:conversationId/settings" element={<AdminSettingsIndexRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/basics" element={<AdminSettingsBasicsRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/access" element={<AdminSettingsAccessRoute />} />
@@ -110,6 +140,7 @@ function DeferredRoutes() {
       <Route path="/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />
+      <Route path="/admin/conversations/:conversationId/content/arguments" element={<AdminArgumentsRoute />} />
       <Route path="/admin/conversations/:conversationId/content/statements" element={<AdminStatementsRoute />} />
       <Route path="/admin/conversations/:conversationId/content/participants" element={<AdminParticipantsRoute />} />
       <Route path="/admin/conversations/:conversationId/statements" element={<AdminRedirectRoute to={contentStatementsPath} />} />
@@ -140,6 +171,7 @@ function DeferredRoutes() {
       {/* The old dashboard address: the dashboard lives at /site-admin now (#538). */}
       <Route path="/app/admin" element={<Navigate replace to="/site-admin" />} />
       <Route path="/app/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />
+      <Route path="/app/admin/conversations/:conversationId/log" element={<AdminLogRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings" element={<AdminSettingsIndexRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/basics" element={<AdminSettingsBasicsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/access" element={<AdminSettingsAccessRoute />} />
@@ -149,6 +181,7 @@ function DeferredRoutes() {
       <Route path="/app/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/app/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />
+      <Route path="/app/admin/conversations/:conversationId/content/arguments" element={<AdminArgumentsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content/statements" element={<AdminStatementsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content/participants" element={<AdminParticipantsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/statements" element={<AdminRedirectRoute to={contentStatementsPath} />} />
@@ -164,6 +197,7 @@ function DeferredRoutes() {
       <Route path="*" element={<UnmatchedRoute />} />
     </Routes>
   );
+  return <LogoutRequiredBoundary locationKey={deferredLocation.key}>{routes}</LogoutRequiredBoundary>;
 }
 
 /** Messages that render before <MessageProvider> exists.

@@ -64,13 +64,13 @@ def _server(math=MATH):
         {'tid': 3, 'txt': OPINION_TEXT, 'is_meta': False},
         {'tid': 7, 'txt': META_TEXT, 'is_meta': True},
     ], [{'tid': 9, 'txt': 'A hidden meta statement.', 'is_meta': True}])
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: _tally(17, 30, 8) for tid in tids}
     )
     server.get_round_opinion_math.return_value = math
     server.get_matched_round_participant_count.return_value = None
     # A report without an informed vote lists the opinion statement as a row (#760).
-    server.get_phase6_participant_count.return_value = 55
+    server.get_round_participant_count.return_value = 55
     return server
 
 
@@ -267,30 +267,29 @@ def _explore_count_calls(server):
     """The Explore count reads for the meta statement (tid 7). The report timeline's
     responses read (#728) and the statement families (#729) read the other statements'
     counts separately, so they are left out here."""
-    return [call.args for call in server.get_phase6_vote_counts.call_args_list
+    return [call.args for call in server.get_round_vote_counts.call_args_list
             if call.args[0] == 'abc1234567' and 7 in call.args[1]]
 
 
-def test_an_excluded_explore_participant_withholds_the_whole_table(app, conversation):
-    _close(conversation, {'round': 'submission', 'excluded_tids': [9], 'excluded_pids': [4]})
-    conversation.phase_route = 'no_informed_vote'
-    db.session.commit()
+@pytest.mark.parametrize('snapshot', [
+    {'round': 'submission', 'excluded_tids': [9], 'excluded_pids': [4]},
+    {'excluded_tids': [], 'excluded_pids': [4]},
+    {'excluded_pids': [], 'explore_filter': {'excluded_pids': [4]}},
+])
+@pytest.mark.parametrize('viewer', [None, 'joined', 'site-admin'])
+def test_unmatched_round_exclusions_block_every_report_view(app, conversation, snapshot, viewer):
+    _close(conversation, snapshot)
+    if snapshot.get('round') == 'submission':
+        conversation.phase_route = 'no_informed_vote'
+        db.session.commit()
     _viewers(conversation)
     server = _server()
-    data = _get(_as(app, 'site-admin'), server)
-    assert data['metaStatementsByGroup'] == WITHHELD
-    # The overall answers leave the excluded participant out, as the other tallies do.
-    assert _explore_count_calls(server) == [('abc1234567', [7], [4])]
-
-
-def test_informed_round_exclusions_do_not_reach_the_explore_counts(app, conversation):
-    """The informed round's pids number another Polis conversation (#322)."""
-    _close(conversation, {'excluded_tids': [], 'excluded_pids': [4]})
-    _viewers(conversation)
-    server = _server()
-    data = _get(_as(app, 'site-admin'), server)
-    assert _explore_count_calls(server) == [('abc1234567', [7], [])]
-    assert data['metaStatementsByGroup']['status'] == 'shown'
+    with patch('app._polis_server_client', return_value=server):
+        response = _as(app, viewer).get(RESULTS_URL)
+    assert response.status_code == 503
+    assert 'data' not in response.get_json()
+    assert not server.get_round_vote_counts.called
+    assert not server.get_round_opinion_math.called
 
 
 def test_the_table_is_withheld_when_the_groups_cannot_be_read():
@@ -433,7 +432,7 @@ def _saved_math(first_members=21):
     )
 
 
-# get_phase6_vote_counts, owner already left out: 17 agree, 30 disagree, 6 pass.
+# get_round_vote_counts, owner already left out: 17 agree, 30 disagree, 6 pass.
 SQL_COUNTS = {7: _tally(17, 30, 6)}
 
 
@@ -512,8 +511,8 @@ def test_a_failed_read_leaves_the_meta_statements_out(app, conversation):
     _viewers(conversation)
     client = _as(app, 'organizer')
     server = _server()
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     data = _get(client, server)
     assert 'metaStatements' not in data and 'metaStatementsByGroup' not in data
 
@@ -540,6 +539,8 @@ def test_openapi_documents_the_meta_statements(client):
 # ── Saved at publication (B3-P20 a) ───────────────────────────────────────────
 
 def _publish(conversation, server):
+    # This fixture has no informed-vote conversation.
+    conversation.phase_route = 'no_informed_vote'
     with patch('app._polis_server_client', return_value=server):
         app_module._publish_final_report(conversation)
     db.session.commit()
@@ -591,7 +592,7 @@ def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app
     assert not _explore_count_calls(server)
 
 
-def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table(
+def test_saved_meta_inputs_cannot_bypass_the_report_cohort(
     app, conversation,
 ):
     _viewers(conversation)
@@ -602,9 +603,10 @@ def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table
     conversation.phase_route = 'no_informed_vote'
     db.session.commit()
     server = _server()
-    data = _get(_as(app, 'organizer'), server)
-    assert data['metaStatementsByGroup'] == WITHHELD
-    assert data['metaStatements'][0]['statement'] == META_TEXT
+    with patch('app._polis_server_client', return_value=server):
+        response = _as(app, 'organizer').get(RESULTS_URL)
+    assert response.status_code == 503
+    assert META_TEXT not in response.get_data(as_text=True)
     assert not _explore_count_calls(server)
 
 
@@ -614,7 +616,7 @@ def test_a_saved_copy_that_cannot_be_read_falls_back_to_polis(app, conversation)
     server = _server()
     data = _get(_as(app, 'organizer'), server)
     assert data['metaStatements'][0]['statement'] == META_TEXT
-    assert server.get_phase6_vote_counts.called
+    assert server.get_round_vote_counts.called
 
 
 def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversation):
@@ -623,19 +625,20 @@ def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversat
     # Polis regrouped after publication: three groups, no small cell.
     server = _server(math=_math(
         {7: _tally(20, 10, 10)}, {7: _tally(10, 20, 10)}, {7: _tally(10, 10, 20)}))
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: _tally(40, 40, 40) for tid in tids})
     data = _get(_as(app, 'organizer'), server)
     assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
 
 
-def test_publishing_early_saves_the_meta_statements(app, conversation):
-    """#738 with #715: the early path publishes through the same snapshot."""
+def test_publishing_after_ending_early_saves_the_meta_statements(app, conversation):
+    """#738 with #715: after End participation (#770) the shorter route publishes from
+    Report through the same snapshot; there is no early publish (owner, 2026-12-24)."""
     _viewers(conversation)
     conversation.phase_route = 'default_7'
     conversation.phase_submission = False
     conversation.phase_personal_results = True
-    # Publishing early from Featured selection needs a confirmed featured statement.
+    # Ending early from Featured selection needs a confirmed featured statement.
     db.session.add(FeaturedStatement(
         conversation_id=conversation.id, polis_statement_id=1, confirmed_by_admin=True,
     ))
@@ -644,12 +647,17 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
     # The answer's lifecycle would read the mocked Polis stats; it is not what is tested.
     with patch('app._polis_server_client', return_value=_server()), \
             patch('app._admin_lifecycle_api_payload', return_value={}):
+        ended = admin.post(
+            f'/api/v1/admin/conversations/{conversation.id}/participation-end',
+            json={'phaseRoute': 'short_results'},
+        )
+        assert ended.status_code == 200, ended.get_json()
         response = admin.post(
             f'/api/v1/admin/conversations/{conversation.id}/publication',
             json={'confirmedPreconditionIds': [
                 'cleanup_reviewed_results', 'cleanup_moderated_flagged',
                 'cleanup_reviewed_exclusions', 'cleanup_report_intro',
-            ], 'phaseRoute': 'short_results'},
+            ]},
         )
     assert response.status_code == 201, response.get_json()
     db.session.refresh(conversation)
@@ -659,9 +667,10 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
 
 
 def test_a_failed_read_at_publication_saves_nothing(app, conversation):
+    conversation.phase_route = 'no_informed_vote'
     server = _server()
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     with patch('app._polis_server_client', return_value=server):
         app_module._publish_final_report(conversation)
     assert 'explore_meta' not in (conversation.report_filter_snapshot or {})
@@ -669,6 +678,7 @@ def test_a_failed_read_at_publication_saves_nothing(app, conversation):
 
 
 def test_a_failed_group_read_at_publication_saves_nothing(app, conversation):
+    conversation.phase_route = 'no_informed_vote'
     server = _server()
     server.get_round_opinion_math.side_effect = RuntimeError('math read failed')
     with patch('app._polis_server_client', return_value=server):

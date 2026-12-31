@@ -55,10 +55,9 @@ export function rankOpinionStatements(statements: Statement[], round: OpinionRou
   return {divisive};
 }
 
-/** The clear-majority list (#699) is the server's: at least two thirds of the responses
- *  agree (For) or disagree (Against) in the last round, at least 70% in the live
- *  preliminary view, whose bands have an edge there. Observed shares, no significance
- *  test. For first, then Against; within a side the larger share first, ties in statement
+/** The clear-majority list (#699) is the server's: at least 70% of the responses agree
+ *  (For) or disagree (Against) in the last round, everywhere (owner, 2026-12-24).
+ *  Observed shares, no significance test. For first, then Against; within a side the larger share first, ties in statement
  *  order. */
 export function rankClearMajority(statements: Statement[]): Statement[] {
   const listed = statements.flatMap((statement, order) => {

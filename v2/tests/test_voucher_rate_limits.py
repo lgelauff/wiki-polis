@@ -86,12 +86,17 @@ def test_a_session_is_throttled_after_its_budget_of_misses(limited_app, conv):  
     # While throttled even a valid code waits, but it is not spent or locked.
     assert _try(client, conv, CODE).status_code == 429
     assert {v.status for v in VoucherCode.query.all()} == {'unused'}
+    # Dashboard attempts count only entries that reached a decision (#664).
+    db.session.refresh(conv)
+    assert (conv.code_entries_accepted, conv.code_entries_invalid) == (0, SESSION_BUDGET)
 
 
 def test_valid_codes_and_resumes_never_spend_the_budget(limited_app, conv):  # noqa: F811
     client = limited_app.test_client()
     for _ in range(SESSION_BUDGET * 2):
         assert _try(client, conv, CODE).status_code == IN
+    db.session.refresh(conv)
+    assert (conv.code_entries_accepted, conv.code_entries_invalid) == (SESSION_BUDGET * 2, 0)
 
 
 def test_empty_submissions_are_not_counted_as_guesses(limited_app, conv):  # noqa: F811

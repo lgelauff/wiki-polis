@@ -1,4 +1,4 @@
-import {useLayoutEffect, type ReactNode} from 'react';
+import {useLayoutEffect, useState, type ReactNode} from 'react';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation} from 'react-router-dom';
 
@@ -9,6 +9,7 @@ import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LogoutNotice} from './logout-notice';
 import {MaintenanceBanner} from '../../maintenance';
+import {ThemeMenu} from '../../theme-menu';
 
 type HeaderMode = 'fork' | 'demo' | 'real' | 'conversation-demo' | 'conversation-real' | 'plain';
 
@@ -133,6 +134,7 @@ export function LegacyShell({
   headerMode = 'plain',
   toast,
   title = 'Proto',
+  hideIdentity = false,
 }: {
   children: ReactNode;
   crumb?: string;
@@ -140,9 +142,11 @@ export function LegacyShell({
   headerMode?: HeaderMode;
   toast?: ReactNode;
   title?: string;
+  hideIdentity?: boolean;
 }) {
   const msg = useMessage();
   const activeLocale = useLocale();
+  const [menuOpen, setMenuOpen] = useState(false);
   const {data: session} = useSuspenseQuery(sessionQuery());
   const login = useLoginHref(session.links.login);
   const authenticated = session.state === 'authenticated';
@@ -169,7 +173,14 @@ export function LegacyShell({
             )}
           </div>
 
-          <div className="header-controls">
+          <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
+          {!hideIdentity && <>
+          <button type="button" className="header-menu-toggle" aria-expanded={menuOpen}
+            aria-controls="header-menu" aria-label={msg('base-menu')}
+            onClick={() => setMenuOpen(open => !open)}>
+            <span aria-hidden="true">{menuOpen ? '×' : '☰'}</span>
+          </button>
+          <div id="header-menu" className="header-controls">
             {headerMode !== 'plain' && (
               headerMode === 'conversation-demo' ? (
                 <span className="mode-lock mode-lock--demo">
@@ -195,32 +206,33 @@ export function LegacyShell({
                 >{msg('base-mode-real')}</InternalLink>
               </div>
             )}
-            <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
+            <ThemeMenu className="lang-select" />
             {authenticated && session.capabilities.administerSite && (
               <InternalLink href="/admin" className="header-admin-link">{msg('base-admin-link')}</InternalLink>
             )}
+            <div className="header-identity">
+              {signedIn ? (
+                <>
+                  {authenticated ? (
+                    <span className="header-user-chip">
+                      <span className="header-user-chip-dot" />
+                      {session.user?.username}
+                    </span>
+                  ) : (
+                    // A status, not a name: plain text, no chip.
+                    <span className="header-account-kind">{msg('base-single-consultation-account')}</span>
+                  )}
+                  <form method="post" action={session.links.logout} style={{display: 'inline'}}>
+                    <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                    <button type="submit" className="header-logout">{msg('base-log-out')}</button>
+                  </form>
+                </>
+              ) : (
+                <InternalLink href={login} className="header-login-link">{msg('base-log-in')}</InternalLink>
+              )}
+            </div>
           </div>
-          <div className="header-identity">
-            {signedIn ? (
-              <>
-                {authenticated ? (
-                  <span className="header-user-chip">
-                    <span className="header-user-chip-dot" />
-                    {session.user?.username}
-                  </span>
-                ) : (
-                  // A status, not a name: plain text, no chip.
-                  <span className="header-account-kind">{msg('base-single-consultation-account')}</span>
-                )}
-                <form method="post" action={session.links.logout} style={{display: 'inline'}}>
-                  <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                  <button type="submit" className="header-logout">{msg('base-log-out')}</button>
-                </form>
-              </>
-            ) : (
-              <InternalLink href={login} className="header-login-link">{msg('base-log-in')}</InternalLink>
-            )}
-          </div>
+          </>}
         </div>
       </header>
       <MaintenanceBanner session={session} msg={msg} />
@@ -229,14 +241,16 @@ export function LegacyShell({
       <div id="toast-container">{toast}</div>
       {/* The one-time logout note (#514): the same toast, at the top right under the header. */}
       <div className="toast-container-top"><LogoutNotice /></div>
-      <footer style={{display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '.5rem 1rem', fontSize: 11, color: 'var(--muted)'}}>
+      <footer className="participant-footer">
+        <div className="participant-footer-links">
+          <a href="https://meta.wikimedia.org/wiki/Proto">{msg('base-about-proto')}</a>
+          <InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink>
+          {!hideIdentity && authenticated && <InternalLink href="/reminders">{msg('reminder-settings-heading')}</InternalLink>}
+        </div>
         <span dangerouslySetInnerHTML={richHtml(msg('base-footer-licence',
           `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener" style="color:inherit">`
           + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
-        {/* A person's own reminder settings (#576 part b): only a Wikimedia account gets reminders. */}
-        {authenticated && <InternalLink href="/reminders" style={{color: 'inherit'}}>{msg('reminder-settings-heading')}</InternalLink>}
-        <InternalLink href="/privacy" style={{color: 'inherit'}}>{msg('base-privacy-link')}</InternalLink>
-        <code>{session.gitVersion}</code>
+        {session.gitVersion && <div title={msg('base-version-help')}>{msg('base-version', session.gitVersion)}</div>}
       </footer>
     </>
   );

@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, waitFor} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -37,14 +37,14 @@ function Where() {
 }
 
 /** The preview route and a stand-in console page, so a test can leave and reopen it. */
-function renderAt(path: string, client = createQueryClient()) {
+function renderAt(path: string, client = createQueryClient(), siteAdmin = false) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Suspense fallback={null}>
           <MessageProvider locale="en">
             <Routes>
-              <Route path="/admin/conversations/7/report-preview" element={<AdminReportPreviewPage conversationId={7} />} />
+              <Route path="/admin/conversations/7/report-preview" element={<AdminReportPreviewPage conversationId={7} siteAdmin={siteAdmin} />} />
               <Route path="*" element={<Where />} />
             </Routes>
           </MessageProvider>
@@ -105,4 +105,34 @@ test('a preview the server will not build now says so and links back to the over
   expect(screen.getByRole('link', {name: new RegExp(testMessages['admin-shell-overview']!)}))
     .toHaveAttribute('href', expect.stringMatching(/\/admin\/conversations\/7$/));
   expect(screen.queryByRole('note')).toBeNull();
+});
+
+test('site admins compare the participant views without leaving the preview or publishing', async () => {
+  const reads: string[] = [];
+  server.use(http.get(PREVIEW_URL, ({request}) => {
+    const {searchParams} = new URL(request.url);
+    reads.push(searchParams.toString());
+    const final = searchParams.get('mode') === 'final';
+    return HttpResponse.json({data: {
+      ...preview,
+      publication: final ? 'final' : 'preliminary',
+      participantVisibility: final ? 'publication' : 'visible',
+      ...(final ? {notPublished: true} : {}),
+    }});
+  }));
+  renderAt('/admin/conversations/7/report-preview?view=participant', createQueryClient(), true);
+  expect(await screen.findByText(testMessages['adminconv-preview-visible']!)).toBeVisible();
+  expect(screen.getByText(testMessages['conv-tab-preliminary']!)).toBeVisible();
+  fireEvent.click(screen.getByRole('link', {name: testMessages['adminconv-preview-final']!}));
+  expect(await screen.findByText(testMessages['adminconv-preview-at-publication']!)).toBeVisible();
+  expect(screen.getByRole('link', {name: testMessages['adminconv-preview-final']!})).toHaveAttribute('aria-current', 'page');
+  expect(screen.queryByText(testMessages['conv-tab-preliminary']!)).toBeNull();
+  expect(reads).toEqual(['view=participant', 'mode=final&view=participant']);
+});
+
+test('the organizer preview has no participant comparison switch', async () => {
+  server.use(http.get(PREVIEW_URL, () => HttpResponse.json({data: preview})));
+  renderAt('/admin/conversations/7/report-preview');
+  await screen.findByRole('note');
+  expect(screen.queryByRole('navigation', {name: testMessages['adminconv-preview-versions']!})).toBeNull();
 });

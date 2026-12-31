@@ -1,9 +1,11 @@
-import {Fragment, useCallback, useId, useLayoutEffect, useState} from 'react';
+import {Fragment, useCallback, useId, useLayoutEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
+import {useNavigate} from 'react-router-dom';
 
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
+  adminActivityQuery,
   adminCatalogQuery,
   adminLifecycleQuery,
   adminRoleRosterQuery,
@@ -11,6 +13,7 @@ import {
   adminTerminationQuery,
   conversationLaneQuery,
   createAdminPhase6Initialization,
+  createAdminParticipationEnd,
   createAdminPublication,
   deleteAdminConversation,
   putAdminArchive,
@@ -21,13 +24,15 @@ import {
   putAdminSchedule,
   staffReminderQuery,
 } from '../../api/queries';
+import {AdminActivity} from './admin-activity';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
-import {accessPolicyLabel, phaseLabel, publicationReadinessLabel, routeLabel} from '../../i18n/server-labels';
+import {accessPolicyLabel, phaseEffect, phaseLabel, readinessLabel, routeLabel, tileLabel, tileNote} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
+import {formatCount, useReportedPercentFormat} from '../../i18n/numbers';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {AdminParticipantReminder} from './admin-participant-reminder';
 import {AdminStaffReminder} from './admin-staff-reminder';
@@ -87,8 +92,11 @@ function useRedesignStyles() {
 }
 
 function countdown(msg: Message, value: string): string {
-  let seconds = Math.max(0, Math.floor((new Date(value).getTime() - Date.now()) / 1000));
-  if (!seconds) return msg('adminconv-due-now');
+  const seconds = Math.max(0, Math.floor((new Date(value).getTime() - Date.now()) / 1000));
+  return seconds ? duration(msg, seconds) : msg('adminconv-due-now');
+}
+
+function duration(msg: Message, seconds: number): string {
   const days = Math.floor(seconds / 86400); seconds -= days * 86400;
   const hours = Math.floor(seconds / 3600); seconds -= hours * 3600;
   const minutes = Math.floor(seconds / 60);
@@ -120,6 +128,29 @@ function utcInput(value: string | null): string {
   return value ? new Date(value).toISOString().slice(0, 16) : new Date().toISOString().slice(0, 16);
 }
 
+function PhaseReturns({rows}: {rows: components['schemas']['AdminPhaseReturn'][]}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percent = useReportedPercentFormat();
+  return <section aria-labelledby="phase-returns">
+    <h3 id="phase-returns" className="phase-stats-group-label">{msg('adminconv-returns-heading')}</h3>
+    <dl className="phase-stats phase-stats--grouped">
+      {rows.map((row) => <div key={row.phase}>
+        <dt className="phase-stat-label">{phaseLabel(msg, row.phase)}</dt>
+        <dd className="phase-stat-value">{percent(row.percentage)}</dd>
+        {row.returned !== null && row.explore !== null && <dd>{msg('adminconv-returns-count',
+          formatCount(locale, row.returned), formatCount(locale, row.explore))}</dd>}
+        {row.scheduled !== null && <dd className="phase-stat-note">{row.scheduled
+          ? msg('adminconv-returns-scheduled') : msg('adminconv-returns-manual')}</dd>}
+        {row.medianMinutes !== null && <dd className="phase-stat-note">
+          {msg('adminconv-returns-time', duration(msg, row.medianMinutes * 60))}
+        </dd>}
+      </div>)}
+    </dl>
+    <p className="muted" style={{fontSize: 13, marginTop: 8}}>{msg('adminconv-returns-explanation')}</p>
+  </section>;
+}
+
 function PhaseStatistics({data}: {data: Lifecycle}) {
   const shown = data.statistics.groups.filter((group) => group.tiles.length);
   const summary = data.statistics.informedVoting;
@@ -130,12 +161,15 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
       <span dangerouslySetInnerHTML={richHtml(msg('adminconv-stats-warning'))} />
     </div>}
     {shown.map((group, groupIndex) => <Fragment key={group.key}>
-      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{group.label}</div>}
+      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{phaseLabel(msg, group.key, group.label)}</div>}
       <dl className={`phase-stats${data.phase.linear ? '' : ' phase-stats--grouped'}`} aria-labelledby={data.phase.linear ? undefined : `psg-${groupIndex + 1}`}>
-        {group.tiles.map((tile) => <div key={`${tile.label}-${String(tile.value)}`}>
-          <dt className="phase-stat-value">{tile.value}{tile.unit && <span className="unit">{tile.unit}</span>}</dt>
-          <dd className="phase-stat-label">{tile.label}{tile.note && <div className="phase-stat-note">{tile.note}</div>}</dd>
-        </div>)}
+        {group.tiles.map((tile) => {
+          const note = tileNote(msg, tile);
+          return <div key={tile.key}>
+            <dt className="phase-stat-value">{tile.value}{tile.unit && <span className="unit">{tile.unit}</span>}</dt>
+            <dd className="phase-stat-label">{tileLabel(msg, tile)}{note && <div className="phase-stat-note">{note}</div>}</dd>
+          </div>;
+        })}
       </dl>
     </Fragment>)}
     {summary && <div className="phase-stats phase-stats--p6" style={{marginTop: '.75rem', paddingTop: '.75rem', borderTop: '1px solid var(--hairline)'}}>
@@ -147,6 +181,8 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
       </>}
       {(summary.excludedStatementCount > 0 || summary.excludedParticipantCount > 0) && <div style={{gridColumn: '1/-1', fontSize: 11, color: 'var(--muted)'}}>{msg('adminconv-moderation')} {summary.excludedStatementCount > 0 && msg('adminconv-stmt-excluded', summary.excludedStatementCount)} {summary.excludedParticipantCount > 0 && msg('adminconv-participant-excluded', summary.excludedParticipantCount)}</div>}
     </div>}
+    {data.capabilities.editSettings && !!data.statistics.returns?.length &&
+      <PhaseReturns rows={data.statistics.returns} />}
   </>;
 }
 
@@ -236,26 +272,60 @@ function ClosedDescription({lifecycle}: {lifecycle: Lifecycle}) {
   return <>{closedAt ? closed : msg('adminconv-closed-undated')} {msg('adminconv-closed-cannot-reopen')}</>;
 }
 
-/** "Ending the consultation": publishing (early or at the end) and the report preview are
- *  the organizers' and site admins' (owner, 2026-12-20); deleting, archiving and reopening
- *  stay with site admins, so organizers never load the termination state. */
-function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished}: {
+/** "Ending the consultation": End participation, publishing (Report window only) and the
+ *  report preview are the organizers' and site admins' (owner, 2026-12-20); deleting,
+ *  archiving and reopening stay with site admins, so organizers never load the termination
+ *  state. */
+function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished, onMovedOn}: {
   conversationId: number; csrfToken: string; lifecycle: Lifecycle; siteAdmin: boolean; fail: (error: Error) => void;
-  onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void;
+  onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void; onMovedOn: () => void;
 }) {
   const msg = useMessage();
   const locale = useLocale();
-  // Publishing early (#738) takes the shorter route the server offers; it re-checks it.
+  // The shorter route the server offers from Featured selection or Cleanup (#738); End
+  // participation takes it (#770). Publishing is only offered in the Report window.
   const early = lifecycle.publicationReadiness.earlyClose;
+  // The page sends the phase it shows (#762), as Move on does (#346): when the consultation
+  // has moved since, the server answers transition_conflict and changes nothing.
+  const sourcePhase = lifecycle.phase.steps[lifecycle.phase.currentIndex]?.key;
   const publication = useMutation({
-    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, early ? {confirmedPreconditionIds, phaseRoute: early.route} : {confirmedPreconditionIds}, csrfToken),
+    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds, ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
     onSuccess: (result) => onPublished(result.lifecycle),
-    onError: fail,
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'transition_conflict') {
+        setConfirmed([]);
+        onMovedOn();
+        return;
+      }
+      fail(error);
+    },
   });
+  // Ending participation early (#770) takes the same shorter route to the Report window,
+  // without publishing: the team reviews there, then publishes. It sends sourcePhase too.
+  const participationEnd = useMutation({
+    mutationFn: (phaseRoute: string) => createAdminParticipationEnd(conversationId, {phaseRoute, ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
+    onSuccess: (result) => onPublished(result.lifecycle),
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'transition_conflict') {
+        onMovedOn();
+        return;
+      }
+      fail(error);
+    },
+  });
+  // In the Report window on a route with an informed vote, but no informed voting round
+  // (moved there with the advanced controls): Publish can never be offered (#770, point 3).
+  const stuckWithoutInformedVote = lifecycle.publicationReadiness.windowOpen
+    && lifecycle.publicationReadiness.preconditions.some((row) => row.id === 'phase6_initialized' && row.met === false);
+  // Advanced controls can leave participation open alongside Report: neither Publish nor End
+  // participation is offered then, and only a site admin can turn the other phases off.
+  const active = lifecycle.phase.activeKeys;
+  const reportWithOpenPhases = active.includes('public_results')
+    && ['submission', 'argument_mapping', 'informed_voting'].some((key) => active.includes(key));
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const closed = lifecycle.conversation.status === 'closed';
   const archived = lifecycle.conversation.status === 'archived';
-  const cleanup = lifecycle.publicationReadiness.windowOpen || early !== null;
+  const cleanup = lifecycle.publicationReadiness.windowOpen;
   const skipped = early ? new Intl.ListFormat(intlLocale(locale), {type: 'conjunction'}).format(early.skippedPhases.map((phase) => phaseLabel(msg, phase.key, phase.label))) : '';
   const reportPath = escapeHtml(`/c/${lifecycle.conversation.slug}/report`);
   // A point not yet done links to the admin page where it is done (owner, 2026-12-20, #738).
@@ -268,12 +338,16 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
     cleanup_reviewed_exclusions: `${base}/moderation/people`,
     all_featured: `${base}/moderation/featured`,
   };
-  const readinessLabel = (id: string, serverLabel: string, done: boolean) => {
-    const label = publicationReadinessLabel(msg, id, serverLabel);
+  const publicationItem = (id: string, serverLabel: string, done: boolean) => {
+    const label = readinessLabel(msg, id, serverLabel);
     return !done && readinessHref[id] ? <InternalLink href={readinessHref[id]}>{label}</InternalLink> : label;
   };
+  // From Featured selection, ending participation needs a confirmed featured statement, as the
+  // server checks (#738, #770): the unmet point is shown in the row, linked to Featured.
+  const featuredUnmet = early ? lifecycle.publicationReadiness.preconditions.find((row) => row.id === 'all_featured' && row.met === false) : undefined;
   return <div className="console-section"><div className="console-section-label" style={{color: 'var(--danger)'}}>{msg('adminconv-danger-label')}</div><div className="danger-zone">
-    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-preliminary')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}{lifecycle.capabilities.previewReport && cleanup && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview?mode=final${early ? `&route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-final')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(early ? msg('adminconv-publish-early', escapeHtml(skipped), reportPath, early.skippedPhases.length) : msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(early ? msg('adminconv-confirm-publish-early', skipped, early.skippedPhases.length) : msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{readinessLabel(row.id, row.label, confirmed.includes(row.id))}</span></label> : <span className="readiness-label">{readinessLabel(row.id, row.label, row.met === true)} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
+    {!closed && !archived && early && (lifecycle.capabilities.endParticipation || featuredUnmet) && <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-end-participation')}</div><div className="danger-row-desc">{msg('adminconv-end-participation-desc', skipped, early.skippedPhases.length)}</div>{featuredUnmet && <div className="danger-row-desc"><span className="readiness-label">{publicationItem(featuredUnmet.id, featuredUnmet.label, false)}</span> <span className="phase-check-unmet">{msg('adminconv-not-met')}</span></div>}</div><button type="button" className="btn-small btn-danger" disabled={participationEnd.isPending || !lifecycle.capabilities.endParticipation} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-end-participation', skipped, early.skippedPhases.length))) participationEnd.mutate(early.route);}}>{msg('adminconv-end-participation')}</button></div>}
+    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-preliminary')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}{lifecycle.capabilities.previewReport && cleanup && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview?mode=final`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-final')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg(reportWithOpenPhases ? 'adminconv-publish-phases-open' : 'adminconv-publish-unavailable')}</div>}{stuckWithoutInformedVote && <div className="danger-row-desc">{msg('adminconv-report-no-informed-vote')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{publicationItem(row.id, row.label, confirmed.includes(row.id))}</span></label> : <span className="readiness-label">{publicationItem(row.id, row.label, row.met === true)} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
     {siteAdmin && <SiteAdminDangerRows conversationId={conversationId} csrfToken={csrfToken} lifecycle={lifecycle} fail={fail} onArchive={onArchive} archivePending={archivePending} />}
   </div></div>;
 }
@@ -284,7 +358,18 @@ function SiteAdminDangerRows({conversationId, csrfToken, lifecycle, fail, onArch
 }) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminTerminationQuery(conversationId));
-  const deletion = useMutation({mutationFn: () => deleteAdminConversation(conversationId, csrfToken), onError: fail});
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const deletion = useMutation({
+    mutationFn: () => deleteAdminConversation(conversationId, csrfToken),
+    onSuccess: () => {
+      // This page's consultation is gone: on to the dashboard, which says so. Replaced, so
+      // Back does not return to an address that no longer exists.
+      void queryClient.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
+      navigate('/site-admin', {replace: true, state: {deletedTitle: lifecycle.conversation.title}});
+    },
+    onError: fail,
+  });
   const ids = useId();
   const closed = lifecycle.conversation.status === 'closed';
   const archived = lifecycle.conversation.status === 'archived';
@@ -298,7 +383,7 @@ function SiteAdminDangerRows({conversationId, csrfToken, lifecycle, fail, onArch
           ? msg('adminconv-delete-published', data.deletion.validVoteCount ?? 0)
           : msg('adminconv-delete-hasvotes', data.deletion.validVoteCount ?? 0);
   return <>
-    <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-delete-title')}</div><div className="danger-row-desc">{msg('adminconv-delete-desc')} {deletionReason}</div></div><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-delete'))) deletion.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className="btn-small btn-danger" disabled={data.deletion.state !== 'eligible'} aria-disabled={data.deletion.state !== 'eligible'}>{msg('adminconv-delete-btn')}</button></form></div>
+    <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-delete-title')}</div><div className="danger-row-desc">{msg('adminconv-delete-desc')} {deletionReason}</div></div><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-delete'))) deletion.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className="btn-small btn-danger" disabled={data.deletion.state !== 'eligible' || deletion.isPending} aria-disabled={data.deletion.state !== 'eligible' || deletion.isPending}>{msg('adminconv-delete-btn')}</button></form></div>
     {archived && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-reopen-title')}</div><div className="danger-row-desc" id={`${ids}-reopen`}>{msg('adminconv-reopen-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-reopen`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-reopen'))) onArchive(false);}}>{msg('adminconv-reopen-btn')}</button></div> : data.deletion.state === 'blocked_by_votes' && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-archive-title')}</div><div className="danger-row-desc" id={`${ids}-archive`}>{msg('adminconv-archive-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-archive`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-archive'))) onArchive(true);}}>{msg('adminconv-archive-btn')}</button></div> : null}
   </>;
 }
@@ -318,6 +403,68 @@ function ScheduledTransitionLine({schedule}: {schedule: Lifecycle['schedule']}) 
       escapeHtml(phaseLabel(msg, schedule.targetKey, schedule.targetLabel)), when))} />;
 }
 
+function ScheduleCard({schedule, explore, csrfToken, pending, submit}: {
+  schedule: Lifecycle['schedule'];
+  explore: boolean;
+  csrfToken: string;
+  pending: boolean;
+  submit: (request: components['schemas']['AdminScheduleRequest']) => void;
+}) {
+  const msg = useMessage();
+  const previousAt = useRef(schedule.scheduledAt);
+  const [at, setAt] = useState(utcInput(schedule.scheduledAt));
+  const [early, setEarly] = useState(Boolean(schedule.closeStatementsEarly));
+  // Reset the draft on a saved, frozen or cancelled schedule. In particular, a
+  // second click where Cancel used to be must not resubmit the previous date.
+  useLayoutEffect(() => {
+    setAt(previousAt.current && !schedule.scheduledAt ? '' : utcInput(schedule.scheduledAt));
+    previousAt.current = schedule.scheduledAt;
+    setEarly(Boolean(schedule.closeStatementsEarly));
+  }, [schedule.scheduledAt, schedule.closeStatementsEarly, schedule.frozen]);
+
+  const {scheduledAt, frozen} = schedule;
+  return (
+    <div className="schedule-card" style={{marginTop: 14}}>
+      <div className="schedule-main">
+        <div className="schedule-title">{msg('adminconv-schedule-title', phaseLabel(msg, schedule.targetKey, schedule.targetLabel))}</div>
+        <div className="schedule-when">{scheduledAt ? <>
+          {new Date(scheduledAt).toISOString().slice(0, 16).replace('T', ' ')} <span className="schedule-utc">UTC</span>
+          {' · '}<span className="countdown-mini">{countdown(msg, scheduledAt)}</span>
+          {frozen && ` · ${msg('adminconv-frozen')}`}
+        </> : msg('adminconv-no-schedule')}</div>
+      </div>
+      <form className="schedule-actions" onSubmit={event => {
+        event.preventDefault();
+        if (at && !pending) submit({
+          scheduledAt: new Date(`${at}:00Z`).toISOString(), frozen: false,
+          ...(explore && early ? {closeStatementsEarly: true} : {}),
+        });
+      }}>
+        <input type="hidden" name="csrf_token" value={csrfToken} />
+        <label className="sr-only" htmlFor="scheduled-at">{msg('adminconv-utc-timestamp')}</label>
+        <input id="scheduled-at" type="datetime-local" aria-label={msg('adminconv-scheduled-aria')}
+          value={at} onChange={event => setAt(event.target.value)} />
+        <span className="schedule-utc" aria-hidden="true">UTC</span>
+        <button type="submit" className="btn-ghost" disabled={pending || !at}>
+          {scheduledAt ? msg('adminconv-edit') : msg('adminconv-set')}
+        </button>
+        {explore && <label className="schedule-close-statements">
+          <input type="checkbox" checked={early} disabled={pending} onChange={event => setEarly(event.target.checked)} />
+          {msg('adminconv-schedule-close-statements')}
+        </label>}
+      </form>
+      {scheduledAt && <>
+        <button type="button" className="btn-ghost" disabled={pending} onClick={() => submit({
+          scheduledAt, frozen: !frozen,
+          ...(schedule.closeStatementsEarly ? {closeStatementsEarly: true} : {}),
+        })}>{frozen ? msg('adminconv-unfreeze') : msg('adminconv-freeze')}</button>
+        <button type="button" className="btn-ghost" disabled={pending}
+          onClick={() => submit({scheduledAt: null, frozen: false})}>{msg('common-cancel')}</button>
+      </>}
+    </div>
+  );
+}
+
 export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId: number; csrfToken: string}) {
   useRedesignStyles();
   const msg = useMessage();
@@ -330,8 +477,13 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   const {data: roles} = useSuspenseQuery(rolesOptions);
   const [advanced, setAdvanced] = useState(false);
   const [phaseChecks, setPhaseChecks] = useState<string[]>([]);
-  const [scheduleAt, setScheduleAt] = useState(utcInput(data.schedule.scheduledAt));
-  const [advancedKeys, setAdvancedKeys] = useState(data.phase.advancedControls.filter((row) => row.active).map((row) => row.key));
+  // The advanced checkboxes follow the server: when the active phases change (a move, a
+  // schedule, another tab), ticks made against the old ones go, or the next "Save phases"
+  // would overwrite what the server holds.
+  const activeKeys = data.phase.advancedControls.filter((row) => row.active).map((row) => row.key);
+  const [ticks, setTicks] = useState({from: activeKeys, keys: activeKeys});
+  if (ticks.from.join() !== activeKeys.join()) setTicks({from: activeKeys, keys: activeKeys});
+  const advancedKeys = ticks.keys;
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   // Archive and reopen change only a status word and a row, so a screen reader hears the
@@ -339,13 +491,16 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   const announcer = useAnnouncer();
   function notify(category: LegacyToastMessage['category'], text: string) {setToast({id: Date.now(), category, message: text});}
   function fail(error: Error) {notify('error', message(msg, error));}
-  function setLifecycle(lifecycle: Lifecycle) {queryClient.setQueryData(lifecycleOptions.queryKey, lifecycle);}
+  function setLifecycle(lifecycle: Lifecycle) {
+    queryClient.setQueryData(lifecycleOptions.queryKey, lifecycle);
+    void queryClient.invalidateQueries({queryKey: adminActivityQuery(conversationId).queryKey});
+  }
   function refreshSupporting() {void queryClient.invalidateQueries({queryKey: settingsOptions.queryKey}); void queryClient.invalidateQueries({queryKey: rolesOptions.queryKey}); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey}); void queryClient.invalidateQueries({queryKey: staffReminderQuery(conversationId).queryKey});}
 
   // The page sends the phase it shows (#346): when the consultation has moved since (a
   // schedule fired, someone else moved it), the server answers transition_conflict and
   // nothing changes. The page says so and reads where the consultation stands now.
-  const phaseMutation = useMutation({mutationFn: (sourcePhase: string) => putAdminPhase(conversationId, {confirmedPreconditionIds: phaseChecks, sourcePhase}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); setPhaseChecks([]); const receipt = phaseTransitionToast(msg, result.transition); notify(receipt.category, receipt.message);}, onError: (error) => {
+  function phaseRefused(error: Error) {
     if (error instanceof ApiContractError && error.code === 'transition_conflict') {
       setPhaseChecks([]);
       notify('error', msg('adminconv-phase-already-moved'));
@@ -353,16 +508,13 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       return;
     }
     fail(error);
-  }});
+  }
+  const phaseMutation = useMutation({mutationFn: (sourcePhase: string) => putAdminPhase(conversationId, {confirmedPreconditionIds: phaseChecks, sourcePhase}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); setPhaseChecks([]); const receipt = phaseTransitionToast(msg, result.transition); notify(receipt.category, receipt.message);}, onError: phaseRefused});
   const pauseMutation = useMutation({mutationFn: () => putAdminPause(conversationId, {paused: data.conversation.status !== 'paused'}, csrfToken), onSuccess: (result) => setLifecycle(result.lifecycle), onError: fail});
   const archiveMutation = useMutation({
     mutationFn: (archived: boolean) => putAdminArchive(conversationId, {archived}, csrfToken),
     onSuccess: (result, archived) => {
       setLifecycle(result.lifecycle);
-      setScheduleAt(utcInput(result.lifecycle.schedule.scheduledAt));
-      // The checkboxes follow the server's answer, or the next "Save phases" would
-      // overwrite what the server holds.
-      setAdvancedKeys(result.lifecycle.phase.advancedControls.filter((row) => row.active).map((row) => row.key));
       setPhaseChecks([]);
       announcer.announce(msg(archived ? 'admin-status-archived' : 'adminconv-status-active'));
       void queryClient.invalidateQueries({queryKey: adminCatalogQuery().queryKey});
@@ -378,9 +530,6 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   const [nothingToCancelAt, setNothingToCancelAt] = useState<number | null>(null);
   const scheduleMutation = useMutation({mutationFn: (body: components['schemas']['AdminScheduleRequest']) => putAdminSchedule(conversationId, body, csrfToken), onMutate: () => setNothingToCancelAt(null), onSuccess: (result, body) => {
     setLifecycle(result.lifecycle);
-    // A cancel empties the date too. Once Freeze and Cancel go, Set moves to where Cancel
-    // was, and a quick second click there would otherwise send the old date back.
-    if (body.scheduledAt === null) setScheduleAt('');
     if (body.scheduledAt === null && !result.changed) {
       setNothingToCancelAt(result.lifecycle.phase.currentIndex);
       announcer.announce(msg('adminconv-schedule-nothing-to-cancel'));
@@ -389,7 +538,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   // A refusal (409: the phase moved on, or the consultation was archived) re-reads what the
   // server holds, so the card does not stay stale.
   onError: (error) => {fail(error); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey});}});
-  const phasesMutation = useMutation({mutationFn: () => putAdminPhases(conversationId, {activeKeys: advancedKeys}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); if (!result.visibilitySynced) notify('error', msg('flash-phases-saved-sync-failed'));}, onError: fail});
+  const phasesMutation = useMutation({mutationFn: () => putAdminPhases(conversationId, {activeKeys: advancedKeys, sourceActiveKeys: ticks.from}, csrfToken), onSuccess: (result) => {setLifecycle(result.lifecycle); if (!result.visibilitySynced) notify('error', msg('flash-phases-saved-sync-failed'));}, onError: phaseRefused});
   const initialization = useMutation({mutationFn: () => createAdminPhase6Initialization(conversationId, csrfToken), onSuccess: (result) => setLifecycle(result.lifecycle), onError: fail});
 
   const isAdmin = data.capabilities.useAdvancedPhases;
@@ -416,25 +565,32 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       <div className="console-section" id="phaseControl" data-mode={advanced ? 'advanced' : 'simple'}><div className="phase-hero"><div className="phase-hero-top"><span className="phase-now-kicker">{msg('adminconv-phase-control')}</span></div>
         <ol className="journey phase-stepper" aria-label={msg('adminconv-journey-aria')}>{data.phase.steps.map((step, index) => {const active = step.state === 'current'; const done = data.phase.linear && step.state === 'completed'; return <li key={step.key} className={`journey-step${active ? ' journey-step--current' : done ? ' journey-step--done' : ''}`} aria-current={active ? 'step' : undefined}><span className="journey-dot">{done ? '✓' : index + 1}</span><span className="journey-label">{phaseLabel(msg, step.key, step.label)}</span><span className="sr-only">{active ? msg('adminconv-step-current') : done ? msg('adminconv-step-completed') : msg('adminconv-step-upcoming')}</span></li>;})}</ol>
         {isAdmin && <div className="mode-switch-row"><span className="mode-switch" role="group" aria-label={msg('adminconv-mode-aria')}><button type="button" className="pc-guided" aria-pressed={!advanced} aria-controls="phaseControl" onClick={() => setAdvanced(false)}>{msg('adminconv-mode-simple')}</button><button type="button" className="pc-advanced mode-adv" aria-pressed={advanced} aria-controls="phaseControl" onClick={() => setAdvanced(true)}>{msg('adminconv-mode-advanced')}</button></span></div>}
-        <div className="phase-hero-body">{data.phase.linear ? <><div className="phase-now-head"><span className="phase-now-kicker">{msg('adminconv-you-are-in-phase', data.phase.currentIndex + 1, data.phase.steps.length)}</span></div><div className="phase-now-head" style={{marginTop: 2}}><span className="phase-now-name">{phaseLabel(msg, current.key, current.label)}</span>{current.key === 'public_results' && <span className={`status-pill status-pill--${data.conversation.closedAt ? 'closed' : 'paused'}`}><span className="status-pill-dot" />{data.conversation.closedAt ? msg('adminconv-status-published') : msg('adminconv-status-unpublished')}</span>}</div><p className="phase-now-desc">{current.key === 'public_results' && data.conversation.closedAt ? msg('adminconv-phase-desc-published') : current.effect}</p></> : <><div className="phase-now-head"><span className="phase-now-kicker">{msg('adminconv-multiple-active')}</span></div><div className="phase-now-head" style={{marginTop: 2}}><span className="phase-now-name">{data.statistics.groups.map((group) => group.label).join(' + ')}</span></div><p className="phase-now-desc">{msg('adminconv-several-open')}{data.statistics.groups.some((group) => group.tiles.length) && ` ${msg('adminconv-stats-below')}`}</p></>}<PhaseStatistics data={data} /></div>
+        <div className="phase-hero-body">{data.phase.linear ? <><div className="phase-now-head"><span className="phase-now-kicker">{msg('adminconv-you-are-in-phase', data.phase.currentIndex + 1, data.phase.steps.length)}</span></div><div className="phase-now-head" style={{marginTop: 2}}><span className="phase-now-name">{phaseLabel(msg, current.key, current.label)}</span>{current.key === 'public_results' && <span className={`status-pill status-pill--${data.conversation.closedAt ? 'closed' : 'paused'}`}><span className="status-pill-dot" />{data.conversation.closedAt ? msg('adminconv-status-published') : msg('adminconv-status-unpublished')}</span>}</div><p className="phase-now-desc">{current.key === 'public_results' && data.conversation.closedAt ? msg('adminconv-phase-desc-published') : phaseEffect(msg, current.key, current.effect)}</p></> : <><div className="phase-now-head"><span className="phase-now-kicker">{msg('adminconv-multiple-active')}</span></div><div className="phase-now-head" style={{marginTop: 2}}><span className="phase-now-name">{data.statistics.groups.map((group) => group.label).join(' + ')}</span></div><p className="phase-now-desc">{msg('adminconv-several-open')}{data.statistics.groups.some((group) => group.tiles.length) && ` ${msg('adminconv-stats-below')}`}</p></>}<PhaseStatistics data={data} /></div>
         {isAdmin && isActive && <div className="phase-foot phase-pause-row"><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); pauseMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className={`btn-small ${data.conversation.status === 'paused' ? 'btn-approve' : 'btn-pause'}`}>{data.conversation.status === 'paused' ? msg('adminconv-resume') : msg('adminconv-pause')}</button></form>{data.conversation.status === 'paused' ? <span className="muted" style={{fontSize: 13}} dangerouslySetInnerHTML={richHtml(msg('adminconv-paused-note'))} /> : <span className="muted" style={{fontSize: 13}}>{msg('adminconv-pause-note')}</span>}</div>}
       </div>
 
-      <div className="mode-guided-part">{transition ? canOrganize ? <><div className="phase-foot"><div className={`phase-foot-ready ${unmet ? 'phase-foot-ready--wait' : 'phase-foot-ready--go'}`}><span className="phase-foot-ready-icon" aria-hidden="true">{unmet ? '!' : '✓'}</span><span>{unmet ? msg('adminconv-readiness-unmet', unmet, phaseLabel(msg, transition.target.key, transition.target.label)) : msg('adminconv-no-blocking', phaseLabel(msg, transition.target.key, transition.target.label))}</span></div></div><div className="moveon phase-move-box"><div className="moveon-head"><span className="moveon-from">{phaseLabel(msg, transition.source.key, transition.source.label)}</span><span className="moveon-arrow dir-glyph" aria-hidden="true">→</span><span>{phaseLabel(msg, transition.target.key, transition.target.label)}</span></div><div className="moveon-body"><ul className="consequence"><li><span className="consequence-tag consequence-tag--opens">{msg('adminconv-tag-opens')}</span><span>{transition.consequence.opens}</span></li>{transition.consequence.closes && <li><span className="consequence-tag consequence-tag--closes">{msg('adminconv-tag-closes')}</span><span>{transition.consequence.closes}</span></li>}<li><span className="consequence-tag" style={{background: 'var(--surface2)', color: 'var(--muted)'}}>{msg('adminconv-tag-undo')}</span><span>{msg('adminconv-undo-text')}</span></li></ul><div className="console-section-label" style={{marginBottom: 8}}>{msg('adminconv-readiness-label')}</div><form className="phase-move-form" onSubmit={(event) => {event.preventDefault(); phaseMutation.mutate(transition.source.key);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness">{transition.preconditions.map((row) => <li key={row.id}><label><input type="checkbox" className="phase-move-check moveon-check" checked={phaseChecks.includes(row.id)} onChange={() => setPhaseChecks((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /><span className="readiness-label">{row.label} {row.met === true && <span className="readiness-note">({row.note || msg('adminconv-met')})</span>}{row.met === false && <><span className="phase-check-unmet"><span aria-hidden="true">✗</span> {msg('adminconv-not-met')}</span>{row.note && <span className="readiness-note">({row.note})</span>}</>}</span></label></li>)}</ul><p className="phase-move-hint moveon-hint muted">{msg('adminconv-move-hint')}</p><button type="submit" className="rd-btn-primary phase-move-submit" disabled={unmet > 0 || !allChecked}>{msg('adminconv-move-on-to', phaseLabel(msg, transition.target.key, transition.target.label))}</button></form>{transition.showPauseGuidance && <p className="muted" style={{fontSize: 12, marginTop: 10}}>{msg('adminconv-need-time')}</p>}</div></div></> : <><p className="muted" style={{fontSize: 13, marginTop: 14}}>{msg('adminconv-only-organizer')}</p><ScheduledTransitionLine schedule={data.schedule} /></> : !data.phase.linear ? <p className="muted" style={{marginTop: 14, fontSize: 13}}><span aria-hidden="true">⚠️</span> {msg('adminconv-custom-state')} {isAdmin ? msg('adminconv-use-advanced') : msg('adminconv-admin-can-adjust')}</p> : <p className="muted" style={{marginTop: 14, fontSize: 13}} dangerouslySetInnerHTML={richHtml(msg(data.conversation.closedAt ? 'adminconv-report-published-note' : 'adminconv-report-unpublished-note'))} />}
-        {canOrganize && data.schedule.canSchedule && <div className="schedule-card" style={{marginTop: 14}}><div className="schedule-main"><div className="schedule-title">{msg('adminconv-schedule-title', phaseLabel(msg, data.schedule.targetKey, data.schedule.targetLabel))}</div><div className="schedule-when">{data.schedule.scheduledAt ? <>{new Date(data.schedule.scheduledAt).toISOString().slice(0, 16).replace('T', ' ')} <span className="schedule-utc">UTC</span> · <span className="countdown-mini">{countdown(msg, data.schedule.scheduledAt)}</span>{data.schedule.frozen && ` · ${msg('adminconv-frozen')}`}</> : msg('adminconv-no-schedule')}</div></div><form className="schedule-actions" onSubmit={(event) => {event.preventDefault(); if (scheduleAt) scheduleMutation.mutate({scheduledAt: new Date(`${scheduleAt}:00Z`).toISOString(), frozen: false});}}><input type="hidden" name="csrf_token" value={csrfToken} /><label className="sr-only" htmlFor="scheduled-at">{msg('adminconv-utc-timestamp')}</label><input id="scheduled-at" type="datetime-local" aria-label={msg('adminconv-scheduled-aria')} value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} /><span className="schedule-utc" aria-hidden="true">UTC</span><button type="submit" className="btn-ghost" disabled={scheduleMutation.isPending || !scheduleAt}>{data.schedule.scheduledAt ? msg('adminconv-edit') : msg('adminconv-set')}</button></form>{data.schedule.scheduledAt && <><form className="schedule-actions" onSubmit={(event) => {event.preventDefault(); scheduleMutation.mutate({scheduledAt: data.schedule.scheduledAt, frozen: !data.schedule.frozen});}}><button type="submit" className="btn-ghost" disabled={scheduleMutation.isPending}>{data.schedule.frozen ? msg('adminconv-unfreeze') : msg('adminconv-freeze')}</button></form><form className="schedule-actions" onSubmit={(event) => {event.preventDefault(); scheduleMutation.mutate({scheduledAt: null, frozen: false});}}><button type="submit" className="btn-ghost" disabled={scheduleMutation.isPending}>{msg('common-cancel')}</button></form></>}</div>}
+      <div className="mode-guided-part">{transition ? canOrganize ? <><div className="phase-foot"><div className={`phase-foot-ready ${unmet ? 'phase-foot-ready--wait' : 'phase-foot-ready--go'}`}><span className="phase-foot-ready-icon" aria-hidden="true">{unmet ? '!' : '✓'}</span><span>{unmet ? msg('adminconv-readiness-unmet', unmet, phaseLabel(msg, transition.target.key, transition.target.label)) : msg('adminconv-no-blocking', phaseLabel(msg, transition.target.key, transition.target.label))}</span></div></div><div className="moveon phase-move-box"><div className="moveon-head"><span className="moveon-from">{phaseLabel(msg, transition.source.key, transition.source.label)}</span><span className="moveon-arrow dir-glyph" aria-hidden="true">→</span><span>{phaseLabel(msg, transition.target.key, transition.target.label)}</span></div><div className="moveon-body"><ul className="consequence"><li><span className="consequence-tag consequence-tag--opens">{msg('adminconv-tag-opens')}</span><span>{phaseEffect(msg, transition.target.key, transition.consequence.opens)}</span></li>{transition.consequence.closes && <li><span className="consequence-tag consequence-tag--closes">{msg('adminconv-tag-closes')}</span><span>{phaseEffect(msg, transition.source.key, transition.consequence.closes)}</span></li>}<li><span className="consequence-tag" style={{background: 'var(--surface2)', color: 'var(--muted)'}}>{msg('adminconv-tag-undo')}</span><span>{msg('adminconv-undo-text')}</span></li></ul><div className="console-section-label" style={{marginBottom: 8}}>{msg('adminconv-readiness-label')}</div><form className="phase-move-form" onSubmit={(event) => {event.preventDefault(); phaseMutation.mutate(transition.source.key);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness">{transition.preconditions.map((row) => <li key={row.id}><label><input type="checkbox" className="phase-move-check moveon-check" checked={phaseChecks.includes(row.id)} onChange={() => setPhaseChecks((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /><span className="readiness-label">{readinessLabel(msg, row.id, row.label)} {row.met === true && <span className="readiness-note">({row.note || msg('adminconv-met')})</span>}{row.met === false && <><span className="phase-check-unmet"><span aria-hidden="true">✗</span> {msg('adminconv-not-met')}</span>{row.note && <span className="readiness-note">({row.note})</span>}</>}</span></label></li>)}</ul><p className="phase-move-hint moveon-hint muted">{msg('adminconv-move-hint')}</p><div className="move-on-actions">
+          <button type="submit" className="rd-btn-primary phase-move-submit" disabled={unmet > 0 || !allChecked}>{msg('adminconv-move-on-to', phaseLabel(msg, transition.target.key, transition.target.label))}</button>
+          {isAdmin && data.capabilities.previewReport && <InternalLink href={`/admin/conversations/${conversationId}/report-preview?view=participant${data.phase.steps.some((step) => step.key === 'informed_voting') ? '' : '&mode=final'}`}>{msg('adminconv-preview-move')}</InternalLink>}
+        </div></form>{transition.showPauseGuidance && <p className="muted" style={{fontSize: 12, marginTop: 10}}>{msg('adminconv-need-time')}</p>}</div></div></> : <><p className="muted" style={{fontSize: 13, marginTop: 14}}>{msg('adminconv-only-organizer')}</p><ScheduledTransitionLine schedule={data.schedule} /></> : !data.phase.linear ? <p className="muted" style={{marginTop: 14, fontSize: 13}}><span aria-hidden="true">⚠️</span> {msg('adminconv-custom-state')} {isAdmin ? msg('adminconv-use-advanced') : msg('adminconv-admin-can-adjust')}</p> : <p className="muted" style={{marginTop: 14, fontSize: 13}} dangerouslySetInnerHTML={richHtml(msg(data.conversation.closedAt ? 'adminconv-report-published-note' : 'adminconv-report-unpublished-note'))} />}
+        {canOrganize && data.schedule.canSchedule && (
+          <ScheduleCard schedule={data.schedule} explore={transition?.source.key === 'submission'}
+            csrfToken={csrfToken} pending={scheduleMutation.isPending} submit={scheduleMutation.mutate} />
+        )}
         {canOrganize && transition && !data.schedule.canSchedule && <div className="locked-control" style={{marginTop: 14}}><strong>{msg('adminconv-scheduling-unavailable')}</strong><span className="locked-why">{msg('adminconv-scheduling-why')}</span></div>}
         {nothingToCancelAt === data.phase.currentIndex && !data.schedule.scheduledAt && <p className="muted" style={{fontSize: 13, marginTop: 6}}>{msg('adminconv-schedule-nothing-to-cancel')}</p>}
       </div>
 
-      {isAdmin && <div className="mode-advanced-part"><div className="box-adv-note"><span aria-hidden="true">⚠️</span><span dangerouslySetInnerHTML={richHtml(msg('adminconv-advanced-note'))} /></div><form className="phases-form" style={{flexWrap: 'wrap', gap: '.75rem', marginTop: '.75rem'}} onSubmit={(event) => {event.preventDefault(); phasesMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} />{data.phase.advancedControls.map((row) => <label key={row.key}><input type="checkbox" checked={advancedKeys.includes(row.key)} onChange={() => setAdvancedKeys((items) => items.includes(row.key) ? items.filter((item) => item !== row.key) : [...items, row.key])} /> {advancedPhaseLabel(msg, row.key, row.label)}</label>)}<button type="submit" className="btn-small phases-save">{msg('adminconv-save-phases')}</button></form>{data.phase.activeKeys.includes('informed_voting') && <div style={{marginTop: '1rem'}}><div className="console-section-label">{msg('adminconv-p6-setup-label')}</div>{data.phase.phase6Setup?.polisConversationId ? <p style={{fontSize: 13}}>{msg('adminconv-p6-conv')} <code>{data.phase.phase6Setup.polisConversationId}</code> · {msg('adminconv-p6-seeded', data.phase.phase6Setup.seededStatementCount, data.phase.phase6Setup.confirmedStatementCount)}</p> : <><p style={{fontSize: 13, marginBottom: '.5rem'}}>{msg('adminconv-p6-not-init')}</p><form onSubmit={(event) => {event.preventDefault(); initialization.mutate();}}><button type="submit" className="btn-small">{msg('adminconv-p6-init-btn')}</button></form></>}</div>}</div>}
+      {isAdmin && <div className="mode-advanced-part"><div className="box-adv-note"><span aria-hidden="true">⚠️</span><span dangerouslySetInnerHTML={richHtml(msg('adminconv-advanced-note'))} /></div><form className="phases-form" style={{flexWrap: 'wrap', gap: '.75rem', marginTop: '.75rem'}} onSubmit={(event) => {event.preventDefault(); phasesMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} />{data.phase.advancedControls.map((row) => <label key={row.key}><input type="checkbox" checked={advancedKeys.includes(row.key)} onChange={() => setTicks(({from, keys}) => ({from, keys: keys.includes(row.key) ? keys.filter((item) => item !== row.key) : [...keys, row.key]}))} /> {advancedPhaseLabel(msg, row.key, row.label)}</label>)}<button type="submit" className="btn-small phases-save">{msg('adminconv-save-phases')}</button></form>{data.phase.activeKeys.includes('informed_voting') && <div style={{marginTop: '1rem'}}><div className="console-section-label">{msg('adminconv-p6-setup-label')}</div>{data.phase.phase6Setup?.polisConversationId ? <p style={{fontSize: 13}}>{msg('adminconv-p6-conv')} <code>{data.phase.phase6Setup.polisConversationId}</code> · {msg('adminconv-p6-seeded', data.phase.phase6Setup.seededStatementCount, data.phase.phase6Setup.confirmedStatementCount)}</p> : <><p style={{fontSize: 13, marginBottom: '.5rem'}}>{msg('adminconv-p6-not-init')}</p><form onSubmit={(event) => {event.preventDefault(); initialization.mutate();}}><button type="submit" className="btn-small">{msg('adminconv-p6-init-btn')}</button></form></>}</div>}</div>}
       </div>
 
+      {canOrganize && <AdminActivity conversationId={conversationId} />}
       <RoleSection conversationId={conversationId} csrfToken={csrfToken} roster={roles} refresh={refreshSupporting} fail={fail} />
       {canOrganize && <ConfigurationSection settings={settings} />}
       {isAdmin && <AdminStaffReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminParticipantReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminUpdatesDownload conversationId={conversationId} csrfToken={csrfToken} />}
-      {(isAdmin || (canOrganize && data.conversation.status !== 'archived')) && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} siteAdmin={isAdmin} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} onPublished={setLifecycle} />}
+      {(isAdmin || (canOrganize && data.conversation.status !== 'archived')) && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} siteAdmin={isAdmin} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} onPublished={setLifecycle} onMovedOn={() => {notify('error', msg('adminconv-phase-already-moved')); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey});}} />}
     </div>
   </AdminShell>;
 }

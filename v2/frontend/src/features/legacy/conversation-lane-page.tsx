@@ -1,3 +1,4 @@
+import {PhaseSymbol} from './phase-symbol';
 import {Fragment, useEffect, useRef, useState} from 'react';
 import {useSuspenseQuery} from '@tanstack/react-query';
 
@@ -7,6 +8,9 @@ import {
   sessionQuery,
   type ConversationSpace,
 } from '../../api/queries';
+import {ParticipantTasks} from './participant-tasks';
+import {ConsultationRequest} from './consultation-request';
+import {OwnContributions} from './own-contributions';
 import {ConsultationFlow} from './consultation-flow';
 import {LegacyShell} from './legacy-shell';
 import {LoginGlobe} from './login-prompt';
@@ -17,6 +21,7 @@ import {outputLabel, outputPending, outputTooltip, phaseLabel} from '../../i18n/
 import {useDateFormat} from '../../i18n/dates';
 import {useLoginHref} from '../../login-href';
 
+type HomeMode = 'yours' | 'browse' | 'contributions';
 type ConversationCard = components['schemas']['ConversationCard'];
 type ConversationOutput = components['schemas']['ConversationOutput'];
 
@@ -38,18 +43,18 @@ function InputTimeline({phases}: {phases: string[]}) {
   );
   return (
     <div className="conv-input-timeline" aria-label={msg('home-timeline-aria')}>
-      <span className={badgeClass(1)}>{done(1)}{msg('home-phase-explore')}</span>
+      <span className={badgeClass(1)}>{done(1)}<PhaseSymbol phase="submission" /></span>
       {position >= 2 && <>
         <span className="conv-input-rail" aria-hidden="true" />
         <span className="conv-input-clock" aria-hidden="true" />
         <span className="conv-input-rail" aria-hidden="true" />
-        <span className={badgeClass(2)}>{done(2)}{msg('home-phase-arguments')}</span>
+        <span className={badgeClass(2)}>{done(2)}<PhaseSymbol phase="argument_mapping" /></span>
       </>}
       {position >= 3 && <>
         <span className="conv-input-rail" aria-hidden="true" />
         <span className="conv-input-clock" aria-hidden="true" />
         <span className="conv-input-rail" aria-hidden="true" />
-        <span className={badgeClass(3)}>{done(3)}{msg('home-phase-informed-vote')}</span>
+        <span className={badgeClass(3)}>{done(3)}<PhaseSymbol phase="informed_voting" /></span>
       </>}
       {phases.includes('closed') && <>
         <span className="conv-input-rail" aria-hidden="true" />
@@ -136,22 +141,28 @@ function ConversationChips({conversation}: {conversation: ConversationCard}) {
   return chips.length > 0 ? <div className="conv-chips">{chips}</div> : null;
 }
 
+// A missing catalogue returns a bare message key. Keep each destination
+// distinguishable by its visible title even in that fallback state.
+function withTitle(title: string, label: string) {
+  return label.includes(title) ? label : title;
+}
+
 type JoinedState = 'needs_attention' | 'caught_up' | 'inactive' | 'archived';
 
-/** The card link's accessible name: title, then whichever of pseudonym, remaining count
- *  and state apply, each its own dash-led message. They are independent clauses in a
- *  list rather than one sentence, so a translator never needs to reorder across them. */
+/** Each combination is one message so translators can move the action,
+ *  pseudonym and count in relation to the consultation title. */
 function joinedAriaLabel(msg: Message, conversation: ConversationCard, state: JoinedState): string {
-  const parts = [conversation.title];
-  if (conversation.pseudonym) parts.push(msg('home-card-aria-pseudonym', conversation.pseudonym));
-  if (conversation.statementsRemaining) parts.push(msg('home-card-aria-remaining', conversation.statementsRemaining));
-  parts.push(
-    state === 'needs_attention' ? msg('home-card-aria-continue')
-      : state === 'caught_up' ? msg('home-card-aria-caught-up')
-        : state === 'inactive' ? msg('home-card-aria-inactive')
-          : msg('home-card-aria-closed'),
-  );
-  return parts.join(' ');
+  const {title, pseudonym, statementsRemaining: remaining} = conversation;
+  const status = state === 'needs_attention' ? msg('home-card-action-continue')
+    : state === 'caught_up' ? msg('home-card-status-caught-up')
+      : state === 'inactive' ? msg('home-card-status-inactive')
+        : msg('home-card-badge-closed');
+  if (pseudonym) {
+    return remaining ? msg('home-card-summary-personal-remaining', title, status, pseudonym, remaining)
+      : msg('home-card-summary-personal', title, status, pseudonym);
+  }
+  return remaining ? msg('home-card-summary-remaining', title, status, remaining)
+    : msg('home-card-summary', title, status);
 }
 
 function JoinedSection({
@@ -180,10 +191,10 @@ function JoinedSection({
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
             <div className="conv-card conv-card--phase conv-card--outputs">
-              <InternalLink href={conversation.links.self} className="conv-card-main" aria-label={joinedAriaLabel(msg, conversation, state)}>
+              <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
                   <div className="conv-card-title-row">
-                    <h3 className="conv-card-title">{conversation.title}</h3>
+                    <h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={withTitle(conversation.title, joinedAriaLabel(msg, conversation, state))}>{conversation.title}</InternalLink></h3>
                     {conversation.pseudonym && <span className="conv-card-badge" aria-hidden="true">{conversation.pseudonym}</span>}
                     {state === 'caught_up' && <span className="conv-card-badge conv-card-badge--muted">{msg('home-card-badge-caught-up')}</span>}
                     {state === 'inactive' && <span className="conv-card-badge conv-card-badge--muted">{conversation.status === 'paused' ? msg('home-card-badge-paused') : msg('home-card-badge-waiting')}</span>}
@@ -196,7 +207,7 @@ function JoinedSection({
                   className={`conv-card-action${state !== 'needs_attention' ? ' conv-card-action--muted' : ''}`}
                   aria-hidden="true"
                 >{state === 'needs_attention' ? msg('home-action-continue') : msg('home-action-view')}</span>
-              </InternalLink>
+              </div>
               <span className="conv-card-output-divider" aria-hidden="true" />
               <OutputSymbols outputs={conversation.outputs} onPending={onPending} />
             </div>
@@ -216,12 +227,12 @@ function PhaseLegend() {
     {symbol: 'report', label: msg('home-phase-report')},
   ];
   return (
-    <div className="phase-legend" role="img" aria-label={msg('home-phase-legend-aria')}>
+    <div className="phase-legend" role="list" aria-label={msg('home-phase-legend')}>
       {nodes.map((node, index) => <Fragment key={node.symbol}>
         {index > 0 && <div className="phase-legend-connector" aria-hidden="true"><span className="phase-legend-line" /><span className="phase-legend-mid-dot" /><span className="phase-legend-line" /></div>}
-        <div className="phase-legend-node">
+        <div className="phase-legend-node" role="listitem">
           <span className="phase-legend-icon" aria-hidden="true"><span className={`phase-symbol phase-symbol--${node.symbol}`} /></span>
-          <span className="phase-legend-label" aria-hidden="true">{node.label}</span>
+          <span className="phase-legend-label">{node.label}</span>
         </div>
       </Fragment>)}
     </div>
@@ -249,13 +260,13 @@ function AvailableSection({
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
             <div className="conv-card conv-card--phase conv-card--outputs">
-              <InternalLink href={conversation.links.self} className="conv-card-main" aria-label={msg('home-card-join-aria', conversation.title)}>
+              <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
-                  <div className="conv-card-title-row"><h3 className="conv-card-title">{conversation.title}</h3></div>
+                  <div className="conv-card-title-row"><h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={withTitle(conversation.title, msg('home-card-join-aria', conversation.title))}>{conversation.title}</InternalLink></h3></div>
                   <InputTimeline phases={conversation.phases} />
                 </div>
                 <span className="conv-card-action" aria-hidden="true">{msg('home-action-join')}</span>
-              </InternalLink>
+              </div>
               <span className="conv-card-output-divider" aria-hidden="true" />
               <OutputSymbols outputs={conversation.outputs} onPending={onPending} />
             </div>
@@ -273,19 +284,22 @@ function ModeratingSection({conversations}: {conversations: ConversationCard[]})
     <section aria-labelledby="sec-moderate">
       <div className="home-section">
         <div className="home-section-header">
-          <h2 className="home-section-label" id="sec-moderate">{msg('home-section-moderate')}</h2>
-          <span className="home-section-count" aria-hidden="true" dangerouslySetInnerHTML={{__html: String(conversations.length)}} />
+          <h2 className="home-section-label" id="sec-moderate">
+            {msg('home-section-moderate')}{' '}
+            <span className="home-section-count" aria-hidden="true">{conversations.length}</span>
+          </h2>
+          <InternalLink href="/admin">{msg('home-admin-home-link')}</InternalLink>
         </div>
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
             <div className="conv-card conv-card--split">
               <div className="conv-card-left">
                 <span className={`conv-dot ${conversation.status === 'archived' ? 'conv-dot--closed' : 'conv-dot--active'}`} aria-hidden="true" />
-                <h3 className="conv-card-title-wrap"><InternalLink href={conversation.links.self} className="conv-card-title" aria-label={msg('home-card-view-aria', conversation.title)}>{conversation.title}</InternalLink></h3>
+                <h3 className="conv-card-title-wrap"><InternalLink href={conversation.links.self} className="conv-card-title" aria-label={withTitle(conversation.title, msg('home-card-view-aria', conversation.title))}>{conversation.title}</InternalLink></h3>
                 {conversation.status === 'archived' && <span className="conv-card-badge">{msg('home-card-badge-closed')}</span>}
               </div>
               <span className="conv-card-divider" aria-hidden="true" />
-              <InternalLink href={conversation.links.admin} className="admin-action-btn" aria-label={msg('home-card-admin-aria', conversation.title)}>{msg('home-action-admin')}</InternalLink>
+              <InternalLink href={conversation.links.admin} className="admin-action-btn" aria-label={withTitle(conversation.title, msg('home-card-admin-aria', conversation.title))}>{msg('home-action-admin')}</InternalLink>
             </div>
           </li>)}
         </ul>
@@ -314,7 +328,7 @@ function AnonymousLane({
         <LoginGlobe />
         {msg('home-login-wikimedia')}
       </InternalLink>
-      {developerLogins.length > 0 && <div style={{marginTop: '1.25rem', padding: '10px 14px', border: '1px dashed var(--spot)', borderRadius: 8, background: 'rgba(52,73,94,0.05)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
+      {developerLogins.length > 0 && <div style={{marginTop: '1.25rem', padding: '10px 14px', border: '1px dashed var(--spot)', borderRadius: 8, background: 'color-mix(in srgb, var(--spot) 5%, transparent)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
         <span style={{fontFamily: 'var(--mono)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--spot)'}}>{msg('home-dev-badge')}</span>
         {developerLogins.map((login) => <InternalLink
           key={login.username}
@@ -332,7 +346,7 @@ function AnonymousLane({
         </div>
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
-            <InternalLink href={conversation.links.self} className="conv-card" aria-label={msg('home-card-view-aria', conversation.title)}>
+            <InternalLink href={conversation.links.self} className="conv-card" aria-label={withTitle(conversation.title, msg('home-card-view-aria', conversation.title))}>
               <div className="conv-card-left">
                 <span className="conv-dot conv-dot--available" aria-hidden="true" />
                 <h3 className="conv-card-title">{conversation.title}</h3>
@@ -347,11 +361,21 @@ function AnonymousLane({
 }
 
 export function ConversationLanePage({space}: {space: ConversationSpace}) {
+  const {data: session} = useSuspenseQuery(sessionQuery());
+  // A change of account or space closes the private view, even on client-side navigation.
+  const key = `${space}:${session.state}:${session.user?.username ?? ''}`;
+  return <ConversationLane key={key} space={space} session={session} />;
+}
+
+function ConversationLane({space, session}: {
+  space: ConversationSpace;
+  session: components['schemas']['Session'];
+}) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(conversationLaneQuery(space));
-  const {data: session} = useSuspenseQuery(sessionQuery());
   const login = useLoginHref(session.links.login);
-  const [mode, setMode] = useState<'yours' | 'browse'>(() => {
+  const personal = space === 'real' && session.state === 'authenticated';
+  const [mode, setMode] = useState<HomeMode>(() => {
     try {
       return localStorage.getItem('home-mode') === 'browse' ? 'browse' : 'yours';
     } catch {
@@ -379,9 +403,19 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  function changeMode(next: 'yours' | 'browse') {
-    try { localStorage.setItem('home-mode', next); } catch { /* Storage can be unavailable. */ }
+  function changeMode(next: HomeMode) {
+    // Opening the private view is never a saved preference on this device.
+    if (next !== 'contributions') {
+      try { localStorage.setItem('home-mode', next); } catch { /* Storage can be unavailable. */ }
+    }
     setMode(next);
+  }
+
+  function modeButton(next: HomeMode, label: string) {
+    return <button className={`home-mode-btn${mode === next ? ' home-mode-btn--active' : ''}`}
+      data-target={next} type="button" aria-pressed={mode === next} onClick={() => changeMode(next)}>
+      {label}
+    </button>;
   }
 
   function openPending(output: ConversationOutput, trigger: HTMLButtonElement) {
@@ -409,7 +443,7 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
     && groups.archived.length === 0;
 
   return (
-    <LegacyShell headerMode={space}>
+    <LegacyShell headerMode={space} title={msg('conv-doc-title', msg(space === 'demo' ? 'conv-demo-label' : 'home-heading'))}>
       <div className="container home-container">
         <div className="home-banner" dangerouslySetInnerHTML={richHtml(msg('home-banner-prototype',
           `<a href="https://github.com/lgelauff/wiki-polis/issues/new" target="_blank" rel="noopener">`
@@ -422,25 +456,31 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
           <ConsultationFlow />
           <PhaseLegend />
           <div className="home-mode-toggle" role="group" aria-label={msg('home-view-mode-aria')}>
-            <button className={`home-mode-btn${mode === 'yours' ? ' home-mode-btn--active' : ''}`} data-target="yours" type="button" aria-pressed={mode === 'yours'} onClick={() => changeMode('yours')}>{msg('home-mode-yours')}</button>
-            <button className={`home-mode-btn${mode === 'browse' ? ' home-mode-btn--active' : ''}`} data-target="browse" type="button" aria-pressed={mode === 'browse'} onClick={() => changeMode('browse')}>{msg('home-mode-browse')}</button>
+            {modeButton('yours', msg('home-mode-yours'))}
+            {modeButton('browse', msg('home-mode-browse'))}
+            {personal && modeButton('contributions', msg('about-contrib-heading'))}
           </div>
-          <div id="home-yours" hidden={mode !== 'yours'}>
-            <JoinedSection conversations={groups.needsAttention} label={msg('home-section-needs-attention')} sectionId="sec-attention" state="needs_attention" onPending={openPending} />
-            <JoinedSection conversations={groups.caughtUp} label={msg('home-section-caught-up')} sectionId="sec-caught-up" state="caught_up" onPending={openPending} />
-            <JoinedSection conversations={groups.inactive} label={msg('home-section-inactive')} sectionId="sec-inactive" state="inactive" onPending={openPending} />
-            <JoinedSection conversations={groups.archived} label={msg('home-section-closed')} sectionId="sec-closed" state="archived" onPending={openPending} />
-            {joinedEmpty && <div className="home-empty"><p className="muted">{msg('home-empty-none-joined')}</p></div>}
-          </div>
-          <div id="home-browse" hidden={mode !== 'browse'}>
-            <AvailableSection conversations={groups.available} onPending={openPending} />
-          </div>
-          <ModeratingSection conversations={groups.moderating} />
-          {/* A single-consultation (access-code) account is listed only its own consultation
-              (#405 part a): the way to more is another login, which replaces this one. */}
-          {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
-            <InternalLink href={login}>{msg('home-single-account-login-more')}</InternalLink>
-          </p>}
+          {mode === 'contributions' ? <OwnContributions /> : <>
+            <div id="home-yours" hidden={mode !== 'yours'}>
+              <ParticipantTasks groups={groups} />
+              <JoinedSection conversations={groups.needsAttention} label={msg('home-section-needs-attention')} sectionId="sec-attention" state="needs_attention" onPending={openPending} />
+              <JoinedSection conversations={groups.caughtUp} label={msg('home-section-caught-up')} sectionId="sec-caught-up" state="caught_up" onPending={openPending} />
+              <JoinedSection conversations={groups.inactive} label={msg('home-section-inactive')} sectionId="sec-inactive" state="inactive" onPending={openPending} />
+              <JoinedSection conversations={groups.archived} label={msg('home-section-closed')} sectionId="sec-closed" state="archived" onPending={openPending} />
+              {joinedEmpty && <div className="home-empty"><p className="muted">{msg('home-empty-none-joined')}</p></div>}
+            </div>
+            <div id="home-browse" hidden={mode !== 'browse'}>
+              <AvailableSection conversations={groups.available} onPending={openPending} />
+            </div>
+            <ModeratingSection conversations={groups.moderating} />
+            {personal &&
+              <ConsultationRequest current={data.ownRequest} csrfToken={session.csrfToken} />}
+            {/* A single-consultation (access-code) account is listed only its own consultation
+                (#405 part a). Keep that account until they explicitly log out (#514). */}
+            {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
+              <InternalLink href="/switch-account">{msg('home-single-account-login-more')}</InternalLink>
+            </p>}
+          </>}
         </>}
       </div>
 

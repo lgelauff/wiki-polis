@@ -34,6 +34,8 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import make_url  # noqa: F401  (re-exported for callers/tests)
 from sqlalchemy.exc import NoInspectionAvailable
 
+# The call counter must not carry request or participant correlation fields.
+ELIGIBILITY_CALLS = logging.getLogger('wiki-polis.eligibility.calls')
 _HANDLER_NAME = 'wikipolis-stderr'
 _LOKI_HANDLER_NAME = 'wikipolis-loki'
 _LOKI_LABEL_DENYLIST = {'request_id', 'participant_id'}
@@ -240,7 +242,7 @@ def _install_record_factory() -> None:
 
     def factory(*args, **kwargs):
         record = old_factory(*args, **kwargs)
-        if has_request_context():
+        if record.name != ELIGIBILITY_CALLS.name and has_request_context():
             record.request_id = g.get('request_id', '-')
             record.participant_id = _participant_id_without_query(g.get('participant'))
         else:

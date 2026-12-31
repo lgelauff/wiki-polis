@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import requests
 
+from services.vote_choices import POLIS_CHOICES
+
 logger = logging.getLogger(__name__)
 
 # Particiapi rejects its session cookie after PERMANENT_SESSION_LIFETIME (7 days upstream,
@@ -514,17 +516,43 @@ def space_by_family(statements: list[dict], families: dict | None,
     return order
 
 
+def _next_grouped_statement(deck, families, completed_ids):
+    """Anchor a family at its first pinned member, even after that member is answered.
+
+    Provenance arrives in creation order. Look for an original only in this visible
+    non-meta deck, even if a rewording survives its parent's moderation.
+    """
+    rank = {tid: index for index, tid in enumerate(families)}
+    groups = {}
+    for card in deck:
+        tid = card['id']
+        groups.setdefault(families.get(tid, tid), {})[tid] = card
+    for root, members in groups.items():
+        remaining = [tid for tid in members if tid not in completed_ids]
+        if not remaining:
+            continue
+        tid = min(remaining, key=lambda tid: (tid != root, rank.get(tid, 0)))
+        if tid == root:
+            return members[tid]
+        original = members.get(root)
+        return {**members[tid], 'originalStatement': original['text'] if original else None}
+    return None
+
+
 def build_explore_state(
     *,
     statements_payload: dict,
+    corrected: dict | None = None,
     participant_payload: dict,
     ordering_key: str,
     new_statement_unlock_at: int,
     new_statement_max: int,
     new_statements_used: int,
     families: dict | None = None,
+    group_rewordings: bool = False,
     recent_answers: list[int] | None = None,
     new_statements_closed: bool = False,
+    read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
 ) -> dict:
     """Build a privacy-safe, stable participant queue projection.
 
@@ -533,7 +561,8 @@ def build_explore_state(
     Rewordings are not affected.
 
     `families` maps statement id to family root (#504). Without it every statement is its
-    own family and the order is exactly the pin's.
+    own family and the order is exactly the pin's. With `group_rewordings` (#506) its
+    keys must be in creation order. Grouping replaces spacing for the unanswered cards.
 
     `recent_answers` are the statements this participant answered last, oldest first, as the
     app recorded them (p526-1). Only the unanswered statements are spaced, and the window
@@ -544,13 +573,18 @@ def build_explore_state(
     a deck that did not change. For a deck that did not change, the served sequence is the
     same either way.
 
-    Research note (p526-2): the served order is no longer a function of the sha256 pin
-    alone. It is the pin, then family spacing over the provenance (`derived_from_tid`) as it
-    stood at each read, then the participant's own last answers. Rebuilding the exposure
-    order of a participant therefore needs the provenance table as of each read, not only
-    as of the export; nothing extra is logged for that.
+    Research note (p526-2): reconstructing the served order requires the pin, the
+    provenance as it stood at each read, the participant's answers and the order mode
+    at that read. `explore.family_order` logs changes to the mode. Switching applies
+    to the next card, so a change can precede the answer to an already visible card.
     """
     statements = normalise_statements(statements_payload)
+    # The current card and the list of earlier answers share these fresh projections.
+    if corrected:
+        for statement in statements:
+            revision = corrected.get(statement['id'])
+            if revision:
+                statement['text'] = revision.latest
     voted = {int(value) for value in participant_payload.get('votes', [])}
     authored = {int(value) for value in participant_payload.get('statements', [])}
 
@@ -567,27 +601,31 @@ def build_explore_state(
     meta = [statement for statement in statements if statement['isMeta']]
     deck = [statement for statement in statements if not statement['isMeta']]
     lookup = families or {}
-    recent = [statement_id for statement_id in (recent_answers or [])
-              if statement_id in completed_ids]
-    if not recent:
-        recent = [statement['id'] for statement in space_by_family(deck, families)
-                  if statement['id'] in completed_ids]
-    last_roots = [lookup.get(statement_id, statement_id)
-                  for statement_id in recent[-FAMILY_MIN_DISTANCE:]]
-    unanswered = space_by_family(
-        [statement for statement in deck if statement['id'] not in completed_ids],
-        families, last_roots=last_roots,
-    )
-    current = next(
-        (statement for statement in meta if statement['id'] not in completed_ids),
-        unanswered[0] if unanswered else None,
-    )
-    total = len(statements)
-    completed = sum(statement['id'] in completed_ids for statement in statements)
+    current = next((card for card in meta if card['id'] not in completed_ids), None)
+    if current is None and group_rewordings:
+        current = _next_grouped_statement(deck, lookup, completed_ids)
+    elif current is None:
+        recent = [statement_id for statement_id in (recent_answers or [])
+                  if statement_id in completed_ids]
+        if not recent:
+            recent = [statement['id'] for statement in space_by_family(deck, families)
+                      if statement['id'] in completed_ids]
+        last_roots = [lookup.get(statement_id, statement_id)
+                      for statement_id in recent[-FAMILY_MIN_DISTANCE:]]
+        unanswered = space_by_family(
+            [statement for statement in deck if statement['id'] not in completed_ids],
+            families, last_roots=last_roots,
+        )
+        current = unanswered[0] if unanswered else None
+    # The participant's own statements are never served to them, so they are neither
+    # to answer nor answered: "14 / 14" after 12 responses would count two they never gave.
+    to_answer = {statement['id'] for statement in statements} - authored
+    total = len(to_answer)
+    completed = len(to_answer & voted)
     effective_unlock = min(new_statement_unlock_at, total or new_statement_unlock_at)
     new_statement_unlocked = completed >= effective_unlock or current is None
     quota_remaining = max(0, new_statement_max - new_statements_used)
-    return {
+    state = {
         'currentStatement': current,
         'progress': {
             'completed': completed,
@@ -605,3 +643,18 @@ def build_explore_state(
             'remaining': quota_remaining,
         },
     }
+
+    # Request a single read only when the participant opens their review (#784).
+    # A hidden statement or an authored-but-unanswered one is never looked up.
+    if read_own_votes is not None:
+        answered = [s for s in statements if s['id'] in completed_ids]
+        editable = voted - authored
+        tids = [s['id'] for s in answered if s['id'] in editable]
+        choices = (read_own_votes(tids) if tids else None) or {}
+        state['answers'] = [{
+            'statement': statement,
+            'voted': statement['id'] in editable,
+            'choice': (POLIS_CHOICES.get(choices.get(statement['id']))
+                       if statement['id'] in editable else None),
+        } for statement in answered]
+    return state

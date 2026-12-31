@@ -18,6 +18,10 @@ class FakePolis:
         self.answered = answered
         self.calls = []
 
+    def get_hidden_statement_ids(self, zinvites):
+        self.calls.append(('hidden', zinvites[0], tuple(zinvites)))
+        return {zinvites[0]: {6}}
+
     def get_statement_progress_for_participants(self, zinvite, subjects):
         self.calls.append(('progress', zinvite, tuple(subjects)))
         return {s: self.explore.get(s, {'total': 10, 'voted': 0, 'remaining': 10})
@@ -73,19 +77,24 @@ def test_informed_counts_match_the_cards_on_the_persons_screen(informed_conv):
     # 104 (unconfirmed) and 999 (not a featured statement) are answered but are no cards.
     polis = FakePolis(answered={'sub-alpha': {101, 102, 104, 999}, 'sub-beta': set()})
 
+    db.session.add(FeaturedStatement(
+        conversation_id=informed_conv.id, polis_statement_id=6, statement_text='Hidden',
+        confirmed_by_admin=True, phase6_polis_statement_id=106,
+    ))
+    db.session.commit()
     data = _roster(informed_conv, polis)
 
     rows = {row['username']: row for row in data['participants']}
     assert data['informedStarted'] is True
     assert data['dataAvailability']['informedProgress'] is True
-    assert votable_statement_ids(informed_conv.id) == {101, 102, 103}
+    assert votable_statement_ids(informed_conv.id, hidden_tids={6}) == {101, 102, 103}
     assert rows['alpha']['informedProgress'] == {'total': 3, 'voted': 2, 'remaining': 1}
     assert rows['beta']['informedProgress'] == {'total': 3, 'voted': 0, 'remaining': 3}
     # The Explore count stays, from the Explore conversation.
     assert rows['alpha']['statementProgress'] == {'total': 10, 'voted': 0, 'remaining': 10}
-    # One read of each round for the whole list, never one per person.
+    # One read per metric for the whole list, never one per person.
     assert [(kind, zinvite) for kind, zinvite, _ in polis.calls] == [
-        ('progress', 'explore12345'), ('voted', 'informed1234')]
+        ('progress', 'explore12345'), ('hidden', 'explore12345'), ('voted', 'informed1234')]
 
 
 def test_before_the_informed_phase_there_is_no_informed_count_and_no_read(informed_conv):

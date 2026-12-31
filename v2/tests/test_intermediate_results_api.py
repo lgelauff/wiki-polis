@@ -124,3 +124,55 @@ def test_intermediate_results_leave_out_statements_a_moderator_hid(conversation)
     ]
     assert 'Hidden statement' not in json.dumps(results)
     server.get_statements.assert_called_once_with(conversation.polis_id)
+
+
+def test_breaking_points_use_only_opposing_visible_positions(auth_client, conversation, participant):
+    from services.polis_math import OpinionGroup, OpinionPosition, RoundOpinionMath
+
+    _join(conversation, participant)
+    conversation.phase_public_results = True
+    db.session.commit()
+
+    def group(size, choice, tids):
+        return OpinionGroup(
+            size,
+            {tid: {'n_' + choice: 8, 'n_voters': 9 if tid == 5 else 10} for tid in tids},
+            tuple(OpinionPosition(tid, choice) for tid in tids),
+        )
+
+    # The first two statements share their text but have different ids. Only
+    # statement 3 appears in both directions and clears every publication rule.
+    approved = [
+        {'tid': 1, 'txt': 'Same text'}, {'tid': 2, 'txt': 'Same text'},
+        {'tid': 3, 'txt': 'Shared budget'}, {'tid': 4, 'txt': 'Private', 'is_meta': True},
+        {'tid': 5, 'txt': 'Too few answers'}, {'tid': 6, 'txt': 'Hidden'},
+    ]
+    with patch('app._polis_server_client') as get_client:
+        client = get_client.return_value
+        client.get_polis_stats.return_value = None
+        client.get_statements.return_value = ([], approved, [approved[-1]])
+
+        def results(first, second):
+            client.get_round_opinion_math.return_value = RoundOpinionMath(first + second, (
+                group(first, 'disagree', (1, 3, 4, 5, 6)),
+                group(second, 'agree', (2, 3, 4, 5, 6)),
+            ), ())
+            response = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
+            assert response.status_code == 200
+            return response.get_json()['data']
+
+        for sizes in ((12, 12), (16, 9)):
+            data = results(*sizes)
+            assert data['groups'] == data['breakingPoints'] == []
+        data = results(15, 10)
+        assert data['breakingPoints'] == [
+            {'statement': 'Shared budget', 'agreeGroup': 2, 'disagreeGroup': 1},
+        ]
+        for group_view in data['groups']:
+            assert set(group_view) == {'label', 'positions'}
+            assert [position['statement'] for position in group_view['positions']] == [
+                'Same text', 'Shared budget',
+            ]
+        # Group summaries do not assign a group to this reader (#229).
+        client.get_own_votes.assert_not_called()
+        assert 'tid' not in json.dumps(data)

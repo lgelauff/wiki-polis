@@ -106,11 +106,11 @@ def test_lifecycle_contract_exposes_phase_statistics(
         'key': 'submission',
         'label': 'Explore',
         'tiles': [
-            {'value': 9, 'label': 'people who responded', 'unit': None, 'note': None},
-            {'value': 27, 'label': 'votes cast', 'unit': None, 'note': None},
-            {'value': 4, 'label': 'statements (1 seed)', 'unit': None, 'note': None},
-            {'value': 3, 'label': 'avg votes / person', 'unit': None, 'note': None},
-            {'value': 2, 'label': 'median votes / person', 'unit': None, 'note': None},
+            {'key': 'responded', 'value': 9, 'params': [9], 'label': 'people who responded', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'votes_cast', 'value': 27, 'params': [27], 'label': 'votes cast', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'statements', 'value': 4, 'params': [4, 1], 'label': 'statements (1 seed)', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'avg_votes', 'value': 3, 'params': [3], 'label': 'avg votes / person', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'median_votes', 'value': 2, 'params': [2], 'label': 'median votes / person', 'unit': None, 'note': None, 'noteParams': None},
         ],
     }]
 
@@ -135,6 +135,7 @@ def test_scoped_moderator_lifecycle_capabilities_are_read_only(
         'advancePhase': False,
         'pause': False,
         'publish': False,
+        'endParticipation': False,
         'editSettings': False,
         'useAdvancedPhases': False,
         'initializePhase6': False,
@@ -406,6 +407,25 @@ def test_publication_api_enforces_cleanup_and_readiness(
     assert early.get_json()['error']['code'] == 'publication_unavailable'
     assert incomplete.status_code == 409
     assert incomplete.get_json()['error']['code'] == 'readiness_unconfirmed'
+
+
+def test_report_cannot_publish_while_participation_is_still_open(admin_client, conversation):
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'p6-private'
+    endpoint = f'/api/v1/admin/conversations/{conversation.id}'
+    for flag in ('phase_submission', 'phase_argument_mapping', 'phase_informed_voting'):
+        setattr(conversation, flag, True)
+        db.session.commit()
+        data = admin_client.get(endpoint).get_json()['data']
+        assert not data['publicationReadiness']['windowOpen']
+        assert not data['capabilities']['publish']
+        response = admin_client.post(endpoint + '/publication', json={
+            'confirmedPreconditionIds': [row['id'] for row in data['publicationReadiness']['preconditions']],
+        })
+        assert response.status_code == 409
+        assert response.get_json()['error']['code'] == 'publication_unavailable'
+        assert conversation.closed_at is None
+        setattr(conversation, flag, False)
 
 
 def test_publication_api_freezes_report_and_returns_published_lifecycle(

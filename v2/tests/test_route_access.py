@@ -1,31 +1,38 @@
 """Who may call which route: one table, checked against the app's url_map (#551).
 
 `ROUTE_ACCESS` gives every ``(method, rule)`` the app registers one access rule, taken
-from `docs/route_authorization_matrix.md` and checked against the code. Four tests use it:
+from `docs/route_authorization_matrix.md` and checked against the code. The tests check the following:
+
+* `test_matrix_matches_access_rules` checks the documented method, path and class of
+  every route, including the conditionally registered routes.
 
 * `test_every_route_has_an_access_rule` fails when the app registers a route the table
   does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
 * `test_only_the_listed_api_routes_are_open` fails when a route under ``/api/`` is placed
-  as PUBLIC or LOGIN_REQUIRED and is not one of the six in `OPEN_API_ROUTES`.
+  as PUBLIC or LOGIN_REQUIRED and is not one of the routes in `OPEN_API_ROUTES`.
 * `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
   it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
-  What it checks differs per half:
+  Access-code accounts outside their own consultation get 403 ``logout_required``
+  (#514), including the two SIGNED_IN routes. Other callers follow these rules.
 
+  - Public report versions stay unavailable before close (404).
+  - Feature preference routes allow a Wikimedia account, practice session or access-code
+    account and refuse signed-out callers (401).
   - Admin routes are called on consultation A by eight callers: signed out, practice
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
-  - The three own-account routes (OWN_ACCOUNT) are called like participant routes:
-    signed out, a practice session and an access-code account are refused (401, 403
+  - The own-account routes (OWN_ACCOUNT) are called like participant routes:
+    signed out and practice sessions are refused (401 and 403
     ``forbidden``), and the joined participant is let through on A. That another person's
     settings are never found is in tests/test_reminder_settings.py, and that "check
     again" acts on the caller's own pause only is in tests/test_reminder_mail_check.py.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
     role, access-code account of B, site admin. The two SIGNED_IN routes are called on
-    G by the signed-out caller only. A refusal must be exactly 401
+    G by the signed-out caller and access-code account. A refusal must be exactly 401
     ``unauthorized`` or 403 ``access_required``. On public consultation A, one allowed
     caller per rule and a practice session are called.
 
@@ -37,7 +44,7 @@ Not covered: the participation, phase and ban parts of the participant guard; an
 existing participation on a gated consultation without access, except on the wiki-based
 consultation W (see below); gate types other than the access code and wiki-based; object ids from another consultation (every ``<int:...>`` id is 1);
 moderators and organizers on participant routes; the dev-only, PUBLIC and
-LOGIN_REQUIRED routes (placed, not called); signed-in callers on the two SIGNED_IN routes
+LOGIN_REQUIRED routes (placed, not called); Wikimedia callers on the two SIGNED_IN routes
 of G; a new PUBLIC or LOGIN_REQUIRED route outside ``/api/`` (placed, not called); CSRF
 and rate limiting (off in the test app).
 
@@ -59,6 +66,7 @@ a role on it, like anyone else (Q83, Q110).
 """
 
 import re
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -78,8 +86,10 @@ ANY_ORGANIZER = 'any organizer'    # organizer of at least one consultation, or 
 ANY_ROLE = 'any role'              # a role in at least one consultation, or site admin
 PARTICIPANT = 'participant'        # signed in, and the consultation's access policy allows
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
+PUBLISHED_REPORT = 'published report'  # stored versions are public only after close
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
+FEATURE_PREFERENCES = 'feature preferences'  # any account, its own settings only
 OWN_ACCOUNT = 'own account'        # signed in with a Wikimedia account; own rows only
 
 _ADMIN = '/api/v1/admin'
@@ -103,13 +113,20 @@ ROUTE_ACCESS = {
     ('GET', '/app'): PUBLIC,
     ('GET', '/app/<path:spa_path>'): PUBLIC,
     ('GET', '/static/<path:filename>'): PUBLIC,
-    ('POST', '/logout'): LOGIN_REQUIRED,
+    ('POST', '/logout'): PUBLIC,  # CSRF-protected even for a signed-out caller (#511).
 
     # Site-wide admin acts.
     ('GET', _ADMIN): SITE_ADMIN,
+    ('GET', f'{_ADMIN}/tasks'): SITE_ADMIN,
     ('GET', f'{_ADMIN}/home'): ANY_ROLE,
     ('GET', f'{_ADMIN}/eligibility-policies'): ANY_ORGANIZER,
     ('POST', f'{_ADMIN}/conversations'): SITE_ADMIN,
+    ('GET', f'{_ADMIN}/labels'): SITE_ADMIN,
+    ('POST', f'{_ADMIN}/labels'): SITE_ADMIN,
+    ('PUT', f'{_ADMIN}/labels/<int:label_id>'): SITE_ADMIN,
+    ('DELETE', f'{_ADMIN}/labels/<int:label_id>'): SITE_ADMIN,
+    ('PUT', f'{_CONV}/labels'): SITE_ADMIN,
+    ('PUT', f'{_CONV}/listing'): SITE_ADMIN,
     ('POST', f'{_ADMIN}/global-admin-grants'): SITE_ADMIN,
     ('PUT', f'{_ADMIN}/global-admins/<int:participant_id>'): SITE_ADMIN,
     ('GET', f'{_ADMIN}/reminder-test'): SITE_ADMIN,
@@ -117,16 +134,19 @@ ROUTE_ACCESS = {
 
     # Consultation-scoped admin acts.
     ('GET', _CONV): MODERATOR,
+    ('GET', f'{_CONV}/activity'): ORGANIZER,
+    ('GET', f'{_CONV}/audit'): ORGANIZER,
     ('DELETE', _CONV): SITE_ADMIN,
     ('GET', f'{_CONV}/termination'): SITE_ADMIN,
     ('PUT', f'{_CONV}/pause'): SITE_ADMIN,
     ('PUT', f'{_CONV}/archive'): SITE_ADMIN,
     ('PUT', f'{_CONV}/phases'): SITE_ADMIN,
     ('POST', f'{_CONV}/publication'): ORGANIZER,
+    ('POST', f'{_CONV}/participation-end'): ORGANIZER,
     ('GET', f'{_CONV}/report-preview'): ORGANIZER,
     # Regenerating the published report (#759).
     ('POST', f'{_PART}/results/regeneration'): SITE_ADMIN,
-    ('GET', f'{_PART}/results/versions/<int:version_id>'): SITE_ADMIN,
+    ('POST', f'{_PART}/results/versions/<int:version_id>/withdrawal'): SITE_ADMIN,
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
@@ -151,6 +171,7 @@ ROUTE_ACCESS = {
     ('POST', f'{_CONV}/access-code-withdrawals'): ORGANIZER,
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'): ORGANIZER,
     ('POST', f'{_CONV}/phase6-initialization'): ORGANIZER,
+    ('GET', f'{_CONV}/configuration'): ORGANIZER,
     ('GET', f'{_CONV}/settings'): MODERATOR,
     ('GET', f'{_CONV}/roles'): MODERATOR,
     ('GET', f'{_CONV}/participants'): MODERATOR,
@@ -161,6 +182,7 @@ ROUTE_ACCESS = {
     ('POST', f'{_CONV}/statements'): MODERATOR,
     ('PUT', f'{_CONV}/statements/<int:statement_id>/moderation'): MODERATOR,
     ('PUT', f'{_CONV}/statements/<int:statement_id>/meta'): MODERATOR,
+    ('PUT', f'{_CONV}/statements/<int:statement_id>/text'): ORGANIZER,
     ('POST', f'{_CONV}/statement-imports'): MODERATOR,
     ('GET', f'{_CONV}/featured-statements'): MODERATOR,
     ('PUT', f'{_CONV}/featured-statements/<int:statement_id>'): MODERATOR,
@@ -171,8 +193,17 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/flags'): MODERATOR,
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): MODERATOR,
 
+    ('GET', '/api/v1/feature-preferences'): FEATURE_PREFERENCES,
+    ('PUT', '/api/v1/feature-preferences'): FEATURE_PREFERENCES,
+
     # A person's own reminder settings (#576 part b): no consultation access rule, since
     # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
+    ('POST', '/api/v1/consultation-requests'): OWN_ACCOUNT,
+    ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): SITE_ADMIN,
+    ('GET', '/api/v1/contributions'): OWN_ACCOUNT,
+    ('GET', '/api/v1/contributions/<slug>/recognition'): OWN_ACCOUNT,
+    ('PUT', '/api/v1/contributions/<slug>/recognition'): OWN_ACCOUNT,
+    ('GET', '/api/v1/recognition'): PUBLIC,
     ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
     ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
     # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.
@@ -180,6 +211,8 @@ ROUTE_ACCESS = {
 
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
+    ('GET', f'{_PART}/results/versions/<int:version_id>'): PUBLISHED_REPORT,
+    ('GET', f'{_PART}/results/versions/<int:version_id>/pdf'): PUBLISHED_REPORT,
     # The three results routes, before close (every consultation here is open): the
     # access policy and participation (#645). After close the report and the redacted
     # log are public; that half is in tests/test_results_access.py.
@@ -201,6 +234,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/identity-reveal'): PARTICIPANT,
     ('POST', f'{_PART}/identity-reveal'): PARTICIPANT,
     ('GET', f'{_PART}/explore'): PARTICIPANT,
+    ('POST', f'{_PART}/explore/packs'): PARTICIPANT,
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): PARTICIPANT,
     ('POST', f'{_PART}/statements'): PARTICIPANT,
     ('POST', f'{_PART}/statement-checks/<criterion>'): PARTICIPANT,
@@ -224,6 +258,7 @@ ACCESS_LOST_READS = frozenset({
     ('GET', f'{_PART}/outputs/<output_key>'),
     ('GET', f'{_PART}/identity-reveal'),
     ('GET', f'{_PART}/explore'),
+    ('POST', f'{_PART}/explore/packs'),  # A read. POST records the first opening.
     ('GET', f'{_PART}/arguments'),
     ('GET', f'{_PART}/informed-voting'),
 })
@@ -238,11 +273,19 @@ CONDITIONAL_ROUTES = {
 
 # A schema-valid body for every write, so the access check is what answers.
 BODIES = {
+    ('PUT', '/api/v1/contributions/<slug>/recognition'): {'action': 'revoke', 'selectionId': 1},
+    ('POST', '/api/v1/consultation-requests'): {'title': 'Town', 'purpose': 'Discuss local changes'},
+    ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): {'action': 'decline', 'reason': ''},
     ('POST', f'{_ADMIN}/conversations'): {
         'slug': 'new-conv', 'title': 'New', 'introMarkdown': '', 'outroMarkdown': '',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'accessPolicy': 'public', 'phaseRoute': 'default_7', 'eligibilityEventId': '',
         'eligibilityLabel': '', 'polisId': None,
     },
+    ('POST', f'{_ADMIN}/labels'): {'name': 'Pilot', 'kind': 'shared', 'colour': 'blue'},
+    ('PUT', f'{_ADMIN}/labels/<int:label_id>'): {'name': 'Review', 'kind': 'site_admin', 'colour': 'green'},
+    ('PUT', f'{_CONV}/listing'): {'listing': 'following'},
+    ('PUT', f'{_CONV}/labels'): {'labelIds': [], 'expectedLabelIds': []},
     ('POST', f'{_ADMIN}/global-admin-grants'): {'username': 'someone'},
     ('PUT', f'{_ADMIN}/global-admins/<int:participant_id>'): {'granted': False},
     ('POST', f'{_ADMIN}/reminder-test-sends'): {
@@ -272,6 +315,7 @@ BODIES = {
     ('POST', f'{_CONV}/statements'): {'text': 'A seed.', 'derivedFromId': None},
     ('PUT', f'{_CONV}/statement-moderation-policy'): {'mode': 'moderate'},
     ('PUT', f'{_CONV}/statements/<int:statement_id>/meta'): {'meta': False},
+    ('PUT', f'{_CONV}/statements/<int:statement_id>/text'): {'text': 'A corrected text.'},
     ('PUT', f'{_CONV}/statements/<int:statement_id>/moderation'): {'status': 'approved'},
     ('POST', f'{_CONV}/statement-imports'): {'statements': ['A seed.']},
     ('PUT', f'{_CONV}/featured-statements/<int:statement_id>'): {'source': 'manual'},
@@ -283,7 +327,9 @@ BODIES = {
     ('PUT', f'{_CONV}/archive'): {'archived': False},
     ('PUT', f'{_CONV}/schedule'): {'scheduledAt': None, 'frozen': False},
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
+    ('POST', f'{_CONV}/participation-end'): {'phaseRoute': 'short_results'},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
+    ('PUT', '/api/v1/feature-preferences'): {'feature': 'writingTips', 'enabled': False},
     ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
         channel: {'phase_opened': False, 'phase_closing': False, 'results': False,
                   'unanswered': False}
@@ -296,6 +342,7 @@ BODIES = {
     ('POST', f'{_PART}/flags'): {'contentType': 'statement', 'targetId': 1, 'category': 'other'},
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): {'choice': 'agree'},
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
+    ('POST', f'{_PART}/explore/packs'): {'number': 1, 'compare': False},
     ('POST', f'{_PART}/statement-checks/<criterion>'): {'text': 'A statement.'},
 }
 # Writes that take no body.
@@ -307,6 +354,7 @@ NO_BODY = {
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
     ('POST', '/api/v1/reminder-mail-check'),
     ('POST', f'{_PART}/results/regeneration'),
+    ('POST', f'{_PART}/results/versions/<int:version_id>/withdrawal'),
 }
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
@@ -326,6 +374,7 @@ ALLOW = 'allow'
 UNAUTHORIZED = (401, 'unauthorized')
 FORBIDDEN = (403, 'forbidden')
 ACCESS_REQUIRED = (403, 'access_required')
+LOGOUT_REQUIRED = (403, 'logout_required')
 
 # Admin routes are called on consultation A, where the moderator and organizer hold
 # their role; `ORGANIZER_OTHER` organizes consultation B and `CODE_OTHER` belongs to B.
@@ -343,12 +392,12 @@ _ADMIN_EXPECTED = {
 # as answered today; open question (#551).
 _PARTICIPANT_REFUSED = {
     PARTICIPANT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
-                  CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
-    SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED},
+                  CODE_OTHER: LOGOUT_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+    SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED, CODE_OTHER: LOGOUT_REQUIRED},
     READER: {SIGNED_OUT: ACCESS_REQUIRED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
-             CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+             CODE_OTHER: LOGOUT_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
     # An access-code or practice account gets no reminders, so it has no settings.
-    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: FORBIDDEN},
+    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: LOGOUT_REQUIRED},
 }
 _PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT,
                         OWN_ACCOUNT: JOINED}
@@ -395,6 +444,24 @@ def _restricted(rule):
 RESTRICTED = sorted(key for key, rule in ROUTE_ACCESS.items() if _restricted(rule))
 
 
+def test_matrix_matches_access_rules():
+    """Each route must have one row, with the same access class as the executable table."""
+    matrix = Path(__file__).resolve().parents[1] / 'docs' / 'route_authorization_matrix.md'
+    documented = {}
+    for number, line in enumerate(matrix.read_text(encoding='utf-8').splitlines(), start=1):
+        if not line.lstrip().startswith('|'):
+            continue
+        _, path, *columns = (cell.strip() for cell in line.split('|'))
+        if not path.strip('`').startswith('/'):
+            continue
+        method, access, *_ = columns
+        key = (method, path.strip('`'))
+        assert key not in documented, f'{matrix.name}:{number}: duplicate row for {key}'
+        documented[key] = access
+
+    assert documented == {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}
+
+
 def test_every_route_has_an_access_rule(app):
     registered = _registered_routes(app)
     unplaced = sorted(registered - ROUTE_ACCESS.keys() - CONDITIONAL_ROUTES.keys())
@@ -414,6 +481,7 @@ def test_every_route_has_an_access_rule(app):
 # The only API routes without an access decision. Listed one by one, not by prefix, so a
 # new route under /api/ fails the check however the rest of its path is spelled.
 OPEN_API_ROUTES = {
+    ('GET', '/api/v1/recognition'),  # Requires the author-issued 192-bit link capability.
     ('GET', '/api/v1/session'),
     ('GET', '/api/v1/i18n/<locale>'),
     ('GET', '/api/v1/openapi.json'),
@@ -539,13 +607,22 @@ def _expectations(key, world):
     """(caller, consultation, expected) for every call this route gets."""
     rule = ROUTE_ACCESS[key]
     calls = []
+    if rule == PUBLISHED_REPORT:
+        # All consultations in this fixture are open. Published reads are exercised
+        # with real versions in test_published_report_stored.py.
+        return [(caller, world['a'], LOGOUT_REQUIRED if caller == CODE_OTHER else (404, 'not_found'))
+                for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER, JOINED, AS_MODERATOR,
+                               AS_ORGANIZER, ORGANIZER_OTHER, AS_SITE_ADMIN)]
+    if rule == FEATURE_PREFERENCES:
+        return [(caller, world['a'], UNAUTHORIZED if caller == SIGNED_OUT else ALLOW)
+                for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER)]
     # A site-admin act on a participant-facing path (#759, report regeneration) is
     # called as the admin routes are.
     if key[1].startswith(_ADMIN) or rule == SITE_ADMIN:
         for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER, ORGANIZER_OTHER,
                        AS_MODERATOR, AS_ORGANIZER, AS_SITE_ADMIN):
             expected = {SIGNED_OUT: UNAUTHORIZED, PRACTICE: UNAUTHORIZED,
-                        NO_ROLE: FORBIDDEN, CODE_OTHER: FORBIDDEN,
+                        NO_ROLE: FORBIDDEN, CODE_OTHER: LOGOUT_REQUIRED,
                         AS_SITE_ADMIN: ALLOW, **_ADMIN_EXPECTED[rule]}[caller]
             calls.append((caller, world['a'], expected))
     else:

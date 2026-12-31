@@ -501,7 +501,8 @@ def test_canivote_indeterminate_is_logged_without_username(app, conv, participan
         result = _check_eligibility(app, conv, participant)
 
     assert result == (False, 'unavailable', {})
-    assert 'eligibility check indeterminate' in caplog.text
+    records = [r for r in caplog.records if 'eligibility check indeterminate' in r.getMessage()]
+    assert [r.conversation_id for r in records] == [conv.id]
     assert 'policy=policy-123' in caplog.text
     assert f'participant_id={participant.id}' in caplog.text
     assert 'metrics=registration_age' in caplog.text
@@ -942,7 +943,7 @@ def test_report_route_uses_filter_snapshot(client, conv):
     conv.phase_public_results = True
     conv.closed_at = datetime.now(timezone.utc)
     conv.phase6_polis_conversation_id = 'p6conv1234'
-    conv.report_filter_snapshot = {'excluded_tids': [42], 'excluded_pids': [7]}
+    conv.report_filter_snapshot = {'excluded_tids': [42], 'excluded_pids': []}
     db.session.commit()
     seen = {}
 
@@ -954,9 +955,13 @@ def test_report_route_uses_filter_snapshot(client, conv):
         resp = client.get('/api/v1/conversations/test-conv/results')
 
     assert resp.status_code == 200
+    # The public final report still states the removal count without ranked results.
+    assert resp.get_json()['data']['moderation'] == {
+        'excludedParticipants': 0, 'excludedStatements': None,
+    }
     assert seen['filter'] == Phase6ResultsFilter(
         excluded_tids=frozenset({42}),
-        excluded_pids=frozenset({7}),
+        excluded_pids=frozenset(),
     )
 
 

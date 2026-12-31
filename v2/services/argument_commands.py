@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from db import (Argument, ArgumentSideState, ArgumentVote, Conversation,
                 FeaturedStatement, Participation, db)
+from services.featured_visibility import visible_featured
 from services.text_rules import clean_text, fits
 
 
@@ -40,19 +41,11 @@ class ArgumentSubmission:
     created: bool
 
 
-def _featured(conversation: Conversation, featured_statement_id: int):
-    return FeaturedStatement.query.filter_by(
-        id=featured_statement_id,
-        conversation_id=conversation.id,
-        confirmed_by_admin=True,
-    ).first_or_404()
-
-
 def submit_argument(
-    *, conversation: Conversation, participation: Participation,
+    *, conversation: Conversation, participation: Participation, hidden_tids,
     featured_statement_id: int, side: str, body: str, touch,
 ) -> ArgumentSubmission:
-    _featured(conversation, featured_statement_id)
+    visible_featured(conversation.id, hidden_tids).filter_by(id=featured_statement_id).first_or_404()
     clean_body = clean_text(body)
     if side not in {'pro', 'con'} or not fits(clean_body):
         raise InvalidArgument()
@@ -100,10 +93,10 @@ def submit_argument(
 
 
 def skip_argument_contribution(
-    *, conversation: Conversation, participation: Participation,
+    *, conversation: Conversation, participation: Participation, hidden_tids,
     featured_statement_id: int, side: str, touch,
 ) -> bool:
-    _featured(conversation, featured_statement_id)
+    visible_featured(conversation.id, hidden_tids).filter_by(id=featured_statement_id).first_or_404()
     if side not in {'pro', 'con'}:
         raise InvalidArgument()
     proposed = Argument.query.filter_by(
@@ -148,17 +141,14 @@ def skip_argument_contribution(
 
 
 def set_argument_priority(
-    *, conversation: Conversation, participation: Participation,
+    *, conversation: Conversation, participation: Participation, hidden_tids,
     argument_id: int, selected: bool, touch,
 ) -> tuple[ArgumentVote | None, int, int]:
     argument = (
         Argument.query
-        .join(FeaturedStatement)
-        .filter(
-            Argument.id == argument_id,
-            FeaturedStatement.conversation_id == conversation.id,
-            FeaturedStatement.confirmed_by_admin.is_(True),
-        )
+        .filter(Argument.id == argument_id, Argument.featured_statement_id.in_(
+            visible_featured(conversation.id, hidden_tids).with_entities(FeaturedStatement.id)
+        ))
         .first_or_404()
     )
     featured_statement_id = argument.featured_statement_id

@@ -42,51 +42,69 @@ def consensus(math, texts):
 
 
 def _group_positions(group, texts, *, limit, banded):
-    projected = []
-    seen = set()
+    projected = {}
     for item in group.positions:
         tally = group.votes.get(item.tid)
-        if tally is None or item.tid in seen:
+        if tally is None or item.tid in projected:
             continue
         position = _position(
             texts.get(item.tid), item.choice, tally['n_' + item.choice], tally['n_voters'],
             banded=banded,
         )
         if position:
-            projected.append(position)
-            seen.add(item.tid)
+            projected[item.tid] = position
             if len(projected) == limit:
                 break
     return projected
 
 
-def opinion_groups(math, texts, *, preview=False, intermediate=False):
-    """The preview is rough and capped. The participant view requires all P2 groups.
-
-    The preview and the intermediate results come before the final report, so their
-    percentages are bands (``reporting_rules.percent_band``)."""
+def _group_views(math, texts, *, preview, intermediate):
+    """Yield each permitted group and its positions keyed by internal statement id."""
     if math is None:
-        return []
-    minimum = reporting_rules.MIN_GROUP_MEMBERS
-    small_group = any(group.member_count < minimum for group in math.groups)
-    if not preview and small_group:
+        return
+    minimum = reporting_rules.min_group_members()
+    if not preview and any(group.member_count < minimum for group in math.groups):
         # Exact sizes of the remaining groups and the round total could reveal a small group.
-        return []
-    if intermediate and math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS:
-        return []
-    projected = []
+        return
+    if intermediate and math.participant_count < reporting_rules.min_intermediate_participants():
+        return
     for index, group in enumerate(math.groups, start=1):
         below_floor = group.member_count < minimum
-        projected.append({
+        positions = {} if below_floor else _group_positions(
+            group, texts, limit=PREVIEW_POSITIONS if preview else None,
+            banded=preview or intermediate,
+        )
+        yield {
             'label': f'Group {index}',
             'memberCount': (
                 None if below_floor or intermediate else
                 reporting_rules.participant_count(group.member_count, exact=not preview)
             ),
             'belowFloor': below_floor,
-            'positions': [] if below_floor else _group_positions(
-                group, texts, limit=PREVIEW_POSITIONS if preview else None,
-                banded=preview or intermediate,
-            ),
-        })
-    return projected
+            'positions': list(positions.values()),
+        }, positions
+
+
+def opinion_groups(math, texts, *, preview=False, intermediate=False):
+    """The preview is rough and capped. Participant views require every group to qualify."""
+    return [view for view, _ in _group_views(math, texts, preview=preview, intermediate=intermediate)]
+
+
+def intermediate_groups(math, texts):
+    """Identify opposing representative responses using only the visible positions.
+
+    Keep the first published example of each direction, in Polis order. The
+    same text can belong to two statements, so match by id before dropping it.
+    Neither raw counts nor unreported responses influence this comparison.
+    """
+    groups = []
+    examples = {}
+    for view, positions in _group_views(math, texts, preview=False, intermediate=True):
+        groups.append({'label': view['label'], 'positions': view['positions']})
+        for tid, position in positions.items():
+            sides = examples.setdefault(tid, {})
+            sides.setdefault(position['choice'], len(groups))
+    return groups, [
+        {'statement': texts[tid], 'agreeGroup': sides['agree'], 'disagreeGroup': sides['disagree']}
+        for tid, sides in examples.items() if 'agree' in sides and 'disagree' in sides
+    ]

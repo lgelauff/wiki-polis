@@ -1,10 +1,4 @@
-"""Correcting a typo in a featured statement between the voting rounds (#600).
-
-Organizers and site admins correct the app's copy only, between the rounds and before the
-informed vote exists; every correction is kept, by statement, not by featured selection;
-the round-1 text is never written; the Arguments round and the report use the correction;
-the log says who corrected which.
-"""
+"""Spelling and grammar corrections by an organizer on any approved statement (#757)."""
 
 from unittest.mock import MagicMock, patch
 
@@ -57,15 +51,17 @@ ROUND_1 = {11: 'We shoud meet less.'}
 
 def _correct(client, conversation, selection, text='We should meet less.', live=ROUND_1):
     server = MagicMock()
+    server.get_statements.return_value = ([], [{'tid': tid, 'txt': text}
+                                               for tid, text in live.items()], []) if live else None
     with patch('app._polis_server_client', return_value=server), \
-            patch('app._statement_text_map', return_value=live), \
             patch('app.polis_http.post') as polis_post, \
             patch('app.polis_http.put', create=True) as polis_put:
         response = client.put(_url(conversation, selection), json={'text': text})
     # The round-1 text in the voting service is never written.
     polis_post.assert_not_called()
     polis_put.assert_not_called()
-    assert server.method_calls == []
+    server.moderate.assert_not_called()
+    server.add_seed_return_id.assert_not_called()
     return response
 
 
@@ -112,29 +108,39 @@ def test_a_moderator_may_not_correct(client, conversation, selection):
 
 @pytest.mark.parametrize('flag', ['phase_submission', 'phase_argument_mapping',
                                   'phase_informed_voting'])
-def test_refused_while_a_voting_round_is_open(admin_client, conversation, selection, flag):
+def test_approved_statement_can_be_corrected_in_every_round(admin_client, conversation,
+                                                              selection, flag):
     setattr(conversation, flag, True)
     db.session.commit()
 
     response = _correct(admin_client, conversation, selection)
-
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'correction_closed'
-    assert response.get_json()['error']['details'] == {'reason': 'voting_round_open'}
-    db.session.refresh(selection)
-    assert selection.statement_text == 'We shoud meet less.'
+    assert response.status_code == 200
+    assert selection.statement_text == 'We should meet less.'
 
 
-def test_refused_once_the_informed_round_exists(admin_client, conversation, selection):
-    conversation.phase_personal_results = False
-    conversation.phase_cleanup = True
+def test_reconciliation_preserves_the_original_informed_vote_id(admin_client, conversation, selection):
+    from app import _sync_phase6_featured
+
     conversation.phase6_polis_conversation_id = 'round6'
+    selection.phase6_polis_statement_id = 71
     db.session.commit()
-
-    response = _correct(admin_client, conversation, selection)
-
-    assert response.status_code == 409
-    assert response.get_json()['error']['details'] == {'reason': 'informed_round_started'}
+    assert _correct(admin_client, conversation, selection).status_code == 200
+    server = MagicMock()
+    server.get_statements.return_value = ([], [{'tid': 71, 'txt': ROUND_1[11]}], [])
+    with patch('app._polis_server_client', return_value=server):
+        assert _sync_phase6_featured(conversation)[0]
+    assert selection.phase6_polis_statement_id == 71
+    server.moderate.assert_not_called()
+    server.add_seed_return_id.assert_not_called()
+    # Removed and re-selected later, the old hidden seed still carries all its votes.
+    selection.phase6_polis_statement_id = None
+    db.session.commit()
+    server.get_statements.return_value = ([], [], [{'tid': 71, 'txt': ROUND_1[11]}])
+    with patch('app._polis_server_client', return_value=server):
+        assert _sync_phase6_featured(conversation)[0]
+    assert selection.phase6_polis_statement_id == 71
+    server.moderate.assert_called_once_with('round6', 71, 1)
+    server.add_seed_return_id.assert_not_called()
 
 
 def test_allowed_in_cleanup_before_the_informed_round(admin_client, conversation, selection):
@@ -219,7 +225,7 @@ def test_after_two_corrections_the_report_has_the_original_and_the_latest_text(
     _correct(admin_client, conversation, selection)
     _correct(admin_client, conversation, selection, text='We should meet less often.')
     server = MagicMock()
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.return_value = None
 
     from app import _build_explore_results
     with app.test_request_context(), patch('app._polis_server_client', return_value=server):
@@ -260,7 +266,8 @@ def test_a_save_without_an_edit_is_no_correction(admin_client, conversation, sel
     selection.statement_text = 'We shoud\r\nmeet less. '
     db.session.commit()
 
-    response = _correct(admin_client, conversation, selection, text='We shoud\nmeet less.')
+    response = _correct(admin_client, conversation, selection, text='We shoud\nmeet less.',
+                        live={11: selection.statement_text})
 
     assert response.get_json()['data']['changed'] is False
     assert StatementRevision.query.count() == 0
@@ -337,19 +344,106 @@ def test_deleting_the_consultation_deletes_its_corrections(
     assert StatementRevision.query.count() == 0
 
 
-def test_the_workspace_offers_correction_only_in_the_window(
+def test_the_workspace_offers_correction_only_with_verified_approval(
     admin_client, client, conversation, selection,
 ):
-    def can_correct(browser):
+    def can_correct(browser, approved):
         server = MagicMock()
         server.get_featured_candidates.return_value = []
+        server.get_statements.return_value = ([], approved, [])
         with patch('app._polis_server_client', return_value=server):
             data = browser.get(
                 f'/api/v1/admin/conversations/{conversation.id}/featured-statements',
             ).get_json()['data']
         return data['capabilities']['correctText']
 
-    assert can_correct(admin_client) is True
+    assert can_correct(admin_client, [{'tid': 11, 'txt': ROUND_1[11]}]) is True
     conversation.phase_argument_mapping = True
     db.session.commit()
-    assert can_correct(admin_client) is False
+    assert can_correct(admin_client, [{'tid': 11, 'txt': ROUND_1[11]}]) is True
+    assert can_correct(admin_client, []) is False
+
+
+def _statement_url(conversation, tid=11):
+    return f'/api/v1/admin/conversations/{conversation.id}/statements/{tid}/text'
+
+
+@pytest.mark.parametrize('status', ['pending', 'hidden', 'conflicting', 'absent', 'unavailable'])
+@pytest.mark.parametrize('featured_path', [False, True])
+def test_both_routes_recheck_approval_on_save(
+    admin_client, conversation, selection, status, featured_path,
+):
+    url = _url(conversation, selection) if featured_path else _statement_url(conversation)
+    row = {'tid': 11, 'txt': ROUND_1[11]}
+    rows = ([row] if status == 'pending' else [], [], [row] if status == 'hidden' else [])
+    if status == 'conflicting':
+        rows = ([], [row], [row])
+    if status == 'unavailable':
+        rows = None
+    with patch('app.PolisServerClient.get_statements', return_value=rows), \
+            patch('app.PolisParticipantClient.get_statements') as fallback:
+        response = admin_client.put(url, json={'text': 'We should meet less.'})
+    fallback.assert_not_called()
+    assert response.status_code == (503 if rows is None else 409)
+    assert selection.statement_text == ROUND_1[11]
+    assert StatementRevision.query.count() == 0
+
+
+def test_a_nonfeatured_statement_updates_the_live_explore_and_admin_views(
+    app, client, conversation,
+):
+    from app import _explore_state_payload
+    organizer = _staff(conversation, 'organizer')
+    login(client, organizer.mw_username)
+    conversation.phase_submission = True
+    joined = _participation(conversation)
+    corrected = 'We should meet less.'
+    rows = ([], [{'tid': 11, 'txt': ROUND_1[11], 'agree_count': 5}], [])
+    with patch('app.PolisServerClient.get_statements', return_value=rows), \
+            patch('app.PolisParticipantClient.get_settings', return_value={}):
+        response = client.put(_statement_url(conversation), json={'text': corrected})
+        workspace = client.get(f'/api/v1/admin/conversations/{conversation.id}/statements')
+    assert response.status_code == 200
+    assert response.get_json()['data']['featuredId'] is None
+    assert FeaturedStatement.query.count() == 0
+    data = workspace.get_json()['data']
+    assert data['capabilities']['correctText']
+    assert data['statements']['approved'][0]['text'] == corrected
+    assert data['statements']['approved'][0]['votes']['agree'] == 5
+    gateway = MagicMock()
+    source = {'11': {'text': ROUND_1[11]}}
+    gateway.read.return_value = (source, {'votes': []})
+    with app.test_request_context():
+        page = _explore_state_payload(conversation, joined.participant, joined, gateway)
+    assert page['currentStatement']['text'] == corrected
+    assert source['11']['text'] == ROUND_1[11]
+
+
+def test_admin_reads_hide_corrections_when_approval_is_unverified(admin_client, conversation):
+    with patch('app.PolisServerClient.get_statements', return_value=None), \
+            patch('app.PolisParticipantClient.get_statements',
+                  return_value=([], [{'tid': 11, 'txt': 'Pending'}], [])), \
+            patch('app.PolisParticipantClient.get_settings', return_value={}):
+        workspace = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/statements')
+    assert workspace.get_json()['data']['capabilities']['correctText'] is False
+
+
+def test_ambiguous_informed_seed_keeps_existing_mapping_without_writes(
+    admin_client, conversation, selection,
+):
+    from app import _sync_phase6_featured
+
+    conversation.phase6_polis_conversation_id = 'round6'
+    selection.phase6_polis_statement_id = 71
+    db.session.commit()
+    assert _correct(admin_client, conversation, selection).status_code == 200
+    server = MagicMock()
+    server.get_statements.return_value = ([], [
+        {'tid': 71, 'txt': ROUND_1[11]},
+        {'tid': 72, 'txt': ROUND_1[11].upper()},
+    ], [])
+    with patch('app._polis_server_client', return_value=server):
+        assert not _sync_phase6_featured(conversation)[0]
+    assert selection.phase6_polis_statement_id == 71
+    server.moderate.assert_not_called()
+    server.add_seed_return_id.assert_not_called()

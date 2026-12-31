@@ -136,15 +136,26 @@ Admin/moderation **write** actions are recorded in the append-only `audit_events
   usernames, `xid`, or any PII in `target_id` or `detail`. The audit *row* is not run through
   the RedactingFormatter (that only scrubs the log line) — this discipline is the control, and
   `tests/test_audit.py` enforces it. Reference participants by internal `participant_id`.
+- **The app acting by itself is not the requester's action.** When a participant's submission sets
+  an older consultation's moderation setting up, the rows are written with `system=True`: no actor,
+  `actor_kind: system`. Staff changes of that setting carry `decided_by: staff`; the logs name an
+  actor for `statement.moderation_policy.set` and `statement.moderation.baseline` only with it.
 - **Admin identity is recorded openly** (`actor_participant_id`): an admin acting in an official
   capacity has a reduced expectation of privacy (privacy-statement disclosure #2). This is the
   one place a name-resolvable id is deliberately retained long-term.
 
 Canonical operation names (keep stable; add here when you add a route):
-`conversation.create|edit|pause|close`, `phase.set`, `phase.advance`, `phase6.init`,
+`conversation.create|duplicate|settings.update|pause|close|archive|reopen|delete`,
+`conversation.new_statements_closed.set`, `conversation.reminder_channels.set`,
+`recommendations.set`, `phase.set`, `phase.advance`, `phase.route.shorten`,
+`phase.schedule.set|cancel|abort|fire`, `phase6.init`, `report.preview|regenerate`, `report.version.withdraw`,
 `global_admin.grant|revoke`, `role.grant|revoke`, `invite.add|remove`,
-`statement.moderate|seed|seed_import`, `strict_moderation.set`,
-`featured.confirm|add|remove`, `argument.delete`, `updates.download` (a site admin
+`access_code.generate|import|withdraw_batch|withdraw_code|withdraw_participant`,
+`participant.ban|unban`, `content_flag.create|resolve`,
+`statement.moderate|seed|seed_import|meta|creation_moderation`,
+`statement.moderation_policy.set`, `statement.moderation.baseline`,
+`featured.select|correct|remove`, `argument.moderate|delete`,
+`reminder.test|talk_check|staff_dry_run|staff_send|participant_queue|participant_run`, `updates.download` (a site admin
 downloaded who agreed to updates, #323: `target_id` is the file kind, `detail` holds counts).
 
 ## Adding a log statement — checklist
@@ -153,3 +164,43 @@ downloaded who agreed to updates, #323: `target_id` is the file kind, `detail` h
 2. No PII / secrets / vote content in the message or its `%`-args?
 3. Reference participants as `participant_id`, not username/xid?
 4. In the request path, no DB query just to enrich a log line.
+
+## Measuring inconclusive canivote replies (#409)
+
+For system operators only. In a private environment, select one bounded UTC
+window of the production JSON logs from **one** source, including INFO records.
+Use complete, non-overlapping windows from after the call counter was deployed.
+Never upload source logs or share small groups with organizers.
+
+```bash
+cd v2
+python -m tools.indeterminate_checks < /path/to/private-window.jsonl
+```
+
+The `live` rows group by policy and the consultation that made the call.
+The `wiki-polis.eligibility.calls` logger drops request and account identifiers.
+Each live call adds one record. Cache hits, backoff waits, concurrent callers
+that lost the claim, and read-only views add none. A person can trigger
+several calls, and other consultations may later reuse a result.
+
+- `attempts = answered + failed`. HTTP errors, timeouts and malformed replies
+  count as failed. Check this count first when investigating an outage.
+- `indeterminate_rate = indeterminate / answered`, a fraction from zero to one,
+  or JSON `null` when no valid reply arrived. Conclusive replies combine both
+  possible decisions. To compare policies, sum numerator and denominator
+  across their consultations before dividing.
+- `metrics` counts calls with each unmeasured metric among inconclusive replies.
+  A repeated metric counts once per call. Several metrics can apply to one call.
+  Missing or malformed identifiers appear as `unknown`.
+- `kept_eligible` counts inconclusive rechecks that preserved the prior stored
+  verdict. The existing limit on how long that verdict can grant access still
+  applies.
+
+The older `groups` section counts only warning messages. Those private warnings
+include an internal participant ID for diagnosis. The summary strips it.
+Warnings overlap with `live` records and cannot be used to calculate rates.
+A window containing only warnings has an empty `live` list. Investigate
+`unparsed` records and missing or dropped logs before drawing conclusions.
+Use recurrent unmeasured rules to prioritize work with canivote. The figures
+cannot establish account demographics, invitation frequency or a case for
+changing the gate without further review.

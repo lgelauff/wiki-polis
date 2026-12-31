@@ -15,6 +15,13 @@ to find the positions people across different viewpoints can agree on [1].
 Your votes are private while the conversation is running — no one sees who voted what.
 See the [privacy notice](../v2/pub_privacy.md).
 
+## If a statement is hard to understand
+
+Use the flag on the statement and choose **Unclear wording**. You can add a note
+explaining what needs clarification. After responding, you can also choose **Tell a
+moderator this statement is unclear**. A moderator sees the statement and any note.
+The flag leaves your vote unchanged.
+
 ## How to vote
 
 - **Agree** — you think the statement is true or right.
@@ -28,6 +35,10 @@ two-in-one statement is useful signal in itself [1].
 After you vote, you'll be offered a choice: suggest different wording for the statement you
 just voted on, move on to the next one, or propose a new statement of your own.
 
+While Explore is open, expand **Your responses** below the card to review earlier answers.
+Choose **change** next to a statement and select a new answer to replace the old one.
+The list opens automatically when you reach the end.
+
 ![The voting screen: one statement shown with Agree, Disagree, and Pass buttons.](assets/phase-vote.png)
 <!-- SCREENSHOT TODO: the voting card — a single statement with the Agree / Disagree / Pass controls and the progress indicator. Drop the PNG at guidance/assets/phase-vote.png -->
 *Voting: read each statement and choose Agree, Disagree, or Pass.*
@@ -35,8 +46,8 @@ just voted on, move on to the next one, or propose a new statement of your own.
 ## Suggesting different wording
 
 If a statement's idea is right but its phrasing isn't, you can suggest a clearer or fairer
-rewording right after voting on it. It has to stay close to the original idea — a rewording
-that drifts too far is rejected as too dissimilar.
+rewording right after voting on it. Keep it close to the original idea. If it looks very
+different, you may be asked to confirm it.
 
 ## Submitting a statement
 

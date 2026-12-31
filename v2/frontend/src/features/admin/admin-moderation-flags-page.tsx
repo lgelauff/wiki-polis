@@ -9,6 +9,7 @@ import {
   adminSettingsQuery,
   putAdminFlagResolution,
 } from '../../api/queries';
+import {flagCategoryLabels} from '../../i18n/server-labels';
 import {useDateFormat} from '../../i18n/dates';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
@@ -61,7 +62,7 @@ function FlagText({flag, open}: {flag: Flag; open: boolean}) {
         </>
       )}
       <span className="admin-row__suffix">
-        {' · '}{flag.categoryLabel}{flag.detail ? ` · ${flag.detail}` : ''}
+        {' · '}{flagCategoryLabels(msg)[flag.category] ?? flag.categoryLabel}{flag.detail ? ` · ${flag.detail}` : ''}
       </span>
     </div>
   );
@@ -246,6 +247,7 @@ export function AdminModerationFlagsPage({conversationId, csrfToken}: {
         <h1>{msg('admin-shell-moderation')}</h1>
         <AdminTabStrip label={msg('admin-shell-moderation')}
           tabs={moderationTabs(conversationId, msg)} current="flags" />
+        <p className="admin-note">{msg('admin-moderation-flags-help')}</p>
 
         {/* Each position says how many open flags it holds, so flags on the other one are
             found without switching. */}

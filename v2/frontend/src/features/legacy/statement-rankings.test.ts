@@ -16,8 +16,8 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
       percentages: {agree: share(agree), pass: share(pass), disagree: share(disagree)},
       belowFloor: false,
     };
-  // As the server lists it (#699): at least two thirds of the responses agree or disagree.
-  const side = voters < 10 ? null : 3 * agree >= 2 * voters ? 'for' as const : 3 * disagree >= 2 * voters ? 'against' as const : null;
+  // As the server lists it (#699): at least 70% of the responses agree or disagree.
+  const side = voters < 10 ? null : 10 * agree >= 7 * voters ? 'for' as const : 10 * disagree >= 7 * voters ? 'against' as const : null;
   const mark = side && {round: 'informed' as const, side};
   return {
     statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: tally, informed: tally,

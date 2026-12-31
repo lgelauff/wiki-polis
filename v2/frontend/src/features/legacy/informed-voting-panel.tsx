@@ -1,8 +1,11 @@
+import {PhaseSymbol} from './phase-symbol';
 import {useEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {informedVotingQuery, putInformedVote} from '../../api/queries';
+import {choiceLabel} from '../../i18n/server-labels';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {nodeSlot, withNodes} from '../../i18n/message-nodes';
@@ -22,13 +25,6 @@ const voteValues: Array<{choice: Choice; value: number}> = [
   {choice: 'pass', value: 0},
   {choice: 'disagree', value: 1},
 ];
-
-/** Button labels: the same present-tense messages as the Explore tab's buttons. */
-function choiceLabel(msg: Message, choice: Choice): string {
-  return choice === 'agree' ? msg('conv-vote-agree')
-    : choice === 'disagree' ? msg('conv-vote-disagree')
-      : msg('conv-vote-pass');
-}
 
 /** The confirmation once a vote is saved reports it, so it is past tense: "Agreed", not the
  *  button's "Agree". Separate messages, because the tense is the point of the difference. */
@@ -54,7 +50,7 @@ function ArgumentSide({side, items}: {
   const more = items.slice(3);
   return (
     <div className={`p6-args-side p6-args-side--${side}`}>
-      <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
+      <h3 className="p6-args-side-header"><span aria-hidden="true">{side === 'pro' ? '+' : '−'}</span> {side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
       {items.length === 0 ? <p className="p6-args-empty">{msg('conv-p6-no-args')}</p> : <>
         {visible.map((argument) => <p className="p6-arg-item" key={argument.id}>{argument.body}</p>)}
         {more.length > 0 && <details className="p6-args-more">
@@ -253,7 +249,12 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
     // Clear any previous failure before the new attempt, so a retry that succeeds
     // does not leave the error badge standing.
     onMutate: () => setNetworkErrorId(null),
-    onError: (_error, variables) => setNetworkErrorId(variables.card.featuredStatementId),
+    onError: (error, variables) => {
+      setNetworkErrorId(variables.card.featuredStatementId);
+      if (error instanceof ApiContractError && error.code === 'not_found') {
+        void queryClient.invalidateQueries(informedVotingQuery(workspace.slug));
+      }
+    },
   });
   useClearedByConsent(vote.error, () => { vote.reset(); setNetworkErrorId(null); });
 
@@ -276,7 +277,7 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
       return <div className={`p6-card${position !== index ? ' p6-card--hidden' : ''}${selected ? ' p6-card--voted' : ''}${terminalIds.has(card.featuredStatementId) ? ' p6-card--done' : ''}`} data-fs-id={card.featuredStatementId} key={card.featuredStatementId}>
         <div tabIndex={-1} data-focus-anchor className="sr-only" />
         <div className="p6-card-header">
-          <span className="stmt-meta-left"><span className="stmt-dot" />{msg('conv-p6-label')} · {msg('conv-of', countOf(position), reachable.length)}</span>
+          <span className="stmt-meta-left"><PhaseSymbol phase="informed_voting" label={msg('conv-p6-label')} />{msg('conv-of', countOf(position), reachable.length)}</span>
           {/* Error branch first. `selected` survives a failed re-vote, so testing it
               first makes the error unreachable once a card has been voted — and a
               rejected re-vote (a 409 on a paused round, which is the state the repair
