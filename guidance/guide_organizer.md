@@ -398,7 +398,7 @@ a site admin can reopen it.
 
 **Revealing a username.** From 30 days after close, and for 30 days, a participant may
 *voluntarily and permanently* attach their Wikimedia username to their pseudonym. That reveal
-is never undone. For participants who did **not** reveal, our commitment is to remove the
+is never undone. For participants who did **not** reveal, we intend to remove the
 internal link between account and pseudonym 7 days after that period ends *(pending — the automatic removal
 is not built yet)*. See the identity model in
 [`spec_functional-design.md`](../v2/spec_functional-design.md) and the

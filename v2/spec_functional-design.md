@@ -563,7 +563,7 @@ Cross-conversation tracking via pseudonym is structurally impossible — each co
 Two separate things run after a conversation closes: a participant's *voluntary, permanent* reveal, and the *removal* of the internal account↔pseudonym link the platform holds.
 
 - **Cooldown** (`REVEAL_COOLDOWN_DAYS`, currently 30) — days after close before the reveal window opens. Gives time for any post-close review before participants attach their name.
-- **Internal-link retention** — the internal account↔pseudonym link is removed **7 days after the reveal window ends** (owner, 2027-01-01; replaces the earlier limit of 180 days). *Pending: the removal is not built yet ([#570](https://github.com/lgelauff/wiki-polis/issues/570)).* Removal applies to participants who did **not** reveal. This internal-link removal is a separate data-minimisation workflow and is not the same as removing a voluntary public reveal.
+- **Internal-link retention** — the intention is to remove the internal account↔pseudonym link **7 days after the reveal window ends** (owner, 2027-01-01; replaces the earlier limit of 180 days). *Pending: the removal is not built yet ([#570](https://github.com/lgelauff/wiki-polis/issues/570)).* Removal applies to participants who did **not** reveal. This internal-link removal is a separate data-minimisation workflow and is not the same as removing a voluntary public reveal.
 
 | Day (current defaults) | Event |
 |---|---|
@@ -576,7 +576,7 @@ A reveal is **permanent**: once a username is attached to a pseudonym it stays, 
 
 The app no longer nullifies `public_username` / `revealed_at` after the reveal window. A separate internal-link removal workflow is still needed to implement this data-minimisation commitment for participants who did not reveal.
 
-**Privacy policy commitment:** the internal link is removed 7 days after the reveal window ends. With the window above that is day 67. Once the window opens at publication ([#770](https://github.com/lgelauff/wiki-polis/issues/770), pending) it is day 37 after the report is first published; consultations already closed by then keep day 67. Voluntary reveals are permanent and sit outside this clock.
+**What the privacy policy says:** we intend to remove the internal link 7 days after the reveal window ends. With the window above that is day 67. Once the window opens at publication ([#770](https://github.com/lgelauff/wiki-polis/issues/770), pending) it is day 37 after the report is first published; consultations already closed by then keep day 67. Voluntary reveals are permanent and sit outside this clock.
 
 **No individual early disconnection.** Participants cannot request early removal of the internal link. Reason: someone could attempt to influence the process and then erase the evidence, so the platform must retain the ability to investigate for the retention period. The platform-wide removal at the deadline is the only mechanism. (Revealing your name, by contrast, is voluntary and permanent.)
 
