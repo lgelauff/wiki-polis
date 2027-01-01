@@ -563,20 +563,20 @@ Cross-conversation tracking via pseudonym is structurally impossible — each co
 Two separate things run after a conversation closes: a participant's *voluntary, permanent* reveal, and the *removal* of the internal account↔pseudonym link the platform holds.
 
 - **Cooldown** (`REVEAL_COOLDOWN_DAYS`, currently 30) — days after close before the reveal window opens. Gives time for any post-close review before participants attach their name.
-- **Internal-link retention** — the internal account↔pseudonym link is removed by at most **180 days** after close (the public commitment; the internal target is sooner). Removal applies to participants who did **not** reveal, and never happens before the reveal window has ended (owner, 2027-01-01). This internal-link removal is a separate data-minimisation workflow and is not the same as removing a voluntary public reveal.
+- **Internal-link retention** — the internal account↔pseudonym link is removed **7 days after the reveal window ends** (owner, 2027-01-01; replaces the earlier limit of 180 days). *Pending: the removal is not built yet ([#570](https://github.com/lgelauff/wiki-polis/issues/570)).* Removal applies to participants who did **not** reveal. This internal-link removal is a separate data-minimisation workflow and is not the same as removing a voluntary public reveal.
 
 | Day (current defaults) | Event |
 |---|---|
 | 0 | Conversation closes |
 | 0 – 30 | Cooldown — reveal not yet available |
 | 30 – 60 (`REVEAL_WINDOW_DAYS`, currently 30) | Reveal window open — a participant may *voluntarily and permanently* attach their Wikimedia username to their pseudonym. A reveal is never undone. |
-| ≤ 180 (internal target sooner) | The internal account↔pseudonym link is removed for participants who did **not** reveal (data minimisation). Reveals already made remain — they are public by the participant's own choice. |
+| 67 (pending, #570) | The internal account↔pseudonym link is removed for participants who did **not** reveal (data minimisation). Reveals already made remain — they are public by the participant's own choice. |
 
 A reveal is **permanent**: once a username is attached to a pseudonym it stays, and is never nullified. Removal at the retention deadline affects only the *internal* link of participants who did not reveal; the pseudonym itself remains (for export compatibility), but its connection to a Wikimedia account is dropped.
 
-The app no longer nullifies `public_username` / `revealed_at` after the reveal window. A separate internal-link removal workflow is still needed to implement the 180-day data-minimisation commitment for participants who did not reveal.
+The app no longer nullifies `public_username` / `revealed_at` after the reveal window. A separate internal-link removal workflow is still needed to implement this data-minimisation commitment for participants who did not reveal.
 
-**Privacy policy commitment:** the public guarantee for removing the internal link is **180 days** after close; the internal target is sooner. Voluntary reveals are permanent and sit outside this clock.
+**Privacy policy commitment:** the internal link is removed 7 days after the reveal window ends. With the window above that is day 67. Once the window opens at publication ([#770](https://github.com/lgelauff/wiki-polis/issues/770), pending) it is day 37 after the report is first published; consultations already closed by then keep day 67. Voluntary reveals are permanent and sit outside this clock.
 
 **No individual early disconnection.** Participants cannot request early removal of the internal link. Reason: someone could attempt to influence the process and then erase the evidence, so the platform must retain the ability to investigate for the retention period. The platform-wide removal at the deadline is the only mechanism. (Revealing your name, by contrast, is voluntary and permanent.)
 
