@@ -120,8 +120,9 @@ export function AdminInvitationsPage({
   // the list is not in effect and names the access policy that is (#478); for an organizer
   // the add form is disabled, with that line as its reason; and the stored list is shown
   // muted, not removed. Remove stays usable on the muted list for an organizer or site
-  // admin: stored invitations may need cleaning up whatever the answer is, and a removal
-  // changes nothing about who gets in. A moderator reads the list either way.
+  // admin: stored invitations may need cleaning up whatever the answer is. Under access
+  // codes an invitation still admits someone who has joined (#556), so the line says that
+  // instead, and a removal withdraws their access. A moderator reads the list either way.
   const gatingType = settings.conversation.gatingType;
   const invitationList = settings.conversation.gated
     && (gatingType === 'invite_only' || gatingType === 'wiki_based');
@@ -139,7 +140,7 @@ export function AdminInvitationsPage({
 
   // Under wiki-based access a removed invitation leaves the person to the eligibility
   // policy, which may then refuse them: asked first (owner B5-8). Under invite-only access
-  // Remove acts at once, as before; on a list that is not in effect it changes nothing.
+  // Remove acts at once, as before, and so it does on a greyed list.
   function remove(invitation: Roster['invitations'][number]) {
     if (invitationList && gatingType === 'wiki_based'
       && !globalThis.confirm(msg('admin-invitations-remove-wiki-confirm', invitation.username))) return;
@@ -159,7 +160,8 @@ export function AdminInvitationsPage({
     >
       <div className={invitationList ? undefined : 'admin-muted'}>
         {!invitationList && <p className="admin-note" id={unavailableId}>
-          {msg('admin-invitations-unavailable', admissionName(msg, settings.conversation))}
+          {gatingType === 'voucher' ? msg('admin-invitations-joined-only')
+            : msg('admin-invitations-unavailable', admissionName(msg, settings.conversation))}
         </p>}
         {closedShown && <p className="admin-note">{msg('accept-err-closed')}</p>}
         {formShown && <section className="admin-form" aria-labelledby={headingId}>
@@ -196,6 +198,8 @@ export function AdminInvitationsPage({
         <section aria-labelledby={listHeadingId}
           aria-describedby={invitationList ? undefined : unavailableId}>
           <h2 id={listHeadingId}>{msg('admin-invitations-list-heading')}</h2>
+          {/* Names of people who joined are not sent to a moderator, only their number. */}
+          {data.withheld > 0 && <p className="admin-status">{msg('admin-invitations-withheld', data.withheld)}</p>}
           {data.invitations.length ? (
             <ul className="admin-rows" ref={listRef}>
               {data.invitations.map((invitation) => (
@@ -207,6 +211,7 @@ export function AdminInvitationsPage({
                       {invitation.signedIn
                         ? msg('admin-invitations-signed-in')
                         : msg('admin-invitations-not-signed-in')}
+                      {invitation.addedAutomatically && ` · ${msg('admin-invitations-automatic')}`}
                     </span>
                   </div>
                   <div className="admin-row__counts"><AdminTime value={invitation.createdAt} /></div>
@@ -226,7 +231,8 @@ export function AdminInvitationsPage({
                 </li>
               ))}
             </ul>
-          ) : <p className="admin-empty" ref={emptyRef} tabIndex={-1}>{msg('invites-empty')}</p>}
+          ) : data.withheld === 0
+            && <p className="admin-empty" ref={emptyRef} tabIndex={-1}>{msg('invites-empty')}</p>}
         </section>
       </div>
     </AdminSettingsFrame>

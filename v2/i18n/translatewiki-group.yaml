@@ -124,6 +124,7 @@ TAGS:
     - admin-codes-import-submit
     - admin-codes-import-weak
     - admin-codes-imported
+    - admin-codes-joined-only
     - admin-codes-label
     - admin-codes-label-default
     - admin-codes-list-heading
@@ -160,6 +161,9 @@ TAGS:
     - admin-convs-heading
     - admin-dashboard-now-hidden
     - admin-dashboard-now-restored
+    - admin-invitations-automatic
+    - admin-invitations-joined-only
+    - admin-invitations-withheld
     - admin-labels-deleted
     - admin-log-failed
     - admin-new-replace-confirm

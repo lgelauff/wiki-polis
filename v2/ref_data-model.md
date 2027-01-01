@@ -220,7 +220,9 @@ holder back in, and the code must be typed; NULL = no end).
   never re-bound. Names are compared in Python, not by the column collation, which on
   MariaDB ignores case and accents ("Alice" and "ALICE" are different accounts).
 - **A change of access adds rows** for the people who joined and have access
-  (`services.invites.invite_joined_people`, #556), with `invited_by` NULL. The settings
+  (`services.invites.invite_joined_people`, #556), with `invited_by` `access-change`. The
+  roster leaves these, and the `migration` rows, out for a moderator who does not organize
+  (`services.invites.AUTOMATIC_INVITERS`) and gives their number. The settings
   audit event then carries the count as `invited`; its time is also how a later change tells
   people who were refused at that moment from people who joined since.
 

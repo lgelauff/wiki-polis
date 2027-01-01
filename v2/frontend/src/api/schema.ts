@@ -3447,6 +3447,8 @@ export interface components {
                 accessPolicy: "public" | "invite_only" | "demo";
             };
             invitations: components["schemas"]["AdminInvitation"][];
+            /** @description How many invitations are left out of this answer: those added automatically because the person joined, for a viewer who moderates but does not organize (who sees pseudonyms only). 0 for an organizer or site admin. */
+            withheld: number;
             capabilities: {
                 manageInvitations: boolean;
                 addInvitations: boolean;
@@ -3462,6 +3464,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             signedIn: boolean;
+            /** @description Whether the invitation was added because this person had joined when access changed (#556), not typed by an organizer. */
+            addedAutomatically: boolean;
         };
         AdminInvitationBatchRequest: {
             usernames: string[];

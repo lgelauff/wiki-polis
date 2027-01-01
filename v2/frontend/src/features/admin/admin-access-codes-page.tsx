@@ -67,8 +67,9 @@ function today(): string {
  * shown again after it was made.
  *
  * The tab is in the strip only while access is by code. Reached by an old link when it
- * is not, the page says once that the codes are not in effect and shows the list muted,
- * as Invitations does.
+ * is not, the page says once that a code only keeps access for who joined with it (#556;
+ * in practice, that the codes are not in effect) and shows the list muted, as Invitations
+ * does.
  */
 export function AdminAccessCodesPage({conversationId, csrfToken}: {
   conversationId: number;
@@ -118,7 +119,7 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
     if (!told) setPrinting(null);
   }, [markSaved]);
   // Organizers and site admins make and withdraw codes; a moderator reads the counts.
-  // New codes are only offered while access is by code: otherwise they let nobody in.
+  // New codes are only offered while access is by code: otherwise they let nobody new in.
   const canAdd = data.capabilities.manage && inEffect;
   // The counts are all the cache ever holds of this page: an answer's batches go in, its
   // codes never do.
@@ -158,7 +159,9 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
     >
       <div className={inEffect ? undefined : 'admin-muted'}>
         {!inEffect && <p className="admin-note" id={unavailableId}>
-          {msg('admin-codes-unavailable', admissionName(msg, settings.conversation))}
+          {msg(settings.conversation.accessPolicy === 'demo'
+            ? 'admin-codes-unavailable' : 'admin-codes-joined-only',
+          admissionName(msg, settings.conversation))}
         </p>}
         {canAdd && <GenerateForm conversationId={conversationId} csrfToken={csrfToken}
           limits={data.limits} onBatches={showBatches} onCodes={addNewCodes} />}

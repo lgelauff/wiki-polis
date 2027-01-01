@@ -42,20 +42,20 @@ const settings: Settings = {
 };
 
 const invitation = (id: number, username: string) => (
-  {id, username, createdAt: '2026-08-01T10:00:00Z', signedIn: false}
+  {id, username, createdAt: '2026-08-01T10:00:00Z', signedIn: false, addedAutomatically: false}
 );
 
 function serveInvitations(
   invitations: ReturnType<typeof invitation>[], manageInvitations = true,
   conversation: Partial<Settings['conversation']> = {},
-  addInvitations = manageInvitations,
+  addInvitations = manageInvitations, withheld = 0,
 ) {
   const served = {...settings, conversation: {...settings.conversation, ...conversation}};
   server.use(http.get(SETTINGS_URL, () => HttpResponse.json({data: manageInvitations ? served
     : {...served, capabilities: {edit: false, switchDemo: false}}})));
   server.use(http.get(INVITATIONS_URL, () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'invite_only'},
-    invitations,
+    invitations, withheld,
     capabilities: {manageInvitations, addInvitations},
     links: {self: INVITATIONS_URL, conversation: '/admin/conversations/7'},
   }})));
@@ -246,8 +246,7 @@ test('on an access-code consultation the invitation list is greyed, not removed,
     '/admin/conversations/7/settings/invitations');
 
   const remove = await screen.findByRole('button', {name: /First editor/}, {timeout: 10_000});
-  const note = screen.getByText(testMessages['admin-invitations-unavailable']!
-    .replace('$1', testMessages['admin-access-admission-voucher']!));
+  const note = screen.getByText(testMessages['admin-invitations-joined-only']!);
   expect(note).toBeVisible();
   // The note, the add form and the list sit in one muted block; the list is described by
   // the note, so a screen reader hears why it is grey.
@@ -265,7 +264,7 @@ test('on an access-code consultation the invitation list is greyed, not removed,
   await waitFor(() => expect(screen.queryByText('First editor')).toBeNull());
   expect(removed).toBe(1);
   expect(screen.queryByText(testMessages['accept-err-closed']!)).toBeNull();
-  // A removal from a list that is not in effect changes nobody's access: not asked.
+  // Only under wiki-based access is a removal asked about first.
   expect(confirmation).not.toHaveBeenCalled();
   confirmation.mockRestore();
 });
@@ -279,6 +278,27 @@ test('on an access-code consultation a moderator reads the greyed list, with no 
   expect(name.closest('.admin-muted')).not.toBeNull();
   expect(document.querySelector('.admin-rows button')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+test('a moderator reads how many people who joined are on the list, not who', async () => {
+  serveInvitations([], false, {}, false, 3);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  const list = await screen.findByRole('region',
+    {name: testMessages['admin-invitations-list-heading']!}, {timeout: 10_000});
+  expect(within(list).getByText(/\b3\b/)).toBeVisible();
+  expect(within(list).queryByText(testMessages['invites-empty']!)).toBeNull();
+});
+
+test('an organizer sees which invitations were added automatically', async () => {
+  serveInvitations([{...invitation(51, 'First editor'), addedAutomatically: true}, invitation(52, 'Second editor')]);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  const mark = testMessages['admin-invitations-automatic']!;
+  expect((await screen.findByText('First editor', {}, {timeout: 10_000})).closest('li')).toHaveTextContent(mark);
+  expect(screen.getByText('Second editor').closest('li')).not.toHaveTextContent(mark);
 });
 
 test('a live invitation list is not greyed', async () => {

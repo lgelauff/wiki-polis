@@ -269,6 +269,96 @@ def test_the_audit_event_carries_a_count_and_no_name(change, conversation):
     assert 'Recognisable' not in str(detail)
 
 
+# ── Who reads the names ──────────────────────────────────────────────────────
+
+
+def _roster(app, conversation, viewer):
+    client = app.test_client()
+    login(client, viewer.mw_username)
+    g.pop('participant', None)  # as in _enter
+    response = client.get(f'/api/v1/admin/conversations/{conversation.id}/invitations')
+    assert response.status_code == 200
+    return response
+
+
+def _staff(conversation, number, role):
+    person = _person(number, f'Staff {number}')
+    db.session.add(AdminRole(participant_id=person.id, conversation_id=conversation.id,
+                             role=role))
+    db.session.commit()
+    return person
+
+
+def test_a_moderator_gets_the_number_of_automatic_invitations_and_no_name(
+    change, app, conversation,
+):
+    moderator = _staff(conversation, 50, 'moderator')
+    organizer = _staff(conversation, 51, 'organizer')
+    # Joined in the order Zoe, Adam; Typed was invited by name, then logged in and joined.
+    _join(conversation, _person(1, 'Zoe joined'))
+    _join(conversation, _person(2, 'Adam joined'))
+    _join(conversation, _person(3, 'Typed name'))
+    db.session.add_all([
+        ConversationInvite(conversation_id=conversation.id, mw_username='Typed name',
+                           invited_by='Staff 51'),
+        # Before the column existed, and the migration that added it.
+        ConversationInvite(conversation_id=conversation.id, mw_username='Old typed'),
+        ConversationInvite(conversation_id=conversation.id, mw_username='Migrated joined',
+                           mw_user_id=9, invited_by='migration'),
+    ])
+    db.session.commit()
+    change(INVITED)
+
+    response = _roster(app, conversation, moderator)
+    data = response.get_json()['data']
+    assert data['withheld'] == 3
+    assert [row['username'] for row in data['invitations']] == ['Old typed', 'Typed name']
+    assert 'joined' not in response.get_data(as_text=True)
+
+    full = _roster(app, conversation, organizer).get_json()['data']
+    assert full['withheld'] == 0
+    assert {row['username']: row['addedAutomatically'] for row in full['invitations']} == {
+        'Adam joined': True, 'Migrated joined': True, 'Old typed': False,
+        'Typed name': False, 'Zoe joined': True,
+    }
+    ids = {row['username']: row['id'] for row in full['invitations']}
+    assert ids['Adam joined'] < ids['Zoe joined']
+
+
+def test_the_logs_name_nobody_who_was_invited_automatically(
+    change, app, admin_client, conversation, caplog,
+):
+    moderator = _staff(conversation, 50, 'moderator')
+    organizer = _staff(conversation, 51, 'organizer')
+    _join(conversation, _person(1, 'Zoe joined'))
+    withdrawn = _join(conversation, _person(2, 'Adam joined'))
+    # Cannot be invited: the name is another account's. That is logged, by id.
+    _join(conversation, _person(3, 'Reused joined'))
+    db.session.add(ConversationInvite(conversation_id=conversation.id, mw_user_id=99,
+                                      mw_username='Reused joined'))
+    db.session.commit()
+    change(INVITED)
+    _withdraw(admin_client, conversation, withdrawn)
+
+    def read(viewer, path):
+        client = app.test_client()
+        login(client, viewer.mw_username)
+        g.pop('participant', None)  # as in _enter
+        return client.get(path)
+
+    audit_path = f'/api/v1/admin/conversations/{conversation.id}/audit'
+    assert read(moderator, audit_path).status_code == 403
+    audit = read(organizer, audit_path)
+    log = read(moderator, f'/api/v1/conversations/{conversation.slug}/moderation-log')
+
+    assert audit.status_code == log.status_code == 200
+    assert 'conversation.settings.update' in audit.get_data(as_text=True)
+    for text in (audit.get_data(as_text=True), log.get_data(as_text=True),
+                 ' '.join(record.getMessage() for record in caplog.records),
+                 str([event.detail for event in AuditEvent.query])):
+        assert ' joined' not in text
+
+
 # ── Withdrawn access stays withdrawn ─────────────────────────────────────────
 
 

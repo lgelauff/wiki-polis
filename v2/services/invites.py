@@ -50,6 +50,14 @@ class InvitationsNotInEffect(RuntimeError):
     """
 
 
+# ``invited_by`` on a row nobody typed: added because that person had joined, by a change of
+# access (#556) or by the migration that introduced the explicit access settings. No
+# Wikimedia username starts with a lower-case letter, so neither can be a person's name.
+# NULL is not one of them: it is a row an organizer added before the column existed.
+INVITED_BY_ACCESS_CHANGE = 'access-change'
+AUTOMATIC_INVITERS = frozenset({INVITED_BY_ACCESS_CHANGE, 'migration'})
+
+
 # The gating types under which the invitation list admits someone new.
 INVITATION_GATING_TYPES = ('invite_only', 'wiki_based')
 
@@ -75,6 +83,9 @@ def build_invitation_roster(
         .order_by(ConversationInvite.mw_username)
         .all()
     )
+    # A row added because someone joined names a participant, and a moderator who is not an
+    # organizer sees participants by pseudonym only: such a viewer gets their number.
+    shown = [row for row in rows if can_manage or row.invited_by not in AUTOMATIC_INVITERS]
     return {
         'conversation': {
             'id': conversation.id,
@@ -91,7 +102,9 @@ def build_invitation_roster(
             # in since (claim_username_invites). Rows from the migration backfill
             # carry an id too. It says nothing about this consultation.
             'signedIn': row.mw_user_id is not None,
-        } for row in rows],
+            'addedAutomatically': row.invited_by in AUTOMATIC_INVITERS,
+        } for row in shown],
+        'withheld': len(rows) - len(shown),
         # Organizers (and site admins) manage the list; a moderator only reads it. Adding
         # is possible only while a participation round is still expected (Q135) and only
         # under access that reads the list (invite-only, wiki-based; B5-6); removing stays
@@ -305,11 +318,13 @@ def invite_joined_people(session, conversation, people: Iterable[Participant]) -
     rows = ConversationInvite.query.filter_by(conversation_id=conversation.id).all()
     by_name = {canonical_mw_username(row.mw_username): row for row in rows}
     added = 0
-    for person in people:
+    # By name, so the ids of the new rows do not follow the order in which people joined.
+    for person in sorted(people, key=lambda person: canonical_mw_username(person.mw_username)):
         name = canonical_mw_username(person.mw_username)
         row = by_name.get(name)
         if row is not None and row.mw_user_id is None:
             # Invited by name and not claimed yet, as at a login (claim_username_invites).
+            # It stays the row the organizer typed.
             row.mw_user_id = person.mw_user_id
             added += 1
             continue
@@ -317,7 +332,7 @@ def invite_joined_people(session, conversation, people: Iterable[Participant]) -
             with session.begin_nested():
                 session.add(ConversationInvite(
                     conversation_id=conversation.id, mw_username=name,
-                    mw_user_id=person.mw_user_id,
+                    mw_user_id=person.mw_user_id, invited_by=INVITED_BY_ACCESS_CHANGE,
                 ))
                 session.flush()
         except IntegrityError:

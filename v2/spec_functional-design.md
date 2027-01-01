@@ -16,7 +16,7 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 **Participant** — signed in via a Wikimedia account or a single-consultation access code. Can join conversations they can access, vote, submit statements, and read and vote on arguments.
 
-**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees the Participants page by pseudonym only *(the owner may revisit Participants)*; the roles and invitation lists show usernames. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
+**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees the Participants page by pseudonym only *(the owner may revisit Participants)*; the roles list shows usernames, and so does the invitation list, except for people who were put on it because they joined: of those a moderator sees the number only (#556). The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
 
 **Organizer** — a consultation-scoped role above moderator, there to run one consultation: everything a moderator may do, plus its settings and access, and moving it through its phases. The way in is the same as a moderator's.
 
@@ -37,7 +37,7 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Mark community flags as handled | yes | yes | yes | — |
 | Feature statements; hide, unhide or delete arguments | yes | yes | yes | — |
 | Block and unblock participants | yes | yes | yes | — |
-| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames) | yes | yes | — |
+| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames, without people invited because they joined) | yes | yes | — |
 | Withdraw the access of a participant who joined with an access code | no | yes | yes | — |
 | Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) | — |
 | **Content and seeds** | | | | |
