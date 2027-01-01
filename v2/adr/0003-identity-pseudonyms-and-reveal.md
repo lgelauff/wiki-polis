@@ -16,8 +16,9 @@ a participant trackable across conversations.
 - After a conversation closes, a participant may **voluntarily and permanently** attach
   their Wikimedia username to their pseudonym (opt-in reveal; irreversible by their own
   choice).
-- The **internal** account↔pseudonym link is removed within 180 days of close for
-  participants who did *not* reveal (data minimisation).
+- The **internal** account↔pseudonym link is removed 7 days after the reveal window
+  ends, for participants who did *not* reveal (data minimisation; owner, 2027-01-01,
+  replacing the earlier 180 days).
 
 ## Consequences
 
@@ -25,6 +26,6 @@ a participant trackable across conversations.
 - Reveals are permanent in code: there is no longer any nullification path (the earlier
   ~60-day nullify was removed). Reveal *timing* is gated by a cooldown / opt-in window
   (`_REVEAL_COOLDOWN_DAYS` / `_REVEAL_WINDOW_DAYS`), but a reveal is never undone afterward.
-- The 180-day account↔pseudonym link removal (data minimisation) depends on the
+- The account↔pseudonym link removal (data minimisation) depends on the
   xid-mapping rotation half of [#96](https://github.com/lgelauff/wiki-polis/issues/96),
   which is **not confirmed done** — see ADR 0002.
