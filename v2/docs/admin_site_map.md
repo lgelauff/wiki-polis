@@ -52,7 +52,7 @@ The pages of
 Settings, Moderation and Content carry a tab strip; the bare section address opens the
 first tab. The sidebar's Settings link opens Basics, its Moderation link opens Flags (the
 address in the lifecycle DTO is the old `…/flags`), and its Content link opens
-Statements. The Settings tabs are Basics · Access · Invitations · Access codes · Roles;
+Statements. The Settings tabs are Basics · Access · Invitations · Access codes · Roles · Beta;
 Access codes is there only when access is by access code. The Overview links to none of
 these pages itself: the sidebar and the tab strips reach every one of them, for every
 role.
@@ -65,12 +65,13 @@ role.
 | | Invitations | `…/settings/invitations` (always a tab) | the list, Remove, and adding. While access is not an invitation list the tab looks the same but its content is greyed: a "not in effect" note on top, adding disabled, the list muted; Remove still works | the list with usernames, read-only (greyed the same way when not in effect) | as organizer |
 | | Access codes | `…/settings/vouchers` (a tab only when access is by access code, next to Invitations; the address keeps the earlier word "voucher") | per batch: its label, the day it was made, and how many codes are unused, used and withdrawn; never a code. While access is by code: make new codes under a label (shown once, with a CSV download and a printable list) and import their own codes (pasted or from a file). Always: withdraw a batch's unused codes, and withdraw one code by typing it (in use or not; the page says that nobody gets in with it and, if it was in use, that its account is logged out, never which participant) | the same counts, read-only; no form | as organizer |
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
+| | Beta | `…/settings/beta` | per feature on trial: what changes for participants, until when it can change, and a switch, one Save; now only the open list of reasons in Arguments (#400) | read-only | as organizer |
 | Moderation | Queue | `…/moderation` → `…/moderation/queue` | check how long items have waited, approve or hide them | as organizer | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
 | | Featured | `…/moderation/featured` | add by statement number, remove; correct the text of an approved statement, in any phase; hide, unhide or delete arguments | the same, without correcting the text | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open); mark a seed statement as meta | the same | as organizer |
-| | Arguments | `…/content/arguments` | search, compare possible duplicates, choose which copy to keep visible and moderate individual arguments | as organizer | as organizer |
+| | Arguments | `…/content/arguments` | search, compare possible duplicates, choose which copy to keep visible and moderate individual arguments; in the Arguments beta (#400), add reasons as the organizers | as organizer, without adding reasons | as organizer |
 | | Participants | `…/content/participants` | usernames, roles and join dates where available; on wiki-based access the labels Invited, Eligible and No longer eligible, with the day of the check and, when the policy list is already cached, the rules not met; block, unblock; withdraw the access of a participant who joined with an access code (by pseudonym; the page shows nothing about the code) | pseudonyms only, no labels; block, unblock | as organizer |
 | Log | (none) | `…/log` | filter staff actions by category and person and export the current page as CSV | access page | limited to administrative actions without a consultation role, plus published moderation decisions after close |
 | (none) | Report preview | `…/report-preview` (linked from "Ending the consultation" on the Overview) | the report as it stands before publication; after publication the link opens the published report | access page | as organizer, plus the report as participants would see it |

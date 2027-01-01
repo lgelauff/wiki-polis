@@ -2881,6 +2881,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/admin/conversations/\d+/settings/invitations',
     r'/admin/conversations/\d+/settings/vouchers',
     r'/admin/conversations/\d+/settings/roles',
+    r'/admin/conversations/\d+/settings/beta',
     r'/admin/conversations/\d+/termination',
     r'/admin/conversations/\d+/report-preview',
     r'/admin/conversations/\d+/statements',

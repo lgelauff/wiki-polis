@@ -342,7 +342,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<int:conversation_id>
 .../log  .../settings  .../settings/basics  .../settings/access  .../settings/invitations
-.../settings/vouchers  .../settings/roles  .../termination  .../report-preview
+.../settings/vouchers  .../settings/roles  .../settings/beta  .../termination  .../report-preview
 .../statements  .../featured  .../participants  .../content  .../content/statements
 .../content/arguments  .../content/participants  .../flags  .../moderation  .../moderation/queue
 .../moderation/flags  .../moderation/featured  .../moderation/people  .../invites  .../roles

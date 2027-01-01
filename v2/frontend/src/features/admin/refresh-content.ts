@@ -3,7 +3,7 @@ import type {QueryClient} from '@tanstack/react-query';
 import {
   adminFeaturedWorkspaceQuery, adminFlagQueueQuery, adminStatementWorkspaceQuery,
   argumentMappingQuery, conversationAboutQuery, conversationOutputQuery, exploreStateQuery,
-  informedVotingQuery, intermediateResultsQuery, moderationLogQuery, resultsReportQuery,
+  informedVotingQuery, intermediateResultsQuery, moderationLogQuery, reasonsQuery, resultsReportQuery,
 } from '../../api/queries';
 
 /** All live views of a correction or moderation decision. Never show a stale copy
@@ -13,7 +13,7 @@ export function refreshContent(client: QueryClient, conversationId: number, slug
   const keys = [
     adminFeaturedWorkspaceQuery(conversationId), adminFlagQueueQuery(conversationId),
     conversationAboutQuery(slug), moderationLogQuery(slug), exploreStateQuery(slug),
-    informedVotingQuery(slug), argumentMappingQuery(slug), intermediateResultsQuery(slug),
+    informedVotingQuery(slug), argumentMappingQuery(slug), reasonsQuery(slug), intermediateResultsQuery(slug),
     conversationOutputQuery(slug, 'argument-map'), resultsReportQuery(slug),
     {queryKey: ['admin-report-preview', conversationId]}, {queryKey: ['admin-audit', conversationId]},
   ];

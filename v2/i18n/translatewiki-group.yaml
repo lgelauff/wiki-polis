@@ -104,6 +104,13 @@ TAGS:
     - admin-argument-target-help
     - admin-argument-unhidden
     - admin-based-on-original-elsewhere
+    - admin-beta-arguments-description
+    - admin-beta-arguments-has-reasons
+    - admin-beta-arguments-locked
+    - admin-beta-arguments-name
+    - admin-beta-arguments-until
+    - admin-beta-intro
+    - admin-beta-use
     - admin-btn-create-conv
     - admin-btn-duplicate
     - admin-btn-grant
@@ -172,6 +179,12 @@ TAGS:
     - admin-proposal-declined
     - admin-proposal-replace-confirm
     - admin-proposal-unblocked
+    - admin-reason-added
+    - admin-reason-heading
+    - admin-reason-note
+    - admin-reason-side
+    - admin-reason-text
+    - admin-settings-tab-beta
     - admin-termination-has-votes
     - admin-termination-back
     - admin-termination-blocked

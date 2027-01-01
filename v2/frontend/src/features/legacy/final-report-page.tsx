@@ -28,6 +28,7 @@ import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVote
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
+type ReasonDetail = components['schemas']['ReportReasonDetail'];
 type GroupCell = components['schemas']['ResultsGroupCell'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
@@ -108,10 +109,14 @@ export function publishedArguments(report: Report) {
 function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
   const locale = useLocale();
-  const argument = (text: string, index: number, own: number | undefined) =>
+  // The Arguments beta (#400): numbers from the reporting floor up, and whose a reason is.
+  const beta = report.argumentsVersion === 'beta';
+  const argument = (text: string, index: number, own: number | undefined, detail?: ReasonDetail) =>
     <p className="p6-arg-item" key={index}>
       {own === index && <><OwnNumber label={msg('report-own-argument')}>{formatCount(locale, index + 1)}</OwnNumber>{' '}</>}
-      {text}
+      {detail ? <bdi>{text}</bdi> : text}
+      {detail?.ticks != null && <span className="muted"> · {msg('report-reasons-ticks', detail.ticks)}</span>}
+      {detail?.byOrganizers && <span className="muted"> · {msg('report-families-seed')}</span>}
     </p>;
   const rows = argumentRows(report);
   if (rows.length === 0 && report.publication !== 'preview') return null;
@@ -120,21 +125,26 @@ function ArgumentMap({report}: {report: Report}) {
     {rows.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : <>
-        <p className="muted report-rule">{msg('report-arguments-intro')}</p>
+        <p className="muted report-rule">{beta ? msg('report-reasons-intro') : msg('report-arguments-intro')}</p>
         {rows.map(({statement}) => <div className="report-stmt-row" key={statement.statementId}>
           <p className="report-stmt-text"><StatementNumber statement={statement} /><StatementLine statement={statement} /></p>
           <CorrectedNote statement={statement} />
+          {statement.argumentDetails && <p className="muted">{statement.argumentDetails.tickedBy === null
+            ? msg('report-reasons-few', report.dataAvailability.responseFloor)
+            : msg('report-reasons-people', statement.argumentDetails.tickedBy)}</p>}
           <div className="p6-args-panel">
             {([['pro', statement.arguments!.for], ['con', statement.arguments!.against]] as const)
               .filter(([, items]) => items.length > 0)
               .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
                 <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
                 {items.slice(0, ARGUMENT_ROWS).map((text, index) =>
-                  argument(text, index, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
+                  argument(text, index, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against'],
+                    statement.argumentDetails?.[side === 'pro' ? 'for' : 'against'][index]))}
                 {items.length > ARGUMENT_ROWS && <details className="report-more">
                   <summary>{msg('report-hl-more', items.length - ARGUMENT_ROWS)}</summary>
                   {items.slice(ARGUMENT_ROWS).map((text, index) =>
-                    argument(text, index + ARGUMENT_ROWS, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
+                    argument(text, index + ARGUMENT_ROWS, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against'],
+                      statement.argumentDetails?.[side === 'pro' ? 'for' : 'against'][index + ARGUMENT_ROWS]))}
                 </details>}
               </div>)}
           </div>
@@ -511,6 +521,7 @@ export function ReportDocument({report, children, printOnly = false}: {report: R
     </div>
     {children}
     <ReportTimeline report={report} />
+    {report.argumentsVersion === 'beta' && <p className="muted report-rule">{msg('report-reasons-trial')}</p>}
     <ReportContents report={report} />
     <ResultsBody report={report} printOnly={printOnly} />
     <HowToRead report={report} />

@@ -252,12 +252,13 @@ function LiveColumn({mapping, slug, csrfToken, card, side}: {
   );
 }
 
-function Circle({state, number, current, onClick}: {state: 'none' | 'half' | 'complete'; number: number; current: boolean; onClick: () => void}) {
+/** ``label`` replaces the accessible name, for the beta's own two states (#400). */
+export function Circle({state, number, current, onClick, label: ownLabel}: {state: 'none' | 'half' | 'complete'; number: number; current: boolean; onClick: () => void; label?: string}) {
   const msg = useMessage();
   // A whole message per state: the state word agrees with "statement" in many languages.
-  const label = state === 'complete' ? msg('conv-circle-aria-complete', number)
+  const label = ownLabel ?? (state === 'complete' ? msg('conv-circle-aria-complete', number)
     : state === 'half' ? msg('conv-circle-aria-in-progress', number)
-      : msg('conv-circle-aria-not-started', number);
+      : msg('conv-circle-aria-not-started', number));
   return (
     <button className="at-circle" type="button" aria-label={label} aria-current={current ? 'step' : undefined} onClick={onClick}>
       <svg viewBox="0 0 36 36" aria-hidden="true" focusable="false">
