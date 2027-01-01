@@ -739,10 +739,10 @@ test('the argument export preserves published rank and excludes previews, metada
 
 test('a beta of Arguments shows numbers from the floor, whose a reason is, and that it was a trial', async () => {
   const row = reportFixture.statements[0]!;
-  const detail = (ticks: number | null, byOrganizers = false) => ({ticks, byOrganizers});
+  const detail = (ticks: number | null, byOrganizers = false, few = false) => ({ticks, few, byOrganizers});
   const beta = {...reportFixture, argumentsVersion: 'beta' as const, statements: [
     {...row, arguments: {for: ['R1', 'R2', 'R3', 'R4'], against: []},
-      argumentDetails: {tickedBy: 40, for: [detail(31, true), detail(9), detail(2), detail(1)], against: []}},
+      argumentDetails: {tickedBy: 40, for: [detail(31, true), detail(9), detail(5), detail(null, false, true)], against: []}},
     {...row, statementId: 77, arguments: {for: [], against: ['R5']},
       argumentDetails: {tickedBy: null, for: [], against: [detail(null)]}},
   ]};
@@ -753,7 +753,7 @@ test('a beta of Arguments shows numbers from the floor, whose a reason is, and t
   expect(line('R1')).toHaveTextContent(`R1 · ticked by 31 people · ${testMessages['report-families-seed']}`);
   expect(line('R2').textContent).toBe('R2 · ticked by 9 people');
   expect(line('R4').closest('details')).not.toBeNull();
-  expect(line('R4')).toHaveTextContent('ticked by 1 person');
+  expect(line('R4')).toHaveTextContent('ticked by fewer than 5 people');
   expect(line('R5').textContent).toBe('R5');
   expect(screen.getByText(/^40 people ticked/)).toBeVisible();
   expect(screen.getByText(/^Fewer than 10 people ticked/)).toBeVisible();

@@ -4826,7 +4826,10 @@ export interface components {
             side: "for" | "against";
         };
         ReportReasonDetail: {
+            /** @description Null below the reporting floor and when few is true. */
             ticks: number | null;
+            /** @description Fewer than 5 people ticked this reason; the number itself is not sent. */
+            few: boolean;
             byOrganizers: boolean;
         };
         ResultsStatement: {

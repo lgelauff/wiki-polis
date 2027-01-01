@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from flask import g
 
+from app import _attach_report_arguments
 from db import (AdminRole, Argument, ArgumentSideState, ArgumentVote, AuditEvent,
                 Conversation, FeaturedStatement, Participant, Participation, db)
 from services.admin_catalog import duplicate_fields
@@ -417,6 +418,7 @@ def test_the_informed_read_asks_for_that(
         gateway.return_value = (gateway.return_value[0], 'key', {})
         _get(auth_client, f'{BASE}/informed-voting')
     assert build.call_args.kwargs['withhold_helpful_votes'] is withheld
+    assert build.call_args.kwargs['newest_first'] is (method == 'openApproval')
 
 
 def test_participants_get_no_sign_of_the_organizers_reasons(
@@ -555,7 +557,8 @@ def test_the_report_gives_numbers_from_the_floor_and_marks_the_organizers_reason
     assert _three(report)['arguments'] == {'for': ['Seeded.', 'Written.'], 'against': []}
     assert _three(report)['argumentDetails'] == {
         'tickedBy': 10,
-        'for': [{'ticks': 10, 'byOrganizers': True}, {'ticks': 1, 'byOrganizers': False}],
+        'for': [{'ticks': 10, 'few': False, 'byOrganizers': True},
+                {'ticks': None, 'few': True, 'byOrganizers': False}],
         'against': [],
     }
     # The stored copy answers: later ticks change nothing.
@@ -572,7 +575,31 @@ def test_below_the_floor_the_report_keeps_the_order_and_no_number(admin_client, 
     _published(admin_client, conversation, people=9)
     details = _three(_report(admin_client))['argumentDetails']
     assert details['tickedBy'] is None
-    assert [item['ticks'] for item in details['for']] == [None, None]
+    assert [(item['ticks'], item['few']) for item in details['for']] == [(None, False)] * 2
+
+
+@pytest.mark.parametrize('method, order', [
+    ('openApproval', ['top', 'new', 'old']), ('kApproval', ['top', 'old', 'new'])])
+def test_ties_go_to_the_newest_in_the_beta_and_a_count_from_five_is_exact(
+    conversation, participant, beta, method, order,
+):
+    conversation.argument_vote_method = method
+    beta.phase6_polis_statement_id = 1
+    people = [_person(number) for number in range(12)]
+    for text, ticks in (('old', 4), ('new', 4), ('top', 5)):
+        _tick(_reason(beta, text), people[:ticks])
+    # Enough people on the other side to pass the floor for the statement.
+    _tick(_reason(beta, 'other', side='con'), people)
+    newest_first = method == 'openApproval'
+    row = {'fs_id': beta.id}
+    _attach_report_arguments({'statements': [row]}, per_side=None, beta=newest_first, details=True)
+    assert row['arguments']['pro'] == order
+    assert [(item['ticks'], item['few']) for item in row['argument_details']['for']] == [
+        (5, False), (None, True), (None, True)]
+    state = build_informed_voting_state(
+        conversation_id=conversation.id, participant_payload={}, newest_first=newest_first,
+        participation=Participation.query.filter_by(participant_id=participant.id).one())
+    assert [item['body'] for item in state['cards'][0]['arguments']['for']] == order
 
 
 def test_a_report_on_the_current_version_is_as_before(admin_client, conversation):

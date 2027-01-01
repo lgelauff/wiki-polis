@@ -1289,16 +1289,17 @@ _REPORT_ARGUMENTS_PER_SIDE = 3
 
 def _attach_report_arguments(
     results: dict | None, *, per_side: int | None = _REPORT_ARGUMENTS_PER_SIDE,
-    details: bool = False,
+    beta: bool = False, details: bool = False,
 ) -> None:
     """Add each report row's arguments: the visible ones with the most support per side,
     at most ``per_side`` of them (None: all, for the full final report, #729).
 
-    Ranked as the informed opinion cards rank them (support, then age). Only the text
-    leaves here: no author, and no support counts. ``details`` (the final report of an
-    Arguments beta, #400) adds them beside the texts, in the same order: how many people
-    ticked each reason, held to the floor on the number of people who ticked any reason on
-    that statement, and which reasons the organizers added.
+    Ranked as the informed opinion cards rank them: support, then the oldest first, or in
+    the Arguments beta (#400) the newest first. Only the text leaves here: no author, and no
+    support counts. ``details`` (the final report of a beta) adds them beside the texts, in
+    the same order: how many people ticked each reason, held to the floor on the number of
+    people who ticked any reason on that statement, and which reasons the organizers added.
+    A count below ``MIN_CELL`` (5) leaves only as ``few``, never as its number.
     """
     if not results or not results.get('statements'):
         return
@@ -1310,7 +1311,8 @@ def _attach_report_arguments(
         .options(joinedload(Argument.votes))
         .all()
     )
-    ranked = sorted(arguments, key=lambda argument: (-len(argument.votes), argument.id))
+    ranked = sorted(arguments, key=lambda argument: (
+        -len(argument.votes), -argument.id if beta else argument.id))
     for row in results['statements']:
         sides = {'pro': [], 'con': []}
         for argument in ranked:
@@ -1323,12 +1325,16 @@ def _attach_report_arguments(
             people = len({vote.participant_id for side in sides.values()
                           for item in side for vote in item.votes})
             shown = people >= reporting_rules.min_total()
+
+            def detail(item):
+                few = shown and len(item.votes) < reporting_rules.min_cell()
+                return {'ticks': len(item.votes) if shown and not few else None, 'few': few,
+                        'byOrganizers': item.proposer_pseudonym is None}
+
             row['argument_details'] = {
                 'tickedBy': people if shown else None,
-                **{name: [{'ticks': len(item.votes) if shown else None,
-                           'byOrganizers': item.proposer_pseudonym is None}
-                          for item in sides[side]]
-                   for name, side in (('for', 'pro'), ('against', 'con'))},
+                'for': [detail(item) for item in sides['pro']],
+                'against': [detail(item) for item in sides['con']],
             }
 
 
@@ -1343,7 +1349,7 @@ def _build_preview_results(conv, phases, initial_filter, informed_filter, all_hi
     if results is None and initial_filter is not None:
         results = _build_explore_results(conv, initial_filter, all_approved=all_hidden)
     if not all_hidden and _round_finished(conv, phases, 'argument_mapping'):
-        _attach_report_arguments(results)
+        _attach_report_arguments(results, beta=uses_beta(conv))
     return results
 
 
@@ -3197,7 +3203,7 @@ def _ranked_argument_output(conv: Conversation) -> dict:
         if not wording:
             wording = f'#{display_statement_number(item.polis_statement_id)}'
         rows.append({'fs_id': item.id, 'statement': wording})
-    _attach_report_arguments({'statements': rows}, per_side=None)
+    _attach_report_arguments({'statements': rows}, per_side=None, beta=uses_beta(conv))
     return {'argumentMap': [
         {'statement': row['statement'], 'for': row['arguments']['pro'],
          'against': row['arguments']['con']}
@@ -3858,6 +3864,7 @@ def _informed_voting_api_payload(slug: str) -> dict:
             participant_payload=participant_payload,
             hidden_tids=_featured_hidden_tids(conv),
             read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
+            newest_first=uses_beta(conv),
             withhold_helpful_votes=uses_beta(conv) and bool(conv.phase_argument_mapping),
         )
         links = {
@@ -4874,7 +4881,8 @@ def _build_results_report_payload(
     if (conv.closed_at and full_view and results and not all_hidden
             and _route_has_phase(conv, 'argument_mapping')):
         results = {**results, 'statements': [dict(row) for row in results.get('statements', [])]}
-        _attach_report_arguments(results, per_side=None, details=uses_beta(conv))
+        _attach_report_arguments(
+            results, per_side=None, beta=uses_beta(conv), details=uses_beta(conv))
     meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins

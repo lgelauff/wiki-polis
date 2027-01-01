@@ -141,8 +141,11 @@ test('an empty side invites a reason; after adding, the focus is on the line tha
   expect(panel(9).queryByText(text('conv-reasons-empty-against'))).toBeNull();
 
   const add = {name: text('conv-reasons-add-for')};
+  const tips = {name: new RegExp(text('conv-arg-tips'))};
+  expect(panel(9).queryByRole('link', tips)).toBeNull();
   fireEvent.click(panel(9).getByRole('button', add));
   expect(panel(9).getByRole('textbox', add)).toHaveFocus();
+  expect(panel(9).getByRole('link', tips)).toHaveAttribute('href', '/help/arguments');
   expect(panel(9).getByRole('button', {name: text('conv-reasons-submit')})).toBeDisabled();
   fireEvent.click(panel(9).getByRole('button', {name: text('common-cancel')}));
   await waitFor(() => expect(panel(9).getByRole('button', add)).toHaveFocus());

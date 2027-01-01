@@ -1932,6 +1932,7 @@
 	"report-reasons-people": "Below a statement in the arguments section of the final report.\n\nParameters:\n* $1 - the number of people, 10 or more",
 	"report-reasons-few": "Shown instead of {{msg-proto|report-reasons-people}} when too few people ticked a reason to publish numbers.\n\nParameters:\n* $1 - the smallest number of people for which numbers are shown, normally 10",
 	"report-reasons-ticks": "After a reason in the arguments section of the final report, following a separator dot. {{msg-proto|report-families-seed}} can follow it.\n\nParameters:\n* $1 - how many people ticked this reason; can be 0",
+	"report-reasons-ticks-few": "Shown instead of {{msg-proto|report-reasons-ticks}} when the number of people is too small to give exactly.\n\nParameters:\n* $1 - the smallest number that is given exactly, normally 5",
 	"report-reasons-trial": "Note below the timeline at the top of the final report, for every reader. \"Arguments\" is the name of the phase, {{msg-proto|phase-label-argument_mapping}}.",
 	"report-landscape-heading": "Heading of the final report's section with two statements together and the opinion groups. Also in the report's list of contents.",
 	"report-landscape-pair-heading": "Sub-heading in the final report's section {{msg-proto|report-landscape-heading}}, above a two-by-two table of the responses to two statements. It opens on the two most divisive statements; the reader can choose others.",

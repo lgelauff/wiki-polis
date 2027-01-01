@@ -116,6 +116,7 @@ function ArgumentMap({report}: {report: Report}) {
       {own === index && <><OwnNumber label={msg('report-own-argument')}>{formatCount(locale, index + 1)}</OwnNumber>{' '}</>}
       {detail ? <bdi>{text}</bdi> : text}
       {detail?.ticks != null && <span className="muted"> · {msg('report-reasons-ticks', detail.ticks)}</span>}
+      {detail?.few && <span className="muted"> · {msg('report-reasons-ticks-few', smallCountLimit(report))}</span>}
       {detail?.byOrganizers && <span className="muted"> · {msg('report-families-seed')}</span>}
     </p>;
   const rows = argumentRows(report);

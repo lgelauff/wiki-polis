@@ -5,6 +5,7 @@ import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {createArgument, putAdminFeaturedArgument, putReasonsDone, putReasonTick, reasonsQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
+import {InternalLink} from '../../internal-link';
 import {maintenanceCopy} from '../../maintenance';
 import {countCharacters, fitsLimit} from '../../text-rules';
 import {accessLostRefusalCopy} from './access-lost';
@@ -141,6 +142,8 @@ function AddReason({context: {data, csrfToken}, card, side}: {context: Context; 
   return <form className="contribute-composer" onSubmit={submit}>
     <div className="contribute-composer-header">
       <label className="contribute-composer-label" htmlFor={id}>{text.add}</label>
+      {/* Here only: the page advises on writing, and its rules are those of the current version. */}
+      <InternalLink className="contribute-help-link" href="/help/arguments" target="_blank" rel="noopener">{msg('conv-arg-tips')}<span className="sr-only">{' '}{msg('common-opens-in-new-tab')}</span></InternalLink>
       <span className="contribute-charcount" id={`${id}-count`}>{over > 0 ? msg('conv-composer-over-limit', over)
         : invalid ? msg('conv-composer-too-big') : `${characters} / ${ARGUMENT_MAX_CHARACTERS}`}</span>
     </div>

@@ -23,7 +23,7 @@ def build_informed_voting_state(
     *, conversation_id: int, participation: Participation,
     participant_payload: dict, hidden_tids=frozenset(),
     read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
-    withhold_helpful_votes: bool = False,
+    newest_first: bool = False, withhold_helpful_votes: bool = False,
 ) -> dict:
     """Build a stable, privacy-safe queue from local content and upstream progress.
 
@@ -32,7 +32,8 @@ def build_informed_voting_state(
     at most once, and only when there is an answered card. Its result goes into the
     returned cards (``choice``) and nowhere else: it is not stored.
 
-    ``withhold_helpful_votes``: the beta of Arguments still runs beside this round
+    ``newest_first``: among equally supported arguments, as the beta of Arguments ranks them
+    (#400); otherwise the oldest first. ``withhold_helpful_votes``: the beta of Arguments still runs beside this round
     (Advanced mode), so the counts stay out until it is over (#400).
     """
     featured = (
@@ -76,7 +77,8 @@ def build_informed_voting_state(
         def arguments(side: str) -> list[dict]:
             ranked = sorted(
                 (argument for argument in visible_arguments if argument.side == side),
-                key=lambda argument: (-len(argument.votes), argument.id),
+                key=lambda argument: (-len(argument.votes),
+                                      -argument.id if newest_first else argument.id),
             )[:10]
             return [
                 {'id': argument.id, 'body': argument.body,

@@ -1933,6 +1933,7 @@
     "report-reasons-people": "$1 {{PLURAL:$1|person|people}} ticked at least one reason on this statement.",
     "report-reasons-few": "Fewer than $1 {{PLURAL:$1|person|people}} ticked a reason on this statement, so there are no numbers.",
     "report-reasons-ticks": "ticked by $1 {{PLURAL:$1|person|people}}",
+    "report-reasons-ticks-few": "ticked by fewer than $1 {{PLURAL:$1|person|people}}",
     "report-reasons-trial": "This consultation used a trial version of the Arguments step.",
     "report-landscape-heading": "Opinion landscape",
     "report-landscape-pair-heading": "Two statements together",

@@ -4486,7 +4486,7 @@
           "side": {"type": "string", "enum": ["for", "against"], "description": "for: at least 70% of the responses agree; against: at least 70% disagree."}
         }
       },
-      "ReportReasonDetail": {"type": "object", "required": ["ticks", "byOrganizers"], "additionalProperties": false, "properties": {"ticks": {"type": ["integer", "null"], "minimum": 0}, "byOrganizers": {"type": "boolean"}}},
+      "ReportReasonDetail": {"type": "object", "required": ["ticks", "few", "byOrganizers"], "additionalProperties": false, "properties": {"ticks": {"type": ["integer", "null"], "minimum": 0, "description": "Null below the reporting floor and when few is true."}, "few": {"type": "boolean", "description": "Fewer than 5 people ticked this reason; the number itself is not sent."}, "byOrganizers": {"type": "boolean"}}},
       "ResultsStatement": {
         "type": "object",
         "required": ["statementId", "featuredStatementId", "statement", "originalStatement", "number", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
