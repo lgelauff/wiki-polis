@@ -79,7 +79,8 @@ from services.identity import (
     create_voucher_participant, has_wikimedia_identity, reconcile_participant_login,
 )
 from services.access import (
-    AccessRequired, check_access, conversation_gating_type, is_gated_conversation,
+    AccessRequired, check_access, conversation_gating_type, is_demo_conversation,
+    is_gated_conversation,
 )
 from services.identity_reveal import (
     REVEAL_COOLDOWN_DAYS, REVEAL_WINDOW_DAYS, build_reveal_context as _reveal_context,
@@ -375,8 +376,8 @@ def _linked_voucher_redirect():
 
     The code is handed to the code page (/c/<slug>/v), which takes it out of the
     address and sends it to the entry API, so rate limits, gating and the identity
-    checks stay in one place. Nothing is redeemed here. On a conversation that is not
-    voucher-gated the parameter is dropped, so a stray code never lingers in the
+    checks stay in one place. Nothing is redeemed here. On a conversation that takes no
+    codes the parameter is dropped, so a stray code never lingers in the
     address bar. Returns None when the request carries no code.
     """
     code = request.args.get('v', '')
@@ -385,8 +386,7 @@ def _linked_voucher_redirect():
         return None
     slug = match.group(1)
     conv = Conversation.query.filter_by(slug=slug).first()
-    if (conv is not None and is_gated_conversation(conv)
-            and conversation_gating_type(conv) == 'voucher'):
+    if conv is not None and _takes_access_codes(conv):
         return redirect(_keep_other_params(_path_conversation(slug, page='v'), v=code))
     return redirect(_keep_other_params(_path_conversation(slug)))
 
@@ -640,11 +640,28 @@ def _access_code_entry_limits(view):
     return _unauthenticated_site_limit()(budget(view))
 
 
+def _asks_access_codes(conv) -> bool:
+    """Whether new people get in with an access code."""
+    return is_gated_conversation(conv) and conversation_gating_type(conv) == 'voucher'
+
+
+def _takes_access_codes(conv) -> bool:
+    """Whether the code page works here: codes are asked for, or people joined with one
+    before access changed and sign back in with it (#556)."""
+    return _asks_access_codes(conv) or (not is_demo_conversation(conv) and db.session.query(
+        VoucherCode.query
+        .join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id)
+        .join(Participation, Participation.participant_id == VoucherCode.participant_id)
+        .filter(VoucherBatch.conversation_id == conv.id,
+                Participation.conversation_id == conv.id,
+                VoucherCode.status == 'redeemed').exists()
+    ).scalar())
+
+
 def _voucher_conversation(slug: str):
     """The consultation behind *slug* if it takes access codes; 404 otherwise."""
     conv = Conversation.query.filter_by(slug=slug).first()
-    if (conv is None or not is_gated_conversation(conv)
-            or conversation_gating_type(conv) != 'voucher'):
+    if conv is None or not _takes_access_codes(conv):
         abort(404)
     return conv
 
@@ -688,7 +705,11 @@ def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -
         raise AccessCodeRefused('too-short', {'minLength': CODE_MIN_LENGTH})
 
     entry = classify_voucher(code, conv.id)
-    if entry.outcome == 'invalid':
+    # Where codes are no longer asked for, a code only signs back in who joined with it.
+    if entry.outcome == 'invalid' or not (
+            _asks_access_codes(conv) or entry.participant is not None
+            and Participation.query.filter_by(
+                participant_id=entry.participant.id, conversation_id=conv.id).first()):
         raise _voucher_not_valid(code)
 
     # A link past its batch's resume date asks for the code to be typed, unless this
@@ -6775,7 +6796,7 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
             _eligibility_policies()
             if conv.eligibility_event_id and not can_edit else None
         ),
-        # Whether a narrower admission answer could take access away from anybody: someone
+        # Whether a change of the admission answer concerns anybody: someone
         # joined, an invitation is stored, or an account holds a redeemed access code of
         # this consultation. One EXISTS each; no count leaves the server.
         people_affected=db.session.query(
@@ -7460,6 +7481,7 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
         eligibility_configured=_eligibility_configured(),
         short_title=body.get('shortTitle'),
         setup=body,
+        participation_ended=not _joining_open(conv),
     )
     return {
         'changed': result.changed,

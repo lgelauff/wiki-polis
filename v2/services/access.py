@@ -5,8 +5,9 @@ keeps that answer separate from the viewer relationship used by API refusals so
 an unknown provider result cannot be mistaken for a known refusal.
 
 Providers: ``invite_only`` (the invitation list, by Wikimedia user id), ``voucher``
-(a redeemed access code), and ``wiki_based`` (#406 part b: an invitation, or the
-account's stored canivote verdict for the consultation's policy).
+(a redeemed access code, or an invitation of someone who joined), and ``wiki_based``
+(#406 part b: an invitation, or the account's stored canivote verdict for the
+consultation's policy).
 """
 
 from collections.abc import Callable, Mapping
@@ -329,17 +330,30 @@ def _log_missing_checker_once() -> None:
     )
 
 
-def answer_voucher(conversation, participant, **_context) -> AccessAnswer:
+def _is_code_account(conversation, participant) -> bool:
+    """Whether this is a voucher account of this very consultation."""
+    return (participant is not None
+            and getattr(participant, 'account_kind', None) == ACCOUNT_KIND_VOUCHER
+            and participant.conversation_id == conversation.id)
+
+
+def answer_voucher(conversation, participant, *, participation=None,
+                   **_context) -> AccessAnswer:
     """Voucher provider (#368): admits the one account that redeemed a voucher
     for this conversation, unless the organizer has revoked it.
 
     Fails closed: an account is admitted only through a redeemed code row of
     this conversation that points at it, never merely for being a voucher
     account scoped here.
+
+    A Wikimedia account is admitted only when it has joined and is on the invitation list:
+    it joined before access codes were asked for (#556). An invitation of someone who
+    never joined admits nobody here.
     """
-    if (participant is None
-            or getattr(participant, 'account_kind', None) != ACCOUNT_KIND_VOUCHER
-            or participant.conversation_id != conversation.id):
+    if not _is_code_account(conversation, participant):
+        if (participant is not None and participation is not None
+                and _is_invited(conversation, participant)):
+            return AccessAnswer('authorised')
         return AccessAnswer('refused', reason='access-voucher-needed')
 
     voucher = (
@@ -392,6 +406,10 @@ def check_access(
     as "closed", so a caller that does not know the route still ends invitations at close.
     ``stored_only``: answer from what Proto has stored and never send anyone to canivote,
     whoever they are (``lost_access``, for the reminder batch).
+
+    An access-code account is answered by its code whatever the consultation asks of new
+    people (#556): once it has joined, a redeemed code keeps admitting it, and a revoked
+    code is refused, also on a consultation that is open to everyone.
     """
     if demo_session:
         if (is_demo_conversation(conversation)
@@ -420,10 +438,16 @@ def check_access(
             certainty=answer.certainty, reason=answer.reason,
         )
 
+    code_answer = (answer_voucher(conversation, participant)
+                   if _is_code_account(conversation, participant) else None)
+    code_withdrawn = (code_answer is not None
+                      and code_answer.reason == 'access-voucher-revoked')
+
     # The demo route binds its own session before calling the check. A demo
     # conversation reached through a normal account keeps the existing automatic
     # demo-participation behaviour and is not governed by gated settings.
-    if is_demo_conversation(conversation) or not is_gated_conversation(conversation):
+    if is_demo_conversation(conversation) or not (
+            is_gated_conversation(conversation) or code_withdrawn):
         answer = AccessAnswer('authorised')
         return AccessDecision(
             allowed=True, viewer=None, answer=answer,
@@ -447,7 +471,10 @@ def check_access(
     if participation_ended is None:
         participation_ended = getattr(conversation, 'closed_at', None) is not None
     provider_map = providers or DEFAULT_PROVIDERS
-    provider = provider_map.get(gating_type)
+    by_code = code_withdrawn or (
+        participation is not None and code_answer is not None
+        and code_answer.state == 'authorised')
+    provider = provider_map.get('voucher' if by_code else gating_type)
     # Passed only when set, so a provider that does not know the keyword is never handed it.
     extra = {'stored_only': True} if stored_only else {}
     answer = (

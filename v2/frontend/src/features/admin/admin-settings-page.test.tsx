@@ -272,13 +272,13 @@ test('asks once before narrowing access and saves only after Continue', async ()
   fireEvent.click(screen.getByRole('radio', {name: /Only people on the invitation list/}));
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
 
-  expect(screen.getByText('Some people will lose access. Continue?')).toBeVisible();
+  expect(screen.getByText(testMessages['admin-access-change-confirm']!)).toBeVisible();
   expect(sent).toHaveLength(0);
 
-  expect(screen.getByRole('group', {name: 'Some people will lose access. Continue?'}))
+  expect(screen.getByRole('group', {name: testMessages['admin-access-change-confirm']!}))
     .toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
-  expect(screen.queryByText('Some people will lose access. Continue?')).toBeNull();
+  expect(screen.queryByText(testMessages['admin-access-change-confirm']!)).toBeNull();
   expect(screen.getByRole('radio', {name: /Only people on the invitation list/})).toBeChecked();
   // The button that held focus is gone; focus goes back to Save, not to the page.
   expect(screen.getByRole('button', {name: 'Save'})).toHaveFocus();
@@ -476,13 +476,13 @@ test('the default policy is not applied while the question before Save is open',
 
   fireEvent.click(await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000}));
   fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
-  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
+  expect(screen.getByRole('group', {name: testMessages['admin-access-change-confirm']!})).toBeVisible();
 
   release();
   const box = await policyBox();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(box).toHaveValue('');
-  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
+  expect(screen.getByRole('group', {name: testMessages['admin-access-change-confirm']!})).toBeVisible();
   expect(sent).toHaveLength(0);
 
   // The question gone, the default is applied as on any other visit.
@@ -502,7 +502,7 @@ test('a Save the fresh read would have asked about is not sent: the question ope
   serve(settings);
   fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
 
-  const question = await screen.findByRole('group', {name: testMessages['admin-access-narrowing-confirm']!});
+  const question = await screen.findByRole('group', {name: testMessages['admin-access-change-confirm']!});
   await waitFor(() => expect(question).toHaveFocus());
   expect(sent).toHaveLength(0);
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
@@ -512,27 +512,7 @@ test('a Save the fresh read would have asked about is not sent: the question ope
   expect(sent[0]).toMatchObject({gated: true, gatingType: 'invite_only'});
 });
 
-test('the plain question does not stand for the one asked once the round has started', async () => {
-  serve(settings);
-  const sent = recordPuts();
-  renderPage('access');
-
-  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
-  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
-  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
-  // The round started while the plain question was open.
-  serve({...settings, accessChange: {roundStarted: true, peopleAffected: true}});
-  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
-
-  await screen.findByRole('group', {name: testMessages['admin-access-started-confirm']!});
-  expect(sent).toHaveLength(0);
-
-  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
-  await waitFor(() => expect(sent).toHaveLength(1));
-});
-
-test('once the round has started the question before Save says so', async () => {
+test('once the round has started the same question is asked', async () => {
   serve(startedSettings);
   const sent = recordPuts();
   renderPage('access');
@@ -541,28 +521,13 @@ test('once the round has started the question before Save says so', async () => 
   fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-voucher']!}));
   fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
 
-  expect(screen.getByRole('group', {name: testMessages['admin-access-started-confirm']!}))
+  expect(screen.getByRole('group', {name: testMessages['admin-access-change-confirm']!}))
     .toHaveFocus();
-  expect(screen.queryByText(testMessages['admin-access-narrowing-confirm']!)).toBeNull();
   expect(sent).toHaveLength(0);
 
   fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({gated: true, gatingType: 'voucher'});
-});
-
-test('before the round starts the question is the plain narrowing one', async () => {
-  serve(settings);
-  recordPuts();
-  renderPage('access');
-
-  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
-  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
-
-  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!}))
-    .toBeVisible();
-  expect(screen.queryByText(testMessages['admin-access-started-confirm']!)).toBeNull();
 });
 
 test.each([
@@ -600,7 +565,7 @@ test('widening saves at once, without the question', async () => {
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({gated: false, gatingType: null});
-  expect(screen.queryByText('Some people will lose access. Continue?')).toBeNull();
+  expect(screen.queryByText(testMessages['admin-access-change-confirm']!)).toBeNull();
 });
 
 test('a refused switch out of Practice is said beside Save on Basics, in the server\'s words', async () => {
@@ -665,8 +630,8 @@ test('asks before swapping one gate for another, which also takes access away', 
   fireEvent.click(screen.getByRole('radio', {name: /Anyone with an access code/}));
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
 
-  // Everybody on the invitation list loses access when the gate becomes a voucher.
-  expect(screen.getByText('Some people will lose access. Continue?')).toBeVisible();
+  // Someone invited who has not joined loses access when the gate becomes a voucher.
+  expect(screen.getByText(testMessages['admin-access-change-confirm']!)).toBeVisible();
   expect(sent).toHaveLength(0);
 
   fireEvent.click(screen.getByRole('button', {name: 'Continue'}));
@@ -682,11 +647,11 @@ test('drops the question when the answer stops narrowing', async () => {
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
   fireEvent.click(screen.getByRole('radio', {name: /Only people on the invitation list/}));
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
-  expect(screen.getByText('Some people will lose access. Continue?')).toBeVisible();
+  expect(screen.getByText(testMessages['admin-access-change-confirm']!)).toBeVisible();
 
   // Putting the widest answer back leaves the question with nothing left to ask about.
   fireEvent.click(screen.getByRole('radio', {name: 'Anyone with a Wikimedia account'}));
-  expect(screen.queryByText('Some people will lose access. Continue?')).toBeNull();
+  expect(screen.queryByText(testMessages['admin-access-change-confirm']!)).toBeNull();
   expect(screen.getByRole('button', {name: 'Save'})).toBeVisible();
   expect(sent).toHaveLength(0);
 });

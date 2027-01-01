@@ -143,11 +143,11 @@ test('no batches: one line says so', async () => {
   expect(within(main()).queryAllByRole('listitem').filter((item) => item.classList.contains('admin-row'))).toEqual([]);
 });
 
-test('when access is not by code, one line says the codes are not in effect and the list is muted', async () => {
+test('when access is not by code, one line says what the codes still do and the list is muted', async () => {
   serve([batch(61, 'Workshop')], {gatingType: 'invite_only'});
   renderPage();
 
-  const note = await screen.findByText(/^\(admin-codes-unavailable: /, {}, {timeout: 10_000});
+  const note = await screen.findByText(/^\(admin-codes-joined-only: /, {}, {timeout: 10_000});
   expect(note).toHaveTextContent('(admin-access-admission-invited)');
   expect(note.closest('.admin-muted')).not.toBeNull();
   expect(rows()[0]?.closest('.admin-muted')).not.toBeNull();

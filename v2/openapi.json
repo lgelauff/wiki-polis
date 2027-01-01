@@ -1231,7 +1231,7 @@
       "get": {
         "operationId": "getAccessCodePage",
         "summary": "What the code page shows before a code is entered",
-        "description": "Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.",
+        "description": "Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes, or people joined it with one before its access changed (#556).",
         "responses": {
           "200": {"description": "The consultation's title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodePageResponse"}}}},
           "404": {"description": "No consultation with this slug that takes access codes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -2319,7 +2319,7 @@
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
         "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started)."}, "duplicate": {"type": "boolean", "description": "Whether this viewer may duplicate the consultation (site admins only, #408)."}}},
-        "accessChange": {"type": "object", "required": ["roundStarted", "peopleAffected"], "additionalProperties": false, "properties": {"roundStarted": {"type": "boolean", "description": "Whether the round has ever started (any stage after Preparation is on, or the consultation is closed)."}, "peopleAffected": {"type": "boolean", "description": "Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed."}}},
+        "accessChange": {"type": "object", "required": ["roundStarted", "peopleAffected"], "additionalProperties": false, "properties": {"roundStarted": {"type": "boolean", "description": "Whether the round has ever started (any stage after Preparation is on, or the consultation is closed)."}, "peopleAffected": {"type": "boolean", "description": "Whether a change of who can take part concerns anybody: someone has joined, an invitation is stored, or an access code has been redeemed. People who joined and have access keep it (#556); the new answer applies to everyone else."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminRecommendations": {"type": "object", "required": ["tier", "tiers"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "tiers": {"type": "array", "items": {"type": "object", "required": ["key", "label", "quantities"], "additionalProperties": false, "properties": {"key": {"type": "string", "enum": ["simple", "medium", "complex"]}, "label": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}}}}},
@@ -2550,7 +2550,7 @@
         "properties": {"data": {"$ref": "#/components/schemas/AdminInvitationRoster"}}
       },
       "AdminInvitationRoster": {
-        "type": "object", "required": ["conversation", "invitations", "capabilities", "links"], "additionalProperties": false,
+        "type": "object", "required": ["conversation", "invitations", "withheld", "capabilities", "links"], "additionalProperties": false,
         "properties": {
           "conversation": {
             "type": "object", "required": ["id", "slug", "title", "accessPolicy"], "additionalProperties": false,
@@ -2560,13 +2560,14 @@
             }
           },
           "invitations": {"type": "array", "items": {"$ref": "#/components/schemas/AdminInvitation"}},
+          "withheld": {"type": "integer", "minimum": 0, "description": "How many invitations are left out of this answer: those added automatically because the person joined, for a viewer who moderates but does not organize (who sees pseudonyms only). 0 for an organizer or site admin."},
           "capabilities": {"type": "object", "required": ["manageInvitations", "addInvitations"], "additionalProperties": false, "properties": {"manageInvitations": {"type": "boolean"}, "addInvitations": {"type": "boolean"}}},
           "links": {"type": "object", "required": ["self", "conversation"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}}}
         }
       },
       "AdminInvitation": {
-        "type": "object", "required": ["id", "username", "createdAt", "signedIn"], "additionalProperties": false,
-        "properties": {"id": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "createdAt": {"type": "string", "format": "date-time"}, "signedIn": {"type": "boolean"}}
+        "type": "object", "required": ["id", "username", "createdAt", "signedIn", "addedAutomatically"], "additionalProperties": false,
+        "properties": {"id": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "createdAt": {"type": "string", "format": "date-time"}, "signedIn": {"type": "boolean"}, "addedAutomatically": {"type": "boolean", "description": "Whether the invitation was added because this person had joined when access changed (#556), not typed by an organizer."}}
       },
       "AdminInvitationBatchRequest": {
         "type": "object", "required": ["usernames"], "additionalProperties": false,
