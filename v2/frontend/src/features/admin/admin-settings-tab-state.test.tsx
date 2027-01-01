@@ -194,7 +194,7 @@ test('Basics saves only its own fields: an unsaved Access answer is neither sent
 
   // No narrowing question on Basics: it does not show, and does not send, that answer.
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(screen.queryByText('Some people will lose access. Continue?')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Continue'})).toBeNull();
   expect(sent[0]).toMatchObject({title: 'A new title', gated: false, gatingType: null});
   // The Access answer is still there, unsaved, for its own Save.
   fireEvent.click(within(tabs()).getByRole('link', {name: 'Access'}));

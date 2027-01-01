@@ -126,6 +126,10 @@ Then fill in the settings yourself:
   people on the **invitation list**, anyone with an **access code**, or people who meet a
   policy based on **wiki activity** (people on the invitation list can then take part too).
   (A practice consultation, open to people who are not logged in, is set by a site admin.)
+  You can change this at any stage. People who have joined and have access keep it: they are
+  put on the invitation list for you, or keep their access code. The new choice applies to
+  everyone else, including people you invited who have not joined yet. To withdraw access
+  from one person afterwards, remove their invitation or withdraw their access code.
 - **Settings › Invitations** or **Access codes:** the list of usernames, or the codes to
   hand out. New codes are shown once, so download them when you make them.
 

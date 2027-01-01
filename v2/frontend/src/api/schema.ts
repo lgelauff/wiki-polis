@@ -1028,7 +1028,7 @@ export interface paths {
         };
         /**
          * What the code page shows before a code is entered
-         * @description Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.
+         * @description Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes, or people joined it with one before its access changed (#556).
          */
         get: operations["getAccessCodePage"];
         put?: never;
@@ -3044,7 +3044,7 @@ export interface components {
             accessChange: {
                 /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
                 roundStarted: boolean;
-                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed. */
+                /** @description Whether a change of who can take part concerns anybody: someone has joined, an invitation is stored, or an access code has been redeemed. People who joined and have access keep it (#556); the new answer applies to everyone else. */
                 peopleAffected: boolean;
             };
             links: {

@@ -205,7 +205,8 @@ holder back in, and the code must be typed; NULL = no end).
   that account. `expires_at` limits redemption only. A redeemed row whose participant was
   deleted (`participant_id` now NULL) can never be claimed again.
 - **Access** is granted only through a `redeemed` row of the same conversation pointing
-  at the account; `revoked` refuses with `access-voucher-revoked`.
+  at the account; `revoked` refuses with `access-voucher-revoked`, whatever the gating type.
+  Once the account has joined, the code admits it under every gating type (#556).
 
 ### `conversation_invites`
 `id` PK · `conversation_id` FK (CASCADE) · `mw_username` · `mw_user_id` nullable ·
@@ -218,6 +219,10 @@ holder back in, and the code must be typed; NULL = no end).
   (`services.invites.claim_username_invites`, run on every login); once it has an id it is
   never re-bound. Names are compared in Python, not by the column collation, which on
   MariaDB ignores case and accents ("Alice" and "ALICE" are different accounts).
+- **A change of access adds rows** for the people who joined and have access
+  (`services.invites.invite_joined_people`, #556), with `invited_by` NULL. The settings
+  audit event then carries the count as `invited`; its time is also how a later change tells
+  people who were refused at that moment from people who joined since.
 
 ### `eligibility_verdicts` — canivote's last answer per (participant, policy) (#406)
 `id` PK · `participant_id` FK (CASCADE) · `policy_id` str(80) · `verdict` str(16)

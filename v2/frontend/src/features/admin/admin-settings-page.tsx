@@ -424,9 +424,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // (the server's `_can_organize`). A moderator sees every answer as text.
   const canEdit = data.capabilities.edit;
   const [confirming, setConfirming] = useState(false);
-  // Which question the organizer answered with Continue for the Save now on its way:
-  // 'started', 'plain', or null when the Save was sent without a question.
-  const answered = useRef<'started' | 'plain' | null>(null);
+  // Whether the organizer answered the question with Continue for the Save now on its way.
+  const answered = useRef(false);
   const confirmRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -515,14 +514,12 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         const edits = ownEdits();
         // The question before Save was decided from this page's copy. If the server's
         // answer now calls for a question that was not asked -- somebody joined or was
-        // invited since, or the round started, which has its own question -- nothing is
-        // sent: the fresh answer is on the page (the read just put it in the cache) and the
-        // question opens. Continue then saves.
+        // invited since -- nothing is sent: the fresh answer is on the page (the read just
+        // put it in the cache) and the question opens. Continue then saves.
         if (tab === 'access' && draft.admission !== undefined) {
           const wouldAsk = admissionOf(fresh.conversation) !== draft.admission
             && draft.admission !== 'anyone' && fresh.accessChange.peopleAffected;
-          const question = fresh.accessChange.roundStarted ? 'started' : 'plain';
-          if (wouldAsk && answered.current !== question) return {changed: false, asked: true};
+          if (wouldAsk && !answered.current) return {changed: false, asked: true};
         }
         const receipt = await putAdminSettings(conversationId, {
           ...storedBody(fresh), ...edits,
@@ -599,22 +596,18 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     onError: (error) => refreshPoliciesAfterRefusal(queryClient, error),
   });
 
-  // Narrowing is measured against what the server last told us, not against the first
+  // The question is measured against what the server last told us, not against the first
   // render: after a save the stored answers are the new baseline. Every move to a different
-  // gated answer counts, not only anyone -> gated: invitation list -> voucher, and the
-  // legacy `unset` row -> a real gate, both take access away from people who have it today.
-  // Only a move *to* "anyone" widens. The admission answer is the only thing that can take
-  // access away: Announce decides whether the overview lists the consultation, never who
-  // gets in, so unticking it asks nothing.
+  // gated answer counts, not only anyone -> gated. People who joined keep access (#556); the
+  // new answer decides about everyone else, so someone invited who has not joined can lose
+  // it (invitation list -> voucher). Only a move *to* "anyone" asks nothing: it lets
+  // everyone in. Announce asks nothing either: it decides whether the overview lists the
+  // consultation, never who gets in.
   // Asked on Access only: Basics does not show the answer and never sends an edit of it.
-  // And only when somebody can lose access: someone joined, or an invitation is stored
+  // And only when it concerns somebody: someone joined, or an invitation is stored
   // (`accessChange.peopleAffected`); with nobody there the Save goes through unasked.
   const narrowing = tab === 'access' && stored !== admission && admission !== 'anyone'
     && data.accessChange.peopleAffected;
-  // The admission answer may change at any stage (owner Q134: a warning, not a ban). Once
-  // the round has started the question says so.
-  const confirmQuestion = data.accessChange.roundStarted
-    ? msg('admin-access-started-confirm') : msg('admin-access-narrowing-confirm');
 
   // A refused policy request is said on the status line; everything else below is about
   // the settings request.
@@ -683,8 +676,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       setConfirming(true);
       return;
     }
-    answered.current = narrowing && confirming
-      ? (data.accessChange.roundStarted ? 'started' : 'plain') : null;
+    answered.current = narrowing && confirming;
     setConfirming(false);
     mutation.mutate();
   }
@@ -857,7 +849,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
           {/* One Save, at the bottom of the tab, with one status line beside it. */}
           {canSave && <footer>
             {confirming ? <div className="access-confirm" role="group" aria-labelledby={`${ids}-confirm`} tabIndex={-1} ref={confirmRef}>
-              <p id={`${ids}-confirm`}>{confirmQuestion}</p>
+              <p id={`${ids}-confirm`}>{msg('admin-access-change-confirm')}</p>
               <button type="submit" className="admin-button admin-button--primary" disabled={mutation.isPending}>{msg('admin-access-narrowing-continue')}</button>
               <button type="button" className="admin-button" onClick={() => setConfirming(false)}>{msg('common-cancel')}</button>
             </div> : <button type="submit" className="admin-button admin-button--primary" disabled={mutation.isPending} ref={saveRef}>

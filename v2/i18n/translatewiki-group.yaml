@@ -78,8 +78,8 @@ TAGS:
     - admin-access-admission-wiki
     - admin-access-announce-hint
     - admin-access-announce-label
+    - admin-access-change-confirm
     - admin-access-heading
-    - admin-access-narrowing-confirm
     - admin-access-narrowing-continue
     - admin-access-policy-label
     - admin-access-policy-label-help
@@ -91,7 +91,6 @@ TAGS:
     - admin-access-policy-unavailable
     - admin-access-policy-unlisted
     - admin-access-practice
-    - admin-access-started-confirm
     - admin-argument-changed
     - admin-argument-deleted
     - admin-argument-duplicate-help

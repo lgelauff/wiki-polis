@@ -5,8 +5,11 @@ from dataclasses import dataclass
 from collections.abc import Callable
 
 from db import GATING_TYPES
-from services.access import conversation_gating_type, is_gated_conversation
+from services.access import (
+    conversation_gating_type, is_demo_conversation, is_gated_conversation,
+)
 from services import consultation_setup
+from services.invites import invite_joined_people, joined_people_to_invite
 from services.markdown_text import render_markdown
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
@@ -141,10 +144,9 @@ def build_admin_settings(
         'capabilities': {'edit': can_edit, 'switchDemo': (
             can_edit and can_switch_demo and not round_has_started(conversation)),
             'duplicate': bool(can_duplicate)},
-        # What a change of the admission answer can touch (owner Q134: a warning, not a
-        # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
-        # narrower answer can take access away from somebody; only the yes or no leaves
-        # the server.
+        # What a change of the admission answer can touch (owner Q134: a question, not a
+        # ban). ``peopleAffected``: someone has joined or an invitation is stored, so the
+        # organizer is told who keeps access (#556); only the yes or no leaves the server.
         'accessChange': {
             'roundStarted': round_has_started(conversation),
             'peopleAffected': bool(people_affected),
@@ -200,6 +202,11 @@ def update_recommendation_tier(
     return changed
 
 
+# A change to one of these changes who gets in (``access_policy`` for practice and for rows
+# from before the explicit settings).
+ACCESS_FIELDS = frozenset({'access_policy', 'gated', 'gating_type', 'eligibility_event_id'})
+
+
 def update_conversation_settings(
     *, conversation, title: str, intro_markdown: str, outro_markdown: str,
     access_policy: str, eligibility_event_id: str, eligibility_label: str,
@@ -213,6 +220,7 @@ def update_conversation_settings(
     eligibility_configured: bool = True,
     short_title: str | None = None,
     setup: dict | None = None,
+    participation_ended: bool | None = None,
 ) -> SettingsUpdateResult:
     # The legacy access-policy representation remains accepted for old clients,
     # but every new write is normalised to the explicit gated settings.
@@ -277,8 +285,8 @@ def update_conversation_settings(
     )
 
     # ``gated``, ``gating_type`` and ``show_usernames`` may change at any stage (owner
-    # Q134, 2026-12-09): the console warns before a narrower answer, the server does not
-    # refuse it.
+    # Q134, 2026-12-09): the server does not refuse a narrower answer, and everyone who
+    # joined and has access keeps it (#556, below).
     # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
     # Q126).
     if gating_type == 'wiki_based' and not choice.event_id:
@@ -313,12 +321,22 @@ def update_conversation_settings(
         field for field, value in desired.items()
         if getattr(conversation, field) != value
     )
+    # People who joined keep access when the answer changes (#556): those who have it under
+    # the old one are invited, in this same transaction. Practice has no people who joined
+    # a consultation, so nobody is carried out of it.
+    access_changes = (bool(ACCESS_FIELDS.intersection(changed_fields))
+                      and not is_demo_conversation(conversation))
+    keep = (joined_people_to_invite(conversation, participation_ended=participation_ended)
+            if access_changes else [])
     for field in changed_fields:
         setattr(conversation, field, desired[field])
+    audited = {'fields': changed_fields}
+    if access_changes:
+        session.flush()
+        audited['invited'] = invite_joined_people(session, conversation, keep)
     session.commit()
     if changed_fields:
         audit(
-            'conversation.settings.update', conv_id=conversation.id,
-            fields=changed_fields,
+            'conversation.settings.update', conv_id=conversation.id, **audited,
         )
     return SettingsUpdateResult(bool(changed_fields), changed_fields)
