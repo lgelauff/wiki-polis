@@ -116,6 +116,11 @@ from services.explore import (ExploreGateway, ParticiapiSessionState,
 from services.explore_votes import update_pass_signal
 from services.vote_choices import POLIS_VALUES
 from services.argument_mapping import build_argument_mapping_state
+from services.arguments_version import organizer_reasons_open, uses_beta
+from services.beta_features import switch_beta_feature
+from services.reasons import (
+    add_organizer_reason, build_reason_state, finish_statement, set_reason_tick,
+)
 from services.argument_commands import (
     set_argument_priority, skip_argument_contribution,
     submit_argument as submit_argument_command,
@@ -1304,12 +1309,19 @@ def _listed_explore_tids(texts: dict, filt: 'Phase6ResultsFilter') -> set[int]:
 _REPORT_ARGUMENTS_PER_SIDE = 3
 
 
-def _attach_report_arguments(results: dict | None, *, per_side: int | None = _REPORT_ARGUMENTS_PER_SIDE) -> None:
+def _attach_report_arguments(
+    results: dict | None, *, per_side: int | None = _REPORT_ARGUMENTS_PER_SIDE,
+    beta: bool = False, details: bool = False,
+) -> None:
     """Add each report row's arguments: the visible ones with the most support per side,
     at most ``per_side`` of them (None: all, for the full final report, #729).
 
-    Ranked as the informed opinion cards rank them (support, then age). Only the text
-    leaves here: no author, and no support counts.
+    Ranked as the informed opinion cards rank them: support, then the oldest first, or in
+    the Arguments beta (#400) the newest first. Only the text leaves here: no author, and no
+    support counts. ``details`` (the final report of a beta) adds them beside the texts, in
+    the same order: how many people ticked each reason, held to the floor on the number of
+    people who ticked any reason on that statement, and which reasons the organizers added.
+    A count below ``MIN_CELL`` (5) leaves only as ``few``, never as its number.
     """
     if not results or not results.get('statements'):
         return
@@ -1321,15 +1333,31 @@ def _attach_report_arguments(results: dict | None, *, per_side: int | None = _RE
         .options(joinedload(Argument.votes))
         .all()
     )
-    ranked = sorted(arguments, key=lambda argument: (-len(argument.votes), argument.id))
+    ranked = sorted(arguments, key=lambda argument: (
+        -len(argument.votes), -argument.id if beta else argument.id))
     for row in results['statements']:
         sides = {'pro': [], 'con': []}
         for argument in ranked:
             side = sides.get(argument.side)
             if (argument.featured_statement_id == row['fs_id'] and side is not None
                     and (per_side is None or len(side) < per_side)):
-                side.append(argument.body)
-        row['arguments'] = sides
+                side.append(argument)
+        row['arguments'] = {name: [item.body for item in side] for name, side in sides.items()}
+        if details:
+            people = len({vote.participant_id for side in sides.values()
+                          for item in side for vote in item.votes})
+            shown = people >= reporting_rules.min_total()
+
+            def detail(item):
+                few = shown and len(item.votes) < reporting_rules.min_cell()
+                return {'ticks': len(item.votes) if shown and not few else None, 'few': few,
+                        'byOrganizers': item.proposer_pseudonym is None}
+
+            row['argument_details'] = {
+                'tickedBy': people if shown else None,
+                'for': [detail(item) for item in sides['pro']],
+                'against': [detail(item) for item in sides['con']],
+            }
 
 
 def _build_preview_results(conv, phases, initial_filter, informed_filter, all_hidden) -> dict | None:
@@ -1343,7 +1371,7 @@ def _build_preview_results(conv, phases, initial_filter, informed_filter, all_hi
     if results is None and initial_filter is not None:
         results = _build_explore_results(conv, initial_filter, all_approved=all_hidden)
     if not all_hidden and _round_finished(conv, phases, 'argument_mapping'):
-        _attach_report_arguments(results)
+        _attach_report_arguments(results, beta=uses_beta(conv))
     return results
 
 
@@ -2866,6 +2894,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/admin/conversations/\d+/settings/invitations',
     r'/admin/conversations/\d+/settings/vouchers',
     r'/admin/conversations/\d+/settings/roles',
+    r'/admin/conversations/\d+/settings/beta',
     r'/admin/conversations/\d+/termination',
     r'/admin/conversations/\d+/report-preview',
     r'/admin/conversations/\d+/statements',
@@ -3005,7 +3034,8 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if conv.phase_submission:
         links['explore'] = url_for('api_v1.get_explore_state', slug=slug)
     if conv.phase_argument_mapping:
-        links['arguments'] = url_for('api_v1.get_argument_mapping', slug=slug)
+        links['arguments'] = url_for(
+            'api_v1.get_reasons' if uses_beta(conv) else 'api_v1.get_argument_mapping', slug=slug)
     if conv.phase_informed_voting and conv.phase6_polis_conversation_id:
         links['informedVoting'] = url_for(
             'api_v1.get_informed_voting', slug=slug,
@@ -3180,7 +3210,7 @@ def _ranked_argument_output(conv: Conversation) -> dict:
         if not wording:
             wording = f'#{display_statement_number(item.polis_statement_id)}'
         rows.append({'fs_id': item.id, 'statement': wording})
-    _attach_report_arguments({'statements': rows}, per_side=None)
+    _attach_report_arguments({'statements': rows}, per_side=None, beta=uses_beta(conv))
     return {'argumentMap': [
         {'statement': row['statement'], 'for': row['arguments']['pro'],
          'against': row['arguments']['con']}
@@ -3841,6 +3871,8 @@ def _informed_voting_api_payload(slug: str) -> dict:
             participant_payload=participant_payload,
             hidden_tids=_featured_hidden_tids(conv),
             read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
+            newest_first=uses_beta(conv),
+            withhold_helpful_votes=uses_beta(conv) and bool(conv.phase_argument_mapping),
         )
         links = {
             'self': url_for('api_v1.get_informed_voting', slug=slug),
@@ -4876,7 +4908,8 @@ def _build_results_report_payload(
     if (conv.closed_at and full_view and results and not all_hidden
             and _route_has_phase(conv, 'argument_mapping')):
         results = {**results, 'statements': [dict(row) for row in results.get('statements', [])]}
-        _attach_report_arguments(results, per_side=None)
+        _attach_report_arguments(
+            results, per_side=None, beta=uses_beta(conv), details=uses_beta(conv))
     meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
@@ -4940,6 +4973,7 @@ def _build_results_report_payload(
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
         statement_families=families,
+        arguments_beta=uses_beta(conv),
     )
 
 
@@ -5002,6 +5036,7 @@ def _argument_mapping_api_payload(slug: str) -> dict:
     conv, _participant, participation = _require_argument_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
     )
+    _require_arguments_version(conv, beta=False)
     can_moderate = _can_moderate(conv)
     links = {
         'self': url_for('api_v1.get_argument_mapping', slug=slug),
@@ -5019,6 +5054,55 @@ def _argument_mapping_api_payload(slug: str) -> dict:
         links=links,
         can_moderate=can_moderate,
     )
+
+
+def _require_arguments_version(conv: Conversation, *, beta: bool) -> None:
+    """The two versions of Arguments (#400) have their own read and commands, and only the
+    one in use answers: the current version's read carries counts the beta withholds."""
+    if uses_beta(conv) != beta:
+        abort(409, description='This consultation uses another version of Arguments.')
+
+
+def _reasons_api_payload(slug: str) -> dict:
+    conv, _participant, participation = _require_argument_api_context(
+        slug, allow_banned_read=True, allow_access_lost_read=True,
+    )
+    _require_arguments_version(conv, beta=True)
+    featured = (visible_featured(conv.id, _featured_hidden_tids(conv))
+                .order_by(FeaturedStatement.created_at, FeaturedStatement.id).all())
+    return build_reason_state(
+        conversation=conv, participation=participation, featured=featured,
+        texts=_featured_texts(conv, featured), can_moderate=_can_moderate(conv),
+        links={
+            'self': url_for('api_v1.get_reasons', slug=slug),
+            'about': _path_conversation(slug, page='about'),
+            'conversation': _path_conversation(slug),
+        },
+    )
+
+
+def _set_reason_tick_api_payload(slug: str, reason_id: int, selected: bool) -> dict:
+    conv, _participant, participation = _require_argument_api_context(slug)
+    _require_arguments_version(conv, beta=True)
+    require_practice_consent(conv, participation)
+    complete = set_reason_tick(
+        conversation=conv, participation=participation,
+        hidden_tids=_featured_hidden_tids(conv), argument_id=reason_id, selected=selected,
+        touch=_touch_last_engagement,
+    )
+    return {'reasonId': reason_id, 'selected': selected, 'statementComplete': complete}
+
+
+def _finish_reasons_api_payload(slug: str, featured_statement_id: int) -> dict:
+    conv, _participant, participation = _require_argument_api_context(slug)
+    _require_arguments_version(conv, beta=True)
+    require_practice_consent(conv, participation)
+    finish_statement(
+        conversation=conv, participation=participation,
+        hidden_tids=_featured_hidden_tids(conv),
+        featured_statement_id=featured_statement_id, touch=_touch_last_engagement,
+    )
+    return {'featuredStatementId': featured_statement_id, 'statementComplete': True}
 
 
 def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False,
@@ -5043,9 +5127,10 @@ def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False,
     return conv, participant, participation
 
 
-def _argument_links(slug: str) -> dict:
+def _argument_links(slug: str, *, beta: bool = False) -> dict:
     return {
-        'arguments': url_for('api_v1.get_argument_mapping', slug=slug),
+        'arguments': url_for(
+            'api_v1.get_reasons' if beta else 'api_v1.get_argument_mapping', slug=slug),
     }
 
 
@@ -5075,7 +5160,7 @@ def _submit_argument_api_payload(
             'selected': False,
             'capabilities': {'prioritize': False, 'flag': False},
         },
-        'links': _argument_links(slug),
+        'links': _argument_links(slug, beta=uses_beta(conv)),
     }, 201 if result.created else 200)
 
 
@@ -5083,6 +5168,7 @@ def _skip_argument_api_payload(
     slug: str, featured_statement_id: int, side: str,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    _require_arguments_version(conv, beta=False)
     require_practice_consent(conv, participation)
     skip_argument_contribution(
         hidden_tids=_featured_hidden_tids(conv),
@@ -5104,6 +5190,7 @@ def _set_argument_priority_api_payload(
     slug: str, argument_id: int, selected: bool,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    _require_arguments_version(conv, beta=False)
     require_practice_consent(conv, participation)
     _vote, selected_count, budget = set_argument_priority(
         hidden_tids=_featured_hidden_tids(conv),
@@ -7216,6 +7303,8 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         agreement_mark_share=_featured_agreement_mark_share(),
         corrected=corrections(db.session, conv.id),
         correctable_tids=set(approved),
+        arguments_beta=uses_beta(conv),
+        can_add_reasons=_can_organize(conv) and organizer_reasons_open(conv),
     )
 
 
@@ -7349,6 +7438,25 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
             ),
         },
     }
+
+
+def _add_admin_reason_api_payload(
+    conv_id: int, featured_id: int, body: dict,
+) -> tuple[dict, int]:
+    """A reason from the organizers (#400, beta only). Participants are never told."""
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    if not organizer_reasons_open(conv):
+        abort(409, description='Organizers cannot add reasons to this consultation now.')
+    argument, created = add_organizer_reason(
+        conversation=conv, featured_statement_id=featured_id,
+        side=body['side'], body=body['body'],
+        audit=lambda argument_id, selection_id: record_audit(
+            'argument.add', conv_id=conv_id, target_type='argument', target_id=argument_id,
+            featured_statement_id=selection_id,
+        ),
+    )
+    return {'argumentId': argument.id, 'created': created}, 201 if created else 200
 
 
 def _require_admin_featured_argument(
@@ -7503,6 +7611,18 @@ def _update_admin_new_statements_closed_api_payload(conv_id: int, body: dict) ->
         conversation=conv, closed=body['closed'], session=db.session, audit=record_audit,
     )
     return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
+
+
+def _update_admin_beta_feature_api_payload(conv_id: int, feature: str, body: dict) -> dict:
+    """Switch a beta feature (Settings > Beta): an organizer's or a site admin's choice, not
+    a moderator's, in a practice consultation too."""
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    changed = switch_beta_feature(
+        conversation=conv, key=feature, enabled=body['enabled'], session=db.session,
+        audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv_id)}
 
 
 def _update_admin_reminder_channels_api_payload(conv_id: int, body: dict) -> dict:
@@ -8243,6 +8363,24 @@ def _statement_text_and_meta(conv_polis_id: str) -> tuple[dict[int, str], set[in
         {s['tid'] for s in approved if s.get('is_meta')},
     )
 
+def _featured_texts(conv, featured) -> dict[int, str]:
+    """The text participants see for each featured statement, by its id. A corrected
+    statement shows its corrected text (#600, owner B10-5); otherwise the live text is
+    preferred over the cached copy."""
+    corrected = corrections(db.session, conv.id)
+    live = {}
+    try:
+        live = _statement_text_map(conv.polis_id)
+    except Exception:
+        pass
+    return {fs.id: ((corrected[fs.polis_statement_id].latest
+                     if fs.polis_statement_id in corrected else None)
+                    or live.get(fs.polis_statement_id)
+                    or fs.statement_text
+                    or f'Statement #{display_statement_number(fs.polis_statement_id)}')
+            for fs in featured}
+
+
 def _build_featured_data(conv, participation, can_mod=False):
     """Return list of dicts for the argument tab, one per confirmed FS.
 
@@ -8259,13 +8397,7 @@ def _build_featured_data(conv, participation, can_mod=False):
            .all())
     if not fss:
         return []
-    corrected_by_tid = corrections(db.session, conv.id)
-
-    stmt_texts = {}
-    try:
-        stmt_texts = _statement_text_map(conv.polis_id)
-    except Exception:
-        pass
+    texts = _featured_texts(conv, fss)
 
     pid = participation.participant_id
     voted_ids = {av.argument_id for av in
@@ -8295,13 +8427,7 @@ def _build_featured_data(conv, participation, can_mod=False):
         pro_voted_count = sum(1 for a in ordered_pro if a.id in voted_ids)
         con_voted_count = sum(1 for a in ordered_con if a.id in voted_ids)
 
-        # A corrected statement shows its corrected text (#600, owner B10-5); otherwise the
-        # live text is preferred over the cached copy.
-        corrected = corrected_by_tid.get(fs.polis_statement_id)
-        text_value = ((corrected.latest if corrected else None)
-                      or stmt_texts.get(fs.polis_statement_id)
-                      or fs.statement_text
-                      or f'Statement #{display_statement_number(fs.polis_statement_id)}')
+        text_value = texts[fs.id]
         result.append({
             'fs':          fs,
             'text':        text_value,
@@ -10213,6 +10339,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         resolve_explore_state=_explore_api_payload,
         open_explore_pack=_explore_pack_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
+        resolve_reasons=_reasons_api_payload,
         resolve_informed_voting=_informed_voting_api_payload,
         submit_informed_vote=_informed_vote_api_payload,
         resolve_intermediate_results=_intermediate_results_api_payload,
@@ -10264,6 +10391,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         update_admin_recommendation_tier=_update_admin_recommendation_tier_api_payload,
         update_admin_reminder_channels=_update_admin_reminder_channels_api_payload,
         update_admin_new_statements_closed=_update_admin_new_statements_closed_api_payload,
+        update_admin_beta_feature=_update_admin_beta_feature_api_payload,
         resolve_admin_termination=_admin_termination_api_payload,
         delete_admin_conversation=_delete_admin_conversation_api_payload,
         resolve_admin_statements=_admin_statements_api_payload,
@@ -10277,6 +10405,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         remove_admin_featured=_remove_admin_featured_api_payload,
         correct_admin_statement_text=_correct_admin_statement_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
+        add_admin_reason=_add_admin_reason_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,
         initialize_admin_phase6=_initialize_admin_phase6_api_payload,
@@ -10290,6 +10419,8 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         submit_argument=_submit_argument_api_payload,
         skip_argument=_skip_argument_api_payload,
         set_argument_priority=_set_argument_priority_api_payload,
+        set_reason_tick=_set_reason_tick_api_payload,
+        finish_reasons=_finish_reasons_api_payload,
         submit_content_flag=_submit_content_flag_api_payload,
         submit_explore_vote=_explore_vote_api_payload,
         submit_statement=_statement_api_payload,

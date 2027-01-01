@@ -7,6 +7,7 @@ import {refreshContent} from './refresh-content';
 import {useMessage} from '../../i18n/messages';
 import {displayStatementNumber} from '../../statement-number';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
+import {AddOrganizerReason} from './admin-add-reason';
 import {ArgumentLine} from './admin-argument-line';
 import {contentTabs} from './admin-content-tabs';
 import {useRowFocus} from './admin-row-focus';
@@ -75,6 +76,9 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
     <div className="admin-page">
       <h1>{msg('admin-shell-content')}</h1>
       <AdminTabStrip label={msg('admin-content-tabs-aria')} tabs={contentTabs(conversationId, msg)} current="arguments" />
+      {data.capabilities?.addReasons && data.selected.length > 0 && <AddOrganizerReason
+        conversationId={conversationId} selected={data.selected} csrfToken={csrfToken}
+        refresh={() => refreshContent(client, conversationId, lifecycle.conversation.slug)} />}
       {data.selected.some((parent) => parent.arguments.length > 0) ? <>
         <div className="admin-toolbar">
           <label className="admin-sort">{msg('admin-argument-search')}

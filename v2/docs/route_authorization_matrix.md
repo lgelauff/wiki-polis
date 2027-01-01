@@ -127,9 +127,12 @@ All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | POST | participant | participation + explore phase open, as for a statement; 1–280 characters; framing and topic advice run in English, Dutch and French only, [contact advice](statement-advice.md) in all languages, a paused or unsupported criterion is 404, and `similar` is 404 while both similarity thresholds are 0; `similar` returns the text of an approved or waiting statement (owner B9-7), without saying which, never a rejected one; nothing is stored or logged | `_statement_check_api_payload` |
 | `/api/v1/conversations/<slug>/statements` | POST | participant | participation + explore phase open; 1–280 characters; per-participant quota (`new_stmt_max`, default 3) | `_statement_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/arguments` | GET | participant | participation + argument phase open | `_argument_mapping_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/reasons` | GET | participant | participation + argument phase open, in a consultation on the Arguments beta (#400; 409 otherwise, as `/arguments` answers there). No counts, dates or authors, and no sign of the organizers' reasons | `_reasons_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | POST | participant | participation + argument phase open | `_submit_argument_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | PUT | participant | participation + argument phase open | `_skip_argument_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | PUT | participant | participation + argument phase open; the argument must not be hidden, and the per-side contribution gate and priority budget apply | `_set_argument_priority_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/reasons/<int:reason_id>` | PUT | participant | participation + argument phase open, Arguments beta only (#400); the reason must not be hidden to tick it | `_set_reason_tick_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/reasons-done` | PUT | participant | participation + argument phase open, Arguments beta only (#400) | `_finish_reasons_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/informed-voting` | GET | participant | participation + informed-voting phase open | `_informed_voting_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participant | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py) |
 
@@ -256,6 +259,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_reminder_channels_api_payload` |
 | `/api/v1/admin/conversations/<int:conversation_id>/new-statements` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_new_statements_closed_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/beta-features/<feature>` | PUT | organizer | conversation **organizer** or global admin; 409 once the feature can no longer change (`arguments`, #400: once Arguments has started in this round, also later and after close), and when switching `arguments` off while the organizers' reasons are there | `_update_admin_beta_feature_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/configuration` | GET | organizer | conversation **organizer** or global admin | `_admin_configuration_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/settings` | PUT | organizer | conversation **organizer** or global admin; moving a consultation into or out of the Practice Environment (`demo`) is global-admin only ; `eligibilityEventId` must be on canivote's policy list or be the stored id unchanged (#530), and is cleared unless the gating type is `wiki_based` (or a legacy gated row has none yet) (#406 part b) | `_update_admin_settings_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/settings` | GET | moderator | moderator or global admin | `_admin_settings_api_payload` (app.py) |
@@ -285,6 +289,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | PUT | organizer | organizer or site admin, approved statement in this consultation, any phase | `_correct_admin_statement_text_api_payload` |
 | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/text` | PUT | organizer | organizer or site admin, approved statement in this consultation, any phase. Requires verified moderation status. No edits to votes or stored reports | `_correct_admin_statement_text_api_payload` |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | PUT | moderator | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/reasons` | POST | organizer | conversation **organizer** or global admin; Arguments beta only (#400), before Arguments starts and while it runs | `_add_admin_reason_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | DELETE | moderator | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/flags` | GET | moderator | moderator or global admin | `_admin_flag_queue_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | PUT | moderator | moderator or global admin | `_resolve_admin_flag_api_payload` (app.py) |
@@ -337,7 +342,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<int:conversation_id>
 .../log  .../settings  .../settings/basics  .../settings/access  .../settings/invitations
-.../settings/vouchers  .../settings/roles  .../termination  .../report-preview
+.../settings/vouchers  .../settings/roles  .../settings/beta  .../termination  .../report-preview
 .../statements  .../featured  .../participants  .../content  .../content/statements
 .../content/arguments  .../content/participants  .../flags  .../moderation  .../moderation/queue
 .../moderation/flags  .../moderation/featured  .../moderation/people  .../invites  .../roles

@@ -514,6 +514,32 @@ export async function putAdminNewStatements(
   ))).data;
 }
 
+/** Switch a feature on trial on or off for this consultation (Settings > Beta). */
+export async function putAdminBetaFeature(
+  conversationId: number,
+  feature: components['schemas']['BetaFeatureKey'],
+  body: components['schemas']['AdminBetaFeatureRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/beta-features/{feature}',
+    {params: {path: {conversationId, feature}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
+/** A reason from the organizers, in the Arguments beta (#400). */
+export async function createAdminReason(
+  conversationId: number,
+  featuredId: number,
+  body: components['schemas']['CreateArgumentRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST(
+    '/admin/conversations/{conversationId}/featured-selections/{featuredId}/reasons',
+    {params: {path: {conversationId, featuredId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
 /** Which channels this consultation's reminders may use (owner Q161, Q162). */
 export async function putAdminReminderChannels(
   conversationId: number,

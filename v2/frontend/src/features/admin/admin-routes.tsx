@@ -18,6 +18,7 @@ import {AdminModerationQueuePage} from './admin-moderation-queue-page';
 import {AdminParticipantsPage} from './admin-participants-page';
 import {AdminReportPreviewPage} from './admin-report-preview-page';
 import {AdminRolesPage} from './admin-roles-page';
+import {AdminBetaPage} from './admin-beta-page';
 import {AdminSettingsPage} from './admin-settings-page';
 import {AdminAccessCodesPage} from './admin-access-codes-page';
 import {AdminArgumentsPage} from './admin-arguments-page';
@@ -89,6 +90,7 @@ type AdminRouteKind =
   | 'settings-basics'
   | 'settings-invitations'
   | 'settings-roles'
+  | 'settings-beta'
   | 'settings-vouchers'
   | 'arguments'
   | 'statements'
@@ -134,6 +136,8 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
       return <AdminAccessCodesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-roles':
       return <AdminRolesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
+    case 'settings-beta':
+      return <AdminBetaPage conversationId={conversationId} csrfToken={session.csrfToken} />;
   }
 }
 
@@ -152,6 +156,7 @@ export const AdminSettingsAccessRoute = () => <AdminRoute kind="settings-access"
 export const AdminSettingsInvitationsRoute = () => <AdminRoute kind="settings-invitations" />;
 export const AdminSettingsVouchersRoute = () => <AdminRoute kind="settings-vouchers" />;
 export const AdminSettingsRolesRoute = () => <AdminRoute kind="settings-roles" />;
+export const AdminSettingsBetaRoute = () => <AdminRoute kind="settings-beta" />;
 
 /** An old admin path that now lives under a section: `<Navigate replace>` to the new one,
  *  so the links the server still builds keep working without a second copy of every path

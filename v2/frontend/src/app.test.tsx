@@ -616,6 +616,7 @@ test.each([
   ['invitations', 'Invitations'],
   ['vouchers', 'Access codes'],
   ['roles', 'Roles'],
+  ['beta', 'Beta'],
 ])('the Settings tab …/settings/%s is routed to its page', async (tab, heading) => {
   // Guards the routes themselves: a later change that drops one would fall through to the
   // not-found route instead.

@@ -35,7 +35,7 @@ type Tier = Settings['recommendations']['tier'];
 type Workspace = components['schemas']['AdminStatementWorkspace'];
 
 /** Which Settings tab a page is. The route decides; the page never reads the URL. */
-export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'roles';
+export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'roles' | 'beta';
 
 /** The answers to "who can take part" that this page offers, as one value.
  *
@@ -182,7 +182,7 @@ function storedBody(settings: Settings) {
 
 /**
  * The Settings tabs, in the order the strip shows them: Basics · Access · Invitations ·
- * Access codes · Roles.
+ * Access codes · Roles · Beta.
  *
  * Invitations is always there: whatever the answer to "who gets in", a consultation can
  * hold stored invitations, and that page is where they are read and removed. When the
@@ -206,6 +206,7 @@ function settingsTabs(
       ? [{id: 'vouchers', label: msg('admin-settings-tab-vouchers'), href: `${base}/vouchers`}]
       : []),
     {id: 'roles', label: msg('admin-settings-tab-roles'), href: `${base}/roles`},
+    {id: 'beta', label: msg('admin-settings-tab-beta'), href: `${base}/beta`},
   ];
 }
 
@@ -218,6 +219,7 @@ function settingsTabKey(tab: SettingsTab): string {
     case 'invitations': return 'admin-settings-tab-invitations';
     case 'vouchers': return 'admin-settings-tab-vouchers';
     case 'roles': return 'admin-settings-tab-roles';
+    case 'beta': return 'admin-settings-tab-beta';
   }
 }
 
@@ -362,7 +364,7 @@ function SettingHtml({label, html, className}: {label: string; html: string; cla
   );
 }
 
-function SettingValue({label, value}: {label: string; value: string}) {
+export function SettingValue({label, value}: {label: string; value: string}) {
   return (
     <div className="access-answer">
       <p className="access-answer-legend">{label}</p>

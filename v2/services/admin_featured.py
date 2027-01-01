@@ -103,6 +103,7 @@ def build_featured_workspace(
     recommendation: int, self_link: str, lifecycle_link: str,
     agreement_floor: int = 10, agreement_mark_share: float = 0.7,
     corrected: dict, correctable_tids: set[int],
+    arguments_beta: bool = False, can_add_reasons: bool = False,
 ) -> dict:
     def wording(tid, fallback):
         return corrected[tid].latest if tid in corrected else fallback
@@ -133,6 +134,9 @@ def build_featured_workspace(
                 'side': argument.side.value if hasattr(argument.side, 'value') else argument.side,
                 'body': argument.body,
                 'proposerPseudonym': argument.proposer_pseudonym,
+                # The beta (#400): a reason without an author is the organizers' own.
+                **({'byOrganizers': True}
+                   if arguments_beta and argument.proposer_pseudonym is None else {}),
                 'hidden': bool(argument.hidden),
                 'createdAt': (
                     argument.created_at.replace(
@@ -190,7 +194,8 @@ def build_featured_workspace(
             'advice': _selection_advice(projected_candidates),
         },
         # The organizer also needs verified approval on the individual statement (#757).
-        'capabilities': {'manage': True, 'correctText': bool(correctable_tids)},
+        'capabilities': {'manage': True, 'correctText': bool(correctable_tids),
+                         **({'addReasons': True} if can_add_reasons else {})},
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
 

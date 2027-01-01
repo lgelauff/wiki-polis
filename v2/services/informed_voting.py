@@ -23,6 +23,7 @@ def build_informed_voting_state(
     *, conversation_id: int, participation: Participation,
     participant_payload: dict, hidden_tids=frozenset(),
     read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
+    newest_first: bool = False, withhold_helpful_votes: bool = False,
 ) -> dict:
     """Build a stable, privacy-safe queue from local content and upstream progress.
 
@@ -30,6 +31,10 @@ def build_informed_voting_state(
     and returns their own Polis vote per id, or None when it cannot be read. It is asked
     at most once, and only when there is an answered card. Its result goes into the
     returned cards (``choice``) and nowhere else: it is not stored.
+
+    ``newest_first``: among equally supported arguments, as the beta of Arguments ranks them
+    (#400); otherwise the oldest first. ``withhold_helpful_votes``: the beta of Arguments still runs beside this round
+    (Advanced mode), so the counts stay out until it is over (#400).
     """
     featured = (
         visible_featured(conversation_id, hidden_tids)
@@ -72,10 +77,12 @@ def build_informed_voting_state(
         def arguments(side: str) -> list[dict]:
             ranked = sorted(
                 (argument for argument in visible_arguments if argument.side == side),
-                key=lambda argument: (-len(argument.votes), argument.id),
+                key=lambda argument: (-len(argument.votes),
+                                      -argument.id if newest_first else argument.id),
             )[:10]
             return [
-                {'id': argument.id, 'body': argument.body, 'helpfulVotes': len(argument.votes)}
+                {'id': argument.id, 'body': argument.body,
+                 'helpfulVotes': None if withhold_helpful_votes else len(argument.votes)}
                 for argument in ranked
             ]
 

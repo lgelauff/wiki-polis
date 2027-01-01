@@ -60,7 +60,7 @@ export function ArgumentPanel({text, flag, steps, headerProps, pro, con, classNa
   );
 }
 
-export function ArgumentColumn({side, count, children}: {side: Side; count: number; children: ReactNode}) {
+export function ArgumentColumn({side, count, children}: {side: Side; count?: number; children: ReactNode}) {
   const msg = useMessage();
   const copy = sideCopy[side];
   return (
@@ -68,7 +68,7 @@ export function ArgumentColumn({side, count, children}: {side: Side; count: numb
       <div className="at-col-head">
         <span className="at-col-sign" aria-hidden="true">{copy.sign}</span>
         <span className="at-col-label">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</span>
-        <span className="at-col-count">{count}</span>
+        {count !== undefined && <span className="at-col-count">{count}</span>}
       </div>
       {children}
     </div>

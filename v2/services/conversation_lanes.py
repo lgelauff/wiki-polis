@@ -13,6 +13,8 @@ from polis_admin import _OWN_VOTES_TIMEOUT_MS
 from services.access import (check_access, conversation_gating_type,
                              is_gated_conversation)
 from services.argument_mapping import argument_tasks
+from services.arguments_version import uses_beta
+from services.reasons import reason_tasks
 from services.informed_voting import votable_statement_ids
 
 ConversationBucket = Literal['needs_attention', 'caught_up', 'inactive', 'archived']
@@ -461,7 +463,8 @@ def build_conversation_lane(
             continue
         hidden_tids = hidden.get(conv.polis_id, set())
         if 'argument_mapping' in signal['phases']:
-            pending = argument_tasks(conv, lane.pseudonym_map[conv.id], hidden_tids=hidden_tids)
+            count_tasks = reason_tasks if uses_beta(conv) else argument_tasks
+            pending = count_tasks(conv, lane.pseudonym_map[conv.id], hidden_tids=hidden_tids)
             if pending is not None:
                 signal['arguments_done'] = not any(pending.values())
                 signal['tasks'].update(pending)

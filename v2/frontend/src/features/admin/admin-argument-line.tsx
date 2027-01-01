@@ -69,7 +69,7 @@ export function ArgumentLine({argument, duplicateOf, conversationId, csrfToken, 
     </span>
     {' '}<span>{argument.body}</span>{' '}
     <span className="admin-row__suffix">
-      {argument.proposerPseudonym ?? '—'}
+      {argument.byOrganizers ? msg('report-families-seed') : argument.proposerPseudonym ?? '—'}
       {argument.createdAt && <>{' · '}<AdminTime value={argument.createdAt} /></>}
       {argument.hidden && <>{' · '}{msg('featured-arg-hidden')}</>}
     </span>

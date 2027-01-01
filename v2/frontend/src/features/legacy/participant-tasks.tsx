@@ -8,6 +8,7 @@ const actions = [
   ['explore', 'explore', 'home-tasks-explore'],
   ['contribute', 'arguments', 'home-tasks-contribute'],
   ['rate', 'arguments', 'home-tasks-rate'],
+  ['reasons', 'arguments', 'home-tasks-reasons'],
   ['informed', 'informedVoting', 'home-tasks-informed'],
 ] as const;
 

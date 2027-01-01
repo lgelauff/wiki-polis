@@ -9,6 +9,7 @@ from services.access import (
     conversation_gating_type, is_demo_conversation, is_gated_conversation,
 )
 from services import consultation_setup
+from services.beta_features import beta_features
 from services.invites import invite_joined_people, joined_people_to_invite
 from services.markdown_text import render_markdown
 from services.eligibility_policies import (
@@ -144,6 +145,8 @@ def build_admin_settings(
         'capabilities': {'edit': can_edit, 'switchDemo': (
             can_edit and can_switch_demo and not round_has_started(conversation)),
             'duplicate': bool(can_duplicate)},
+        # Settings > Beta: ``changeable`` is about time only; who may change is ``edit``.
+        'betaFeatures': beta_features(conversation),
         # What a change of the admission answer can touch (owner Q134: a question, not a
         # ban). ``peopleAffected``: someone has joined or an invitation is stored, so the
         # organizer is told who keeps access (#556); only the yes or no leaves the server.

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from db import (Argument, ArgumentVote, Conversation, FeaturedStatement,
                 Participant, Participation, db)
 from services import moderation_log
+from services.arguments_version import uses_beta
 from services.markdown_text import render_markdown
 from services.reporting_rules import participant_count
 from services.conversation_lanes import participant_can_act, scheduled_transition
@@ -146,6 +147,10 @@ def build_conversation_about(
             informed = polis_stats(conversation.phase6_polis_conversation_id)
             statistics['informedParticipants'] = participant_count(informed.get('n_participants'), exact=exact)
         if participation:
+            # Before close, nothing may tell participants that the organizers added reasons
+            # (#400): the count is then that of the list they see, and the number of writers
+            # is left out, since the two together would show it.
+            unmarked = uses_beta(conversation) and not exact
             argument_counts = (
                 db.session.query(
                     db.func.count(Argument.id),
@@ -155,7 +160,7 @@ def build_conversation_about(
                 .filter(
                     FeaturedStatement.conversation_id == conversation.id,
                     Argument.hidden.is_(False),
-                    Argument.proposer_pseudonym.isnot(None),
+                    db.true() if unmarked else Argument.proposer_pseudonym.isnot(None),
                 )
                 .one()
             )
@@ -163,8 +168,10 @@ def build_conversation_about(
                 statementVotes=initial.get('n_votes'),
                 statements=initial.get('n_statements'),
                 arguments=int(argument_counts[0] or 0),
-                argumentContributors=participant_count(int(argument_counts[1] or 0), exact=exact),
             )
+            if not unmarked:
+                statistics['argumentContributors'] = participant_count(
+                    int(argument_counts[1] or 0), exact=exact)
     personal = (
         _personal_contributions(
             conversation, participation, participant, polis_client, participant_subject,

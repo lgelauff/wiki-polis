@@ -161,6 +161,7 @@ ROUTE_ACCESS = {
     ('PUT', f'{_CONV}/recommendation-tier'): ORGANIZER,
     ('PUT', f'{_CONV}/reminder-channels'): ORGANIZER,
     ('PUT', f'{_CONV}/new-statements'): ORGANIZER,
+    ('PUT', f'{_CONV}/beta-features/<feature>'): ORGANIZER,
     ('PUT', f'{_CONV}/settings'): ORGANIZER,
     ('PUT', f'{_CONV}/statement-moderation-policy'): ORGANIZER,
     ('PUT', f'{_CONV}/invitations'): ORGANIZER,
@@ -189,6 +190,7 @@ ROUTE_ACCESS = {
     ('DELETE', f'{_CONV}/featured-selections/<int:featured_id>'): MODERATOR,
     ('PUT', f'{_CONV}/featured-selections/<int:featured_id>/text'): ORGANIZER,
     ('PUT', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
+    ('POST', f'{_CONV}/featured-selections/<int:featured_id>/reasons'): ORGANIZER,
     ('DELETE', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
     ('GET', f'{_CONV}/flags'): MODERATOR,
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): MODERATOR,
@@ -239,6 +241,9 @@ ROUTE_ACCESS = {
     ('POST', f'{_PART}/statements'): PARTICIPANT,
     ('POST', f'{_PART}/statement-checks/<criterion>'): PARTICIPANT,
     ('GET', f'{_PART}/arguments'): PARTICIPANT,
+    ('GET', f'{_PART}/reasons'): PARTICIPANT,
+    ('PUT', f'{_PART}/reasons/<int:reason_id>'): PARTICIPANT,
+    ('PUT', f'{_FS}/reasons-done'): PARTICIPANT,
     ('POST', f'{_FS}/arguments'): PARTICIPANT,
     ('PUT', f'{_FS}/contributions/<side>/skip'): PARTICIPANT,
     ('PUT', f'{_PART}/arguments/<int:argument_id>/priority'): PARTICIPANT,
@@ -260,6 +265,7 @@ ACCESS_LOST_READS = frozenset({
     ('GET', f'{_PART}/explore'),
     ('POST', f'{_PART}/explore/packs'),  # A read. POST records the first opening.
     ('GET', f'{_PART}/arguments'),
+    ('GET', f'{_PART}/reasons'),
     ('GET', f'{_PART}/informed-voting'),
 })
 
@@ -320,6 +326,8 @@ BODIES = {
     ('POST', f'{_CONV}/statement-imports'): {'statements': ['A seed.']},
     ('PUT', f'{_CONV}/featured-statements/<int:statement_id>'): {'source': 'manual'},
     ('PUT', f'{_CONV}/featured-arguments/<int:argument_id>'): {'hidden': False},
+    ('POST', f'{_CONV}/featured-selections/<int:featured_id>/reasons'): {'side': 'pro', 'body': 'Because.'},
+    ('PUT', f'{_CONV}/beta-features/<feature>'): {'enabled': True},
     ('PUT', f'{_CONV}/featured-selections/<int:featured_id>/text'): {'text': 'A corrected text.'},
     ('PUT', f'{_CONV}/phase'): {'confirmedPreconditionIds': []},
     ('PUT', f'{_CONV}/phases'): {'activeKeys': ['explore']},
@@ -339,6 +347,7 @@ BODIES = {
     ('PUT', f'{_FS}/informed-vote'): {'choice': 'agree'},
     ('POST', f'{_FS}/arguments'): {'side': 'pro', 'body': 'Because.'},
     ('PUT', f'{_PART}/arguments/<int:argument_id>/priority'): {'selected': True},
+    ('PUT', f'{_PART}/reasons/<int:reason_id>'): {'selected': True},
     ('POST', f'{_PART}/flags'): {'contentType': 'statement', 'targetId': 1, 'category': 'other'},
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): {'choice': 'agree'},
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
@@ -350,6 +359,7 @@ NO_BODY = {
     ('POST', f'{_CONV}/phase6-initialization'),
     ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'),
     ('PUT', f'{_FS}/contributions/<side>/skip'),
+    ('PUT', f'{_FS}/reasons-done'),
     ('POST', f'{_CONV}/access-code-batches/<int:batch_id>/withdrawal'),
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
     ('POST', '/api/v1/reminder-mail-check'),
@@ -590,7 +600,7 @@ def _path(rule, conversation):
             .replace('<slug>', conversation.slug))
     path = re.sub(r'<int:[a-z_]+>', '1', path)
     return (path.replace('<side>', 'pro').replace('<output_key>', 'summary')
-            .replace('<criterion>', 'question'))
+            .replace('<criterion>', 'question').replace('<feature>', 'arguments'))
 
 
 def _call(client, world, caller, key, conversation, *, signed_in=False):

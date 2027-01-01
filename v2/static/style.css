@@ -4457,6 +4457,20 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 .at-panel--done:not(.at-panel--expanded) .content-flag--corner { display: none; }
 .at-panel--done:not(.at-panel--expanded) .at-nav { border-top: none; }
 
+/* The Arguments beta (#400): one question over two open lists of checkboxes. */
+.reasons-question { flex: 1 0 100%; font-size: 14px; line-height: 1.5; color: var(--ink); }
+.reasons-question p { margin: 0; }
+.reason-list { margin: 0; padding: 0; border: 0; min-width: 0; }
+.reason-list ul { margin: 0; padding: 0; list-style: none; }
+.reason-tick { display: flex; align-items: flex-start; gap: 11px; min-height: 24px; cursor: pointer; }
+.reason-tick input { flex-shrink: 0; width: 24px; height: 24px; margin: 0; accent-color: var(--pass); cursor: inherit; }
+.reason-tick:has(input:disabled) { cursor: not-allowed; }
+.reason-tick .at-card-text { min-width: 0; padding-top: 2px; overflow-wrap: anywhere; }
+.reason-add { width: 100%; margin-bottom: 0; }
+.at-col-note + .reason-add, .at-col-note + .contribute-composer { margin-top: 10px; }
+.reasons-done { padding: 0 20px 16px; }
+.reasons-done p { margin: 0; font-size: 13px; color: var(--ink); }
+
 /* Mobile */
 @media (max-width: 680px) {
   .at-head  { flex-direction: column; }

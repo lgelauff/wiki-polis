@@ -3,6 +3,7 @@
 from datetime import timezone
 
 from services import reporting_rules
+from services.arguments_version import BETA
 from services.vote_choices import POLIS_CHOICES
 
 
@@ -74,6 +75,7 @@ def build_results_report(
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
     statement_families: dict | None = None,
+    arguments_beta: bool = False,
 ) -> dict:
     """Build the results report. ``preview`` marks a report preview, never published.
 
@@ -107,7 +109,8 @@ def build_results_report(
     the per-group table: the caller passes it for organizers and site admins only, and
     leaves it None for everyone else. Both keys are left out of every other payload.
     ``statement_families`` (services.statement_families) goes to the full view of the
-    final report only (#729).
+    final report only (#729). ``arguments_beta``: the consultation used the trial version of
+    Arguments (#400), which the final report says to every reader if that phase ran.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -176,6 +179,10 @@ def build_results_report(
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
+            # The beta (#400), final report only: what belongs to each argument above, in
+            # the same order.
+            if final and row.get('argument_details') is not None:
+                statements[-1]['argumentDetails'] = row['argument_details']
     # The clear-majority list (#699): set by the last round whose tally is shown, the
     # informed opinion round when it was held, else Explore (owner, 2026-12-18). At 70%
     # everywhere (owner, 2026-12-24): a band edge, so in the banded preliminary view the
@@ -278,6 +285,10 @@ def build_results_report(
             payload['metaStatementsByGroup'] = meta_statements_by_group
     if final and full_view and statement_families is not None:
         payload['statementFamilies'] = statement_families
+    if final and arguments_beta and any(
+            phase['key'] == 'argument_mapping' and phase['state'] != 'not_started'
+            for phase in phases):
+        payload['argumentsVersion'] = BETA
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:

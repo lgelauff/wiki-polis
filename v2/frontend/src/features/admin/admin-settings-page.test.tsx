@@ -172,7 +172,7 @@ test('the tab strip lists the four tabs in order and marks exactly one', async (
 
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
   expect(within(tabs()).getAllByRole('link').map((link) => link.textContent))
-    .toEqual(['Basics', 'Access', 'Invitations', 'Roles']);
+    .toEqual(['Basics', 'Access', 'Invitations', 'Roles', 'Beta']);
   // The third tab is named by who-gets-in; an ungated, ungated-type consultation has the
   // invitation list, so that is the tab.
   expect(within(tabs()).getAllByRole('link').map((link) => link.getAttribute('href')))
@@ -181,6 +181,7 @@ test('the tab strip lists the four tabs in order and marks exactly one', async (
       '/admin/conversations/7/settings/access',
       '/admin/conversations/7/settings/invitations',
       '/admin/conversations/7/settings/roles',
+      '/admin/conversations/7/settings/beta',
     ]);
   const current = within(tabs()).getAllByRole('link')
     .filter((link) => link.getAttribute('aria-current') === 'page');
@@ -205,8 +206,8 @@ test.each([
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
   expect(within(tabs()).getAllByRole('link').map((link) => link.textContent)).toEqual(
     codes
-      ? ['Basics', 'Access', 'Invitations', 'Access codes', 'Roles']
-      : ['Basics', 'Access', 'Invitations', 'Roles'],
+      ? ['Basics', 'Access', 'Invitations', 'Access codes', 'Roles', 'Beta']
+      : ['Basics', 'Access', 'Invitations', 'Roles', 'Beta'],
   );
   expect(within(tabs()).getByRole('link', {name: 'Invitations'}))
     .toHaveAttribute('href', '/admin/conversations/7/settings/invitations');

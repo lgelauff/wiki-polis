@@ -46,6 +46,7 @@ const AdminSettingsAccessRoute = lazy(() => loadAdminRoutes().then((module) => (
 const AdminSettingsInvitationsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsInvitationsRoute})));
 const AdminSettingsVouchersRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsVouchersRoute})));
 const AdminSettingsRolesRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsRolesRoute})));
+const AdminSettingsBetaRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsBetaRoute})));
 const AdminRedirectRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminRedirectRoute})));
 const AdminTerminationRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminTerminationRoute})));
 const AdminReportPreviewRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminReportPreviewRoute})));
@@ -137,6 +138,7 @@ function DeferredRoutes() {
       <Route path="/admin/conversations/:conversationId/settings/invitations" element={<AdminSettingsInvitationsRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/vouchers" element={<AdminSettingsVouchersRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/roles" element={<AdminSettingsRolesRoute />} />
+      <Route path="/admin/conversations/:conversationId/settings/beta" element={<AdminSettingsBetaRoute />} />
       <Route path="/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />
@@ -178,6 +180,7 @@ function DeferredRoutes() {
       <Route path="/app/admin/conversations/:conversationId/settings/invitations" element={<AdminSettingsInvitationsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/vouchers" element={<AdminSettingsVouchersRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/roles" element={<AdminSettingsRolesRoute />} />
+      <Route path="/app/admin/conversations/:conversationId/settings/beta" element={<AdminSettingsBetaRoute />} />
       <Route path="/app/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/app/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />

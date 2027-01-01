@@ -133,6 +133,7 @@ def create_api_v1_blueprint(
     resolve_explore_state: Callable[[str, bool], dict],
     open_explore_pack: Callable[[str, int, bool], dict],
     resolve_argument_mapping: Callable[[str], dict],
+    resolve_reasons: Callable[[str], dict],
     resolve_informed_voting: Callable[[str], dict],
     submit_informed_vote: Callable[[str, int, str], dict],
     resolve_intermediate_results: Callable[[str], dict],
@@ -184,6 +185,7 @@ def create_api_v1_blueprint(
     update_admin_recommendation_tier: Callable[[int, dict], dict],
     update_admin_reminder_channels: Callable[[int, dict], dict],
     update_admin_new_statements_closed: Callable[[int, dict], dict],
+    update_admin_beta_feature: Callable[[int, str, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -196,6 +198,7 @@ def create_api_v1_blueprint(
     select_admin_featured: Callable[[int, int, dict], dict],
     remove_admin_featured: Callable[[int, int], dict],
     set_admin_featured_argument: Callable[[int, int, dict], dict],
+    add_admin_reason: Callable[[int, int, dict], tuple[dict, int]],
     delete_admin_featured_argument: Callable[[int, int], dict],
     advance_admin_phase: Callable[[int, dict], dict],
     initialize_admin_phase6: Callable[[int], dict],
@@ -210,6 +213,8 @@ def create_api_v1_blueprint(
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
     skip_argument: Callable[[str, int, str], dict],
     set_argument_priority: Callable[[str, int, bool], dict],
+    set_reason_tick: Callable[[str, int, bool], dict],
+    finish_reasons: Callable[[str, int], dict],
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
@@ -362,6 +367,7 @@ def create_api_v1_blueprint(
         update_admin_recommendation_tier=update_admin_recommendation_tier,
         update_admin_reminder_channels=update_admin_reminder_channels,
         update_admin_new_statements_closed=update_admin_new_statements_closed,
+        update_admin_beta_feature=update_admin_beta_feature,
         resolve_admin_termination=resolve_admin_termination,
         delete_admin_conversation=delete_admin_conversation,
         resolve_admin_statements=resolve_admin_statements,
@@ -374,6 +380,7 @@ def create_api_v1_blueprint(
         select_admin_featured=select_admin_featured,
         remove_admin_featured=remove_admin_featured,
         set_admin_featured_argument=set_admin_featured_argument,
+        add_admin_reason=add_admin_reason,
         delete_admin_featured_argument=delete_admin_featured_argument,
         advance_admin_phase=advance_admin_phase,
         initialize_admin_phase6=initialize_admin_phase6,
@@ -707,6 +714,34 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({
             'data': resolve_argument_mapping(slug),
         }))
+
+    # The Arguments beta (#400): an open list of reasons, in order, without any count.
+    @bp.get('/conversations/<slug>/reasons')
+    @limiter.limit('120 per minute')
+    def get_reasons(slug: str):
+        return _no_store(jsonify({'data': resolve_reasons(slug)}))
+
+    @bp.put('/conversations/<slug>/reasons/<int:reason_id>')
+    @limiter.limit('120 per minute')
+    def put_reason(slug: str, reason_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'selected'}
+                or not isinstance(body['selected'], bool)):
+            return error_response(
+                'validation_failed', 'Use selected true or false.', 400,
+            )
+        try:
+            data = set_reason_tick(slug, reason_id, body['selected'])
+        except HiddenArgument:
+            return error_response(
+                'argument_unavailable', 'This reason is no longer available.', 404,
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.put('/conversations/<slug>/featured-statements/<int:featured_statement_id>/reasons-done')
+    @limiter.limit('120 per minute')
+    def put_reasons_done(slug: str, featured_statement_id: int):
+        return _no_store(jsonify({'data': finish_reasons(slug, featured_statement_id)}))
 
     @bp.get('/conversations/<slug>/informed-voting')
     @limiter.limit('120 per minute')
