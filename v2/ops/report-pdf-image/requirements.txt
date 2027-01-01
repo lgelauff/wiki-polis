@@ -1,0 +1,3 @@
+# Isolated optional renderer. Keep these out of the web service's dependencies.
+weasyprint==69.0
+pypdf==6.21.4

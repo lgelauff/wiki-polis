@@ -46,6 +46,7 @@ Following the classes and naming rules in
 | `docs/admin_site_map.md` | tracks-code | Every admin console page: its address, who can open it, what each role sees, and where the old addresses lead |
 | `docs/ref_rate-limits.md` | tracks-code | The rate limit of every `/api/v1` route, and why |
 | `docs/guide_reminder-run.md` | operational | The reminder run: the job line to add (not scheduled yet), and what to do when a run is stuck |
+| `docs/guide_report-pdf-job.md` | operational | The Toolforge job that makes the PDFs of published reports: its image, and how to switch it on |
 | `docs/documentation-standards.md` | operational | Doc lifespans, naming rules, and the canonical-source map |
 | `openapi.json` | contract | The browser/API contract. The SPA's TypeScript types are generated from it |
 | `log_changelog.md` | append-only | What was built, and when. Never edited retroactively |

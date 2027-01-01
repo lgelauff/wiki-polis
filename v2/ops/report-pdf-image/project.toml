@@ -1,0 +1,13 @@
+# Ubuntu packages for WeasyPrint: its own list for Ubuntu, and fonts for the world's scripts.
+# What the run image already has is skipped at build time.
+[_]
+schema-version = "0.2"
+
+[com.heroku.buildpacks.deb-packages]
+install = [
+    "libpango-1.0-0",
+    "libpangoft2-1.0-0",
+    "libharfbuzz-subset0",
+    "fonts-noto-core",
+    "fonts-noto-cjk",
+]

@@ -1,0 +1,11 @@
+# The job that makes the PDFs of published reports. Off until the owner loads it, with the
+# tool's own image name: docs/guide_report-pdf-job.md. Not in jobs.yaml, which every deploy
+# loads: both tools share that file, and this image has to exist first.
+- name: render-report-pdfs
+  command: render-report-pdfs             # an entry in report-pdf-image/Procfile
+  image: tool-TOOLNAME/report-pdf:latest
+  mount: all                              # the checkout, its frontend build and the app's venv
+  schedule: "*/15 * * * *"
+  timeout: 840                            # seconds: stopped before the next run starts
+  mem: 1Gi
+  emails: onfailure
