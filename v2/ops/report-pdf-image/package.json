@@ -1,0 +1,5 @@
+{
+  "name": "wiki-polis-report-pdf-image",
+  "private": true,
+  "engines": {"node": "22.x"}
+}

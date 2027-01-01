@@ -4564,6 +4564,11 @@ def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
     return payload
 
 
+# A periodic run leaves a failed version alone this long, so one that cannot be rendered
+# does not fail (and mail) every run.
+_PDF_RETRY_AFTER = timedelta(hours=6)
+
+
 def _report_pdfs_enabled() -> bool:
     return current_app.config['REPORT_PDF_MODE'] in ('inline', 'job')
 
@@ -4581,8 +4586,8 @@ def _try_store_report_pdf(version_id: int) -> bool:
         stored = db.session.get(PublishedReport, version_id)
         conv = db.session.get(Conversation, stored.conversation_id)
         origin = _public_base_url()
-        if not origin or not conv.closed_at:
-            raise ValueError('A public HTTPS origin and a closed consultation are required')
+        if not origin or not conv.closed_at or stored.withdrawn_at:
+            raise ValueError('A public HTTPS origin and a public version are required')
         Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
         public = _stored_report_copy(stored, full_view=False)
         # Older snapshots can carry the reveal window's public state. The file
@@ -9353,22 +9358,34 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         """Fill missing public PDFs from the stored snapshots. Never regenerate reports."""
         if not _report_pdfs_enabled():
             raise click.ClickException('Set REPORT_PDF_MODE to job or inline after the preflight.')
+        if maintenance.is_on():      # no writes during a backup; the next run catches up
+            click.echo(maintenance.skip_message())
+            return
         pending = (db.session.query(PublishedReport.id)
                    .join(Conversation, Conversation.id == PublishedReport.conversation_id)
                    .outerjoin(PublishedReportPDF, PublishedReportPDF.report_id == PublishedReport.id)
-                   .filter(Conversation.closed_at.isnot(None), PublishedReportPDF.report_id.is_(None)))
-        if version is not None:
-            pending = pending.filter(PublishedReport.id == version)
+                   .filter(Conversation.closed_at.isnot(None), PublishedReport.withdrawn_at.is_(None),
+                           PublishedReportPDF.report_id.is_(None)))
         attempted = PublishedReport.pdf_last_attempt_at
-        ids = [row.id for row in pending.order_by(
+        # Also what keeps overlapping runs apart: a version one run started on is not due.
+        due = db.or_(attempted.is_(None), attempted < datetime.now(timezone.utc) - _PDF_RETRY_AFTER)
+        if version is not None:
+            pending, due = pending.filter(PublishedReport.id == version), db.true()
+        ids = [row.id for row in pending.filter(due).order_by(
             attempted.isnot(None), attempted, PublishedReport.id).limit(limit)]
-        if ids:
-            # Rotate even if a renderer hangs or the worker is interrupted.
-            PublishedReport.query.filter(PublishedReport.id.in_(ids)).update(
+        stored, failed = 0, []
+        for vid in ids:
+            # Claim just before rendering, so an interrupted run holds back one version only.
+            claimed = PublishedReport.query.filter(PublishedReport.id == vid, due).update(
                 {attempted: datetime.now(timezone.utc)}, synchronize_session=False)
             db.session.commit()
-        failed = [vid for vid in ids if not _try_store_report_pdf(vid)]
-        click.echo(f'{len(ids) - len(failed)} PDF(s) stored.')
+            if not claimed:
+                continue
+            if _try_store_report_pdf(vid):
+                stored += 1
+            else:
+                failed.append(vid)
+        click.echo(f'{stored} PDF(s) stored.')
         if failed:
             raise click.ClickException('Failed report versions: ' + ', '.join(map(str, failed)))
 

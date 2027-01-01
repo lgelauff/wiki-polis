@@ -1,0 +1,2 @@
+render-report-pdfs: bash "$TOOL_DATA_DIR/wiki-polis/v2/bin/render-report-pdfs.sh"
+check-report-pdf: bash "$TOOL_DATA_DIR/wiki-polis/v2/bin/render-report-pdfs.sh" --check
