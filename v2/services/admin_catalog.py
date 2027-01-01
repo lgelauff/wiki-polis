@@ -171,9 +171,10 @@ class DuplicateSeedStatementsUnavailable(RuntimeError):
 # What a duplicate always takes from its source (#408), besides the texts and the route the
 # form sends. The access answers are copied only when the copy keeps the source's kind of
 # access: a practice item made real, or an open one made invite-only, starts from that kind's
-# own defaults, as New consultation does.
+# own defaults, as New consultation does. Not the Arguments version (#400): a copy starts on
+# the current one, with the beta off.
 DUPLICATE_ALWAYS_FIELDS = (
-    'language', 'recommended_quantities', 'argument_vote_method', 'argument_vote_data',
+    'language', 'recommended_quantities', 'argument_vote_data',
     'statement_moderation_policy',
 )
 DUPLICATE_ACCESS_FIELDS = (

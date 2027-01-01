@@ -997,6 +997,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return the open list of reasons (Arguments beta)
+         * @description The beta of the Arguments step (#400). The order is the only sign of how often a reason was ticked: no counts, dates or authors, and nothing says that a reason came from the organizers.
+         */
+        get: operations["getReasons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/reasons/{reasonId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Tick or untick a reason (Arguments beta)
+         * @description Idempotent state replacement. Any number of ticks, own reasons included.
+         */
+        put: operations["putReasonTick"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/featured-statements/{featuredStatementId}/reasons-done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say you are done with a statement (Arguments beta)
+         * @description Finishes a statement with or without ticks. Idempotent; ticking and adding stay possible.
+         */
+        put: operations["putReasonsDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/practice-consent": {
         parameters: {
             query?: never;
@@ -1579,6 +1639,46 @@ export interface paths {
          */
         put: operations["putAdminConversationNewStatements"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/beta-features/{feature}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch a beta feature on or off
+         * @description Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.
+         */
+        put: operations["putAdminConversationBetaFeature"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/featured-selections/{featuredId}/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a reason as the organizers
+         * @description Organizers and site admins, in the Arguments beta (#400), before Arguments starts and while it runs. Participants are not told that a reason came from the organizers; the final report marks it. The same text on the same side again answers 200 with the reason that is there.
+         */
+        post: operations["createAdminReason"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2771,6 +2871,8 @@ export interface components {
             };
             capabilities: {
                 manage: boolean;
+                /** @description Only present when this viewer can add reasons as the organizers (Arguments beta, #400). */
+                addReasons?: boolean;
                 /** @description Organizers and site admins may correct a selected statement with verified approval. */
                 correctText: boolean;
             };
@@ -2795,6 +2897,8 @@ export interface components {
                 side: "pro" | "con";
                 body: string;
                 proposerPseudonym: string | null;
+                /** @description Only present on a reason the organizers added (Arguments beta, #400). */
+                byOrganizers?: boolean;
                 hidden: boolean;
                 /** Format: date-time */
                 createdAt: string | null;
@@ -2935,6 +3039,23 @@ export interface components {
         AdminReminderChannelsRequest: {
             channels: components["schemas"]["ReminderChannels"];
         };
+        /** @enum {string} */
+        BetaFeatureKey: "arguments";
+        AdminBetaFeature: {
+            key: components["schemas"]["BetaFeatureKey"];
+            enabled: boolean;
+            /** @description Whether the consultation is still early enough to switch this feature. Who may do so is capabilities.edit. */
+            changeable: boolean;
+        };
+        AdminBetaFeatureRequest: {
+            enabled: boolean;
+        };
+        AdminReasonResponse: {
+            data: {
+                argumentId: number;
+                created: boolean;
+            };
+        };
         AdminNewStatementsRequest: {
             closed: boolean;
         };
@@ -2990,6 +3111,8 @@ export interface components {
             unit: string;
         };
         AdminSettings: {
+            /** @description The features on trial, for Settings > Beta. */
+            betaFeatures?: components["schemas"]["AdminBetaFeature"][];
             conversation: {
                 homeWikiLocked?: boolean;
                 homeLanguage?: string;
@@ -3891,6 +4014,8 @@ export interface components {
                 explore?: number;
                 contribute?: number;
                 rate?: number;
+                /** @description Statements not finished in the Arguments beta (#400). */
+                reasons?: number;
                 informed?: number;
             };
             slug: string;
@@ -3994,6 +4119,11 @@ export interface components {
             scheduledTransition: components["schemas"]["ScheduledTransition"] | null;
             /** @description True while an open consultation is in the Cleanup phase (the phase_cleanup stage after arguments, not the report-pending cleanup window), a quiet pause in which participants have nothing to do. */
             cleanup: boolean;
+            /**
+             * @description Only present when the consultation uses the beta of Arguments (#400).
+             * @enum {string}
+             */
+            argumentsVersion?: "beta";
             tabs: components["schemas"]["ConversationWorkspaceTab"][];
             /** @enum {string|null} */
             defaultTab: "vote" | "results" | "arguments" | "informed-voting" | "p6-results" | null;
@@ -4354,7 +4484,8 @@ export interface components {
         InformedVotingArgument: {
             id: number;
             body: string;
-            helpfulVotes: number;
+            /** @description Null while the Arguments beta still runs beside this round (#400). */
+            helpfulVotes: number | null;
         };
         InformedVotingLinks: {
             self: string;
@@ -4453,6 +4584,11 @@ export interface components {
             title: string;
             /** @enum {string} */
             publication: "preliminary" | "final" | "preview";
+            /**
+             * @description Final report only, and only when the consultation used the trial version of Arguments (#400).
+             * @enum {string}
+             */
+            argumentsVersion?: "beta";
             /** @description Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews. */
             frozen?: boolean;
             /**
@@ -4689,6 +4825,10 @@ export interface components {
              */
             side: "for" | "against";
         };
+        ReportReasonDetail: {
+            ticks: number | null;
+            byOrganizers: boolean;
+        };
         ResultsStatement: {
             /** @description The row's identity: the statement's id in the Explore round (#760). */
             statementId: number;
@@ -4712,6 +4852,13 @@ export interface components {
             viewerChoice: "agree" | "pass" | "disagree" | null;
             /** @description Only present for the reader's own statement in a private final report. */
             viewerSubmitted?: boolean;
+            /** @description Full final report of an Arguments beta only (#400): what belongs to each text in arguments, in the same order. The numbers are null when fewer people than the reporting floor ticked any reason on this statement. */
+            argumentDetails?: {
+                /** @description People who ticked at least one visible reason on this statement. */
+                tickedBy: number | null;
+                for: components["schemas"]["ReportReasonDetail"][];
+                against: components["schemas"]["ReportReasonDetail"][];
+            };
             /** @description Zero-based positions of the reader's own arguments within the published lists. Private final report only. Omitted for uncertain matches. */
             viewerArguments?: {
                 for?: number;
@@ -4811,6 +4958,59 @@ export interface components {
             pdf?: string;
             /** @description Published report, site admins only (#759): POST here to rebuild the stored report from today's data. */
             regenerate?: string;
+        };
+        ReasonListResponse: {
+            data: components["schemas"]["ReasonList"];
+        };
+        ReasonList: {
+            conversationId: number;
+            slug: string;
+            title: string;
+            pseudonym: string;
+            progress: components["schemas"]["ArgumentMappingProgress"];
+            featuredStatements: components["schemas"]["ReasonStatement"][];
+            links: components["schemas"]["ArgumentMappingLinks"];
+        };
+        ReasonStatement: {
+            id: number;
+            statement: components["schemas"]["ArgumentStatement"];
+            /** @description The participant ticked or added a reason here, or said they are done. */
+            complete: boolean;
+            sides: {
+                pro: components["schemas"]["ReasonSide"];
+                con: components["schemas"]["ReasonSide"];
+            };
+        };
+        ReasonSide: {
+            /** @description False once the participant added a reason on this side. */
+            canAdd: boolean;
+            /** @description Most ticked first, the newest first when tied. */
+            reasons: components["schemas"]["ReasonItem"][];
+        };
+        ReasonItem: {
+            id: number;
+            body: string;
+            own: boolean;
+            selected: boolean;
+            hidden: boolean;
+            capabilities: {
+                tick: boolean;
+                flag: boolean;
+                moderate: boolean;
+            };
+        };
+        ReasonTickResponse: {
+            data: {
+                reasonId: number;
+                selected: boolean;
+                statementComplete: boolean;
+            };
+        };
+        ReasonsDoneResponse: {
+            data: {
+                featuredStatementId: number;
+                statementComplete: boolean;
+            };
         };
         ArgumentMappingResponse: {
             data: components["schemas"]["ArgumentMapping"];
@@ -8637,6 +8837,198 @@ export interface operations {
             503: components["responses"]["ModerationUnavailable"];
         };
     };
+    getReasons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reasons per featured statement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not joined, Arguments is not open, or the current version is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
+    putReasonTick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                reasonId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArgumentPriorityRequest"];
+            };
+        };
+        responses: {
+            /** @description Tick stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonTickResponse"];
+                };
+            };
+            /** @description Invalid selection state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation or reason not found/available */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not joined, consent needed, Arguments is not open, or the current version is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
+    putReasonsDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                featuredStatementId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonsDoneResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation or statement not found/available */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not joined, consent needed, Arguments is not open, or the current version is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
     createPracticeConsent: {
         parameters: {
             query?: never;
@@ -10644,6 +11036,159 @@ export interface operations {
             };
             /** @description Organizer permission required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationBetaFeature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                feature: components["schemas"]["BetaFeatureKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminBetaFeatureRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNewStatementsResponse"];
+                };
+            };
+            /** @description Unknown feature, or enabled is not a boolean */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The feature can no longer change, or organizer reasons are present */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createAdminReason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                featuredId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArgumentRequest"];
+            };
+        };
+        responses: {
+            /** @description This reason was already there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReasonResponse"];
+                };
+            };
+            /** @description Reason added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReasonResponse"];
+                };
+            };
+            /** @description Invalid side or text */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Statement is not selected in this conversation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not the beta, or Arguments is over */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

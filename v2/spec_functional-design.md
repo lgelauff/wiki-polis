@@ -369,6 +369,20 @@ Each featured statement panel has a **Previous / Next** button pair. Previous is
 
 **Composing state across navigation:** Navigating away from a panel while in `composing` silently preserves the open composer and its text — the panel is hidden but not reset. On returning, the composer is still open. This behaviour is incidental; no warning or indicator is shown when leaving an unfinished composer.
 
+### The beta: one open list of reasons
+
+A trial version of this step ([#400](https://github.com/lgelauff/wiki-polis/issues/400)), next to the current one above, which stays the default. Organizers and site admins switch it on or off per consultation under Settings › Beta, the Practice Environment included; moderators see the answer. It is fixed once Arguments has started in that round: also later in the round, after close, and when the round is moved back to an earlier stage. A change is audited as `conversation.beta_feature.set`. A duplicate starts with the beta off.
+
+- **Reading.** Reasons in favour and against are visible at once. There are no writing gates.
+- **Ticking.** One question covers both sides: which points should be taken into account? People tick any number of reasons, and can untick them. As in the current version, a person can tick their own reason, and it is not ticked for them.
+- **Adding** is always offered and never required. Each person can add one reason per side of a statement, as in the current version.
+- **Order.** Most ticks first, the newest first when tied. The order is read when the tab opens and after adding a reason. A tick does not move the list the person is looking at.
+- **No numbers while the step runs.** No payload a participant can get holds a tick count, a percentage or a date. The informed opinion cards leave out `helpfulVotes` while the beta runs beside that round (Advanced mode). Once the step has ended, [the usual rules](spec_results-access.md) apply.
+- **Done.** A statement is done when the person ticked a reason, added one, or chose **Done with this statement**. Removing the last tick reopens it if nothing else made it done. Done closes nothing: ticking and adding stay possible.
+- **Organizers' reasons.** Organizers and site admins can add reasons under Content › Arguments, before Arguments starts and while it runs (audited as `argument.add`). Admin lists mark them as written by the organizers. Participants get no sign of it until the final report: the About page then counts the reasons in the list and leaves out the number of writers. The beta can't be switched off while such reasons are there, because the current version would show them unmarked.
+
+Grouping duplicates and choosing the best version are not built yet.
+
 ---
 
 ## Admin panel

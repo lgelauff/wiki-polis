@@ -7,6 +7,7 @@ from collections.abc import Callable
 from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
 from services import consultation_setup
+from services.beta_features import beta_features
 from services.markdown_text import render_markdown
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
@@ -141,6 +142,8 @@ def build_admin_settings(
         'capabilities': {'edit': can_edit, 'switchDemo': (
             can_edit and can_switch_demo and not round_has_started(conversation)),
             'duplicate': bool(can_duplicate)},
+        # Settings > Beta: ``changeable`` is about time only; who may change is ``edit``.
+        'betaFeatures': beta_features(conversation),
         # What a change of the admission answer can touch (owner Q134: a warning, not a
         # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
         # narrower answer can take access away from somebody; only the yes or no leaves

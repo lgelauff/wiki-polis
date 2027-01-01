@@ -48,6 +48,8 @@ from services.admin_featured import (
     LastFeaturedSelectionProtected,
 )
 from services.admin_dashboard import LISTINGS
+from services.arguments_version import OrganizerReasonsPresent
+from services.beta_features import BETA_FEATURES, BetaFeatureLocked
 from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, StaleLabelSelection, all_labels
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
@@ -152,6 +154,7 @@ def register_admin_routes(
     update_admin_recommendation_tier: Callable[[int, dict], dict],
     update_admin_reminder_channels: Callable[[int, dict], dict],
     update_admin_new_statements_closed: Callable[[int, dict], dict],
+    update_admin_beta_feature: Callable[[int, str, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -165,6 +168,7 @@ def register_admin_routes(
     remove_admin_featured: Callable[[int, int], dict],
     correct_admin_statement_text: Callable[..., dict],
     set_admin_featured_argument: Callable[[int, int, dict], dict],
+    add_admin_reason: Callable[[int, int, dict], tuple[dict, int]],
     delete_admin_featured_argument: Callable[[int, int], dict],
     advance_admin_phase: Callable[[int, dict], dict],
     initialize_admin_phase6: Callable[[int], dict],
@@ -917,6 +921,27 @@ def register_admin_routes(
             'data': update_admin_new_statements_closed(conversation_id, body),
         }))
 
+    @bp.put('/admin/conversations/<int:conversation_id>/beta-features/<feature>')
+    def put_admin_conversation_beta_feature(conversation_id: int, feature: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'enabled'}
+                or not isinstance(body['enabled'], bool) or feature not in BETA_FEATURES):
+            return error_response(
+                'validation_failed', 'Name a beta feature and send enabled as true or false.', 400,
+            )
+        try:
+            data = update_admin_beta_feature(conversation_id, feature, body)
+        except BetaFeatureLocked:
+            return error_response(
+                'beta_feature_locked', 'This beta feature can no longer change.', 409,
+            )
+        except OrganizerReasonsPresent:
+            return error_response(
+                'organizer_reasons_present',
+                "Delete the organizers' reasons before switching the beta off.", 409,
+            )
+        return _no_store(jsonify({'data': data}))
+
     @bp.get('/admin/conversations/<int:conversation_id>/termination')
     def get_admin_conversation_termination(conversation_id: int):
         return _no_store(jsonify({
@@ -1191,6 +1216,18 @@ def register_admin_routes(
                 'The original statement could not be read; nothing was corrected.', 503,
             )
         return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/reasons')
+    def post_admin_reason(conversation_id: int, featured_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'side', 'body'}
+                or body['side'] not in ('pro', 'con')
+                or not isinstance(body['body'], str) or not fits(clean_text(body['body']))):
+            return error_response(
+                'validation_failed', 'Check the side and the text of the reason.', 400,
+            )
+        data, status = add_admin_reason(conversation_id, featured_id, body)
+        return _no_store(jsonify({'data': data})), status
 
     @bp.put('/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>')
     def put_admin_featured_argument(conversation_id: int, argument_id: int):

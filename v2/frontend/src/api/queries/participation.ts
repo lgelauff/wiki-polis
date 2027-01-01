@@ -207,6 +207,34 @@ export const argumentMappingQuery = (slug: string) => queryOptions({
   staleTime: 0,
 });
 
+/** The open list of reasons in the Arguments beta (#400). */
+export const reasonsQuery = (slug: string) => queryOptions({
+  queryKey: ['reasons', slug],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/reasons', {params: {path: {slug}}}))
+  ).data,
+  staleTime: 0,
+});
+
+export async function putReasonTick(slug: string, reasonId: number, selected: boolean, csrfToken: string) {
+  return (
+    await requireApiData(api.PUT('/conversations/{slug}/reasons/{reasonId}', {
+      params: {path: {slug, reasonId}},
+      body: {selected},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+export async function putReasonsDone(slug: string, featuredStatementId: number, csrfToken: string) {
+  return (
+    await requireApiData(api.PUT('/conversations/{slug}/featured-statements/{featuredStatementId}/reasons-done', {
+      params: {path: {slug, featuredStatementId}},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 export async function createArgument(
   slug: string,
   featuredStatementId: number,

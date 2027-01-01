@@ -64,6 +64,12 @@ def _replay(events) -> tuple[dict, dict, dict]:
     return started, ended, scheduled
 
 
+def phases_ever_started(events) -> set[str]:
+    """Every phase the audit rows (oldest first, see ``_replay``) show to have run."""
+    started, ended, _scheduled = _replay(events)
+    return set(started) | set(ended)
+
+
 def build_phase_timeline(*, conversation, route: list[dict], events,
                          include_schedule: bool = False) -> list[dict]:
     """One row per phase on the conversation's route, preparation left out.

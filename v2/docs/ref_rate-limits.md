@@ -117,6 +117,9 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | no limit, because it is a local write of one state row per featured statement and side, and repeating it changes nothing | local write |
 | PUT | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | no limit, because it is a local toggle bounded by the participant's priority budget, with no upstream call | local write |
+| GET | `/api/v1/conversations/<slug>/reasons` | limit: 120 per minute | Particiapi read |
+| PUT | `/api/v1/conversations/<slug>/reasons/<int:reason_id>` | limit: 120 per minute | local write; ticks in the Arguments beta have no budget (#400) |
+| PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/reasons-done` | limit: 120 per minute | local write |
 | GET | `/api/v1/conversations/<slug>/informed-voting` | limit: 120 per minute | local; Particiapi read; one Polis Postgres read of the participant's own answers when a card is answered (2 second statement limit, 5 second connect limit, no retry, not stored; a Polis database that stops answering on an open connection holds the request about 10 seconds, up to about a minute if it stops after receiving the query) |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | limit: 30 per minute | Phase 6 vote through Particiapi |
 | GET | `/api/v1/conversations/<slug>/results` | limit: 120 per minute | Polis and Particiapi reads; public once results are published. For someone who joined, also their own answers from the Polis database: one read, 2 second limit, never stored. In a consultation of 25 or more, the full view adds one aggregate read of answer combinations (5 second limit, cached with the other aggregates; a failed read is not repeated for 10 seconds); the final report after close adds one of answers kept or changed between the rounds, for every reader (cached the same way), and for someone who joined their own Explore answers |
@@ -212,6 +215,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/new-statements` | no limit, because staff only (organizer), and it stores one value | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/beta-features/<feature>` | no limit, because staff only (organizer), and it stores one value | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/configuration` | no limit, because staff only (organizer) | local and Polis database read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
@@ -240,6 +244,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | no limit, because staff only (organizer), and it corrects one row | Polis Postgres approval check and local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/text` | no limit, because staff only (organizer), and it corrects one row | Polis Postgres approval check and local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it sets one flag | local write |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/reasons` | no limit, because staff only (organizer), and it stores one reason | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it clears one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/flags` | no limit, because staff only (moderator) | local; Particiapi read for statement text |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | no limit, because staff only (moderator), and it resolves one flag | local write |

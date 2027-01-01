@@ -197,6 +197,7 @@ class Conversation(db.Model):
 
     # Argument vote method + method-specific config, e.g.:
     #   vote_method='kApproval', vote_data={'k': 2}
+    # 'openApproval' is the Arguments beta (#400); see services/arguments_version.py.
     argument_vote_method   = db.Column(db.String(50), nullable=False, default='kApproval')
     argument_vote_data     = db.Column(db.JSON, nullable=False, default=lambda: {'K': 2})
 
@@ -587,7 +588,7 @@ class ArgumentVote(db.Model):
     argument_id    = db.Column(db.Integer, db.ForeignKey('arguments.id', ondelete='CASCADE'), nullable=False)
     participant_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'), nullable=False)
     # Interpretation depends on conversation.argument_vote_method:
-    #   kApproval → value is null (row presence = approval)
+    #   kApproval, openApproval → value is null (row presence = approval or tick)
     #   ranking   → value is the rank position (1 = highest)
     value          = db.Column(db.Integer, nullable=True)
     created_at     = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))

@@ -96,6 +96,8 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
   conversation per wiki-polis conversation (a double-init race raises `IntegrityError`
   instead of silently overwriting).
 - `argument_vote_method` str='kApproval' · `argument_vote_data` JSON, default `{'K': 2}`.
+  The method is the version of the Arguments step: `kApproval` is the current one, `openApproval` the
+  beta (#400), which has no limit `K`. Set under Settings › Beta (`services/beta_features.py`).
 - **Constraint:** `closed_at IS NULL OR (active=0 AND paused=0)` — a permanently closed
   conversation can't be active or paused.
 - `paused` is reversible and does **not** start the reveal clock; `closed_at` is set on
@@ -379,7 +381,7 @@ the ToolsDB side:
 |---|---|---|
 | `statement_pass_signals` | Row presence *is* the vote value — the row is created on a pass and deleted on any other choice (`services/explore_votes.py`) — keyed to `participant_id`, plus a `reason` that exists nowhere else. | #287 |
 | `arguments.proposer_pseudonym` | `pub_privacy.md` defines "opinions" to include arguments. `participations.pseudonym` is globally unique, so `arguments → participations → participants.mw_username` completes the join inside ToolsDB alone. | — |
-| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. | #359 |
+| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. Ticks in the Arguments beta (#400) use the same rows, and "Done with this statement" the same skips: no new kind of link. | #359 |
 | `participations.new_stmt_ids` | Polis statement ids this participant authored; joins to public statement text. | — |
 | `participants.xid` | Stored here **and** in Polis `xids.xid`, and used as a cross-database join key (`polis_admin.py`). So `PARTICIAPI_SUB_SECRET` is not a necessary third factor. `xid_key_version = 1` rows are plain `sha256(mw_user_id)` over a sequential public id space. | #96 |
 | server-side `sessions` | ToolsDB sessions can hold account identity together with Particiapi credentials for both Explore and Informed opinion. The 30-day login lifetime and upstream credential expiry are independent. | [Risk assessment and proposed isolation](docs/prop_session-isolation.md) (#360) |
@@ -409,7 +411,8 @@ Treat it as a tripwire on one known path, not as enforcement of the property abo
 (no FK) · `body` str(1000) (280 characters as displayed, stored as typed, not HTML-escaped; #616) · `side` enum(`pro`/`con`) · `hidden` bool=F · `created_at`.
 Unique `(featured_statement_id, proposer_pseudonym, side)` — one argument per side per
 pseudonym; a **NULL `proposer_pseudonym` (seeded argument) is exempt** (SQL
-`NULL != NULL`), so multiple seeds per side are allowed.
+`NULL != NULL`), so multiple seeds per side are allowed. In the Arguments beta (#400)
+these are the reasons organizers added.
 - `proposer_pseudonym` stores the proposing participant's pseudonym directly (no
   `participant_id` FK). It replaced a former `proposer_id` FK→`participants` (#113,
   migration `5c7d8e9f0123`), which is why the foreign-key delete-behaviour table below
@@ -418,9 +421,9 @@ pseudonym; a **NULL `proposer_pseudonym` (seeded argument) is exempt** (SQL
 ### `argument_votes`
 `id` PK · `argument_id` FK (CASCADE) · `participant_id` FK (CASCADE) · `value` int
 (nullable) · `created_at`. Unique `(argument_id, participant_id)`.
-- `value` interpretation depends on `conversation.argument_vote_method`: **kApproval →
-  `value` is null** (row presence = approval); ranking → rank position. **`(pending)`:**
-  the ranking path is unimplemented — only kApproval is live, so `value` is currently a
+- `value` interpretation depends on `conversation.argument_vote_method`: **kApproval and
+  openApproval → `value` is null** (row presence = approval or tick); ranking → rank position. **`(pending)`:**
+  the ranking path is unimplemented — only the two approval methods are live, so `value` is currently a
   dead column.
 
 ### `argument_side_states` — per (participant, featured_statement, side)
@@ -634,7 +637,7 @@ its own section above.)
 - **`argument_vote_data` comment vs default.** The `db.py` comment shows `{'k': 2}`
   (lowercase) but the column default and all readers use `{'K': 2}`. *(pending — fix the comment.)*
 - **`ArgumentVote.value` / ranking.** Documented for a ranking method that isn't built;
-  only kApproval (row-presence) is implemented. *(pending — implement or remove.)*
+  only row presence (kApproval, openApproval) is implemented. *(pending — implement or remove.)*
 - **Internal-link removal after retention.** Voluntary reveals are permanent; a separate
   workflow is still needed to remove internal account↔pseudonym links for non-revealed
   participations by the retention commitment.

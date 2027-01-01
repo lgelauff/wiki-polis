@@ -2,6 +2,7 @@
 
 from datetime import timezone
 
+from services.arguments_version import BETA, uses_beta
 from services.conversation_lanes import participant_can_act, scheduled_transition
 from services.markdown_text import render_markdown
 
@@ -128,6 +129,8 @@ def build_conversation_workspace(
         # _in_cleanup_window() in app.py, which means "report pending".
         'cleanup': status == 'open' and bool(conversation.phase_cleanup),
         'tabs': tabs,
+        # Only in the beta (#400): the Arguments tab then reads the open list of reasons.
+        **({'argumentsVersion': BETA} if uses_beta(conversation) else {}),
         'defaultTab': tab_keys[0] if tab_keys else None,
         'reveal': _reveal_projection(
             reveal, participation.pseudonym if participation else None,

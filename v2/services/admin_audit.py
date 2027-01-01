@@ -17,6 +17,7 @@ _SITE_CATEGORIES = {
         'conversation.create', 'conversation.duplicate', 'conversation.import',
         'conversation.settings.update',
         'conversation.reminder_channels.set', 'conversation.new_statements_closed.set',
+        'conversation.beta_feature.set',
         'recommendations.set', moderation_log.POLICY_CHANGE,
     ),
     'access': (
@@ -39,6 +40,7 @@ _ORGANIZER_CATEGORIES = {
         moderation_log.REPORT_WITHDRAWAL,
         moderation_log.POLICY_BASELINE, 'content_flag.resolve', 'statement.meta',
         'statement.seed_import', 'statement.seed', 'featured.select', 'featured.remove',
+        'argument.add',
         'report.preview',
     ),
     'communications': (

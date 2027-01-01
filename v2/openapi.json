@@ -1205,6 +1205,56 @@
         }
       }
     },
+    "/conversations/{slug}/reasons": {
+      "get": {
+        "operationId": "getReasons",
+        "summary": "Return the open list of reasons (Arguments beta)",
+        "description": "The beta of the Arguments step (#400). The order is the only sign of how often a reason was ticked: no counts, dates or authors, and nothing says that a reason came from the organizers.",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
+        "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
+          "200": {"description": "Reasons per featured statement", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonListResponse"}}}},
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Not joined, Arguments is not open, or the current version is in use", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/conversations/{slug}/reasons/{reasonId}": {
+      "put": {
+        "operationId": "putReasonTick",
+        "summary": "Tick or untick a reason (Arguments beta)",
+        "description": "Idempotent state replacement. Any number of ticks, own reasons included.",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "reasonId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentPriorityRequest"}}}},
+        "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
+          "200": {"description": "Tick stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonTickResponse"}}}},
+          "400": {"description": "Invalid selection state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation or reason not found/available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Not joined, consent needed, Arguments is not open, or the current version is in use", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/conversations/{slug}/featured-statements/{featuredStatementId}/reasons-done": {
+      "put": {
+        "operationId": "putReasonsDone",
+        "summary": "Say you are done with a statement (Arguments beta)",
+        "description": "Finishes a statement with or without ticks. Idempotent; ticking and adding stay possible.",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}, {"name": "featuredStatementId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+        "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
+          "200": {"description": "Stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonsDoneResponse"}}}},
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation or statement not found/available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Not joined, consent needed, Arguments is not open, or the current version is in use", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/practice-consent": {
       "post": {
         "operationId": "createPracticeConsent",
@@ -1814,6 +1864,41 @@
         "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/beta-features/{feature}": {
+      "put": {
+        "operationId": "putAdminConversationBetaFeature",
+        "summary": "Switch a beta feature on or off",
+        "description": "Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.",
+        "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "feature", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/BetaFeatureKey"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminBetaFeatureRequest"}}}},
+        "responses": {
+          "200": {"description": "Update receipt and refreshed settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminNewStatementsResponse"}}}},
+          "400": {"description": "Unknown feature, or enabled is not a boolean", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The feature can no longer change, or organizer reasons are present", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/featured-selections/{featuredId}/reasons": {
+      "post": {
+        "operationId": "createAdminReason",
+        "summary": "Add a reason as the organizers",
+        "description": "Organizers and site admins, in the Arguments beta (#400), before Arguments starts and while it runs. Participants are not told that a reason came from the organizers; the final report marks it. The same text on the same side again answers 200 with the reason that is there.",
+        "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "featuredId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateArgumentRequest"}}}},
+        "responses": {
+          "200": {"description": "This reason was already there", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminReasonResponse"}}}},
+          "201": {"description": "Reason added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminReasonResponse"}}}},
+          "400": {"description": "Invalid side or text", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Statement is not selected in this conversation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Not the beta, or Arguments is over", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/recommendation-tier": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "put": {"operationId": "putAdminConversationRecommendationTier", "summary": "Set the advisory recommendation tier", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminRecommendationTierRequest"}}}}, "responses": {
@@ -2266,13 +2351,13 @@
             "divided": {"type": "array", "items": {"type": "integer", "minimum": 0}}
           }}
         }},
-        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "Organizers and site admins may correct a selected statement with verified approval."}}},
+        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "addReasons": {"type": "boolean", "description": "Only present when this viewer can add reasons as the organizers (Arguments beta, #400)."}, "correctText": {"type": "boolean", "description": "Organizers and site admins may correct a selected statement with verified approval."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "hidden", "provenance", "arguments"], "additionalProperties": false, "properties": {
         "canCorrect": {"type": "boolean", "description": "The caller may correct this verified approved statement."},
         "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "hidden": {"type": "boolean", "description": "Hidden in Explore. Retained for moderation only."}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
-        "arguments": {"type": "array", "items": {"type": "object", "required": ["id", "side", "body", "proposerPseudonym", "hidden", "createdAt"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "side": {"type": "string", "enum": ["pro", "con"]}, "body": {"type": "string"}, "proposerPseudonym": {"type": ["string", "null"]}, "hidden": {"type": "boolean"}, "createdAt": {"type": ["string", "null"], "format": "date-time"}}}}
+        "arguments": {"type": "array", "items": {"type": "object", "required": ["id", "side", "body", "proposerPseudonym", "hidden", "createdAt"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "side": {"type": "string", "enum": ["pro", "con"]}, "body": {"type": "string"}, "proposerPseudonym": {"type": ["string", "null"]}, "byOrganizers": {"type": "boolean", "description": "Only present on a reason the organizers added (Arguments beta, #400)."}, "hidden": {"type": "boolean"}, "createdAt": {"type": ["string", "null"], "format": "date-time"}}}}
       }},
       "AdminFeaturedCandidate": {"type": "object", "required": ["statementId", "text", "seed", "votes", "provenance"], "additionalProperties": false, "properties": {
         "statementId": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "seed": {"type": "boolean"}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
@@ -2305,6 +2390,10 @@
       "AdminSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "changedFields", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "changedFields": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "ReminderChannels": {"type": "string", "enum": ["email", "talk", "both"], "description": "Which channels reminders may use: wiki-mail only, talk page only, or both."},
       "AdminReminderChannelsRequest": {"type": "object", "required": ["channels"], "additionalProperties": false, "properties": {"channels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+      "BetaFeatureKey": {"type": "string", "enum": ["arguments"]},
+      "AdminBetaFeature": {"type": "object", "required": ["key", "enabled", "changeable"], "additionalProperties": false, "properties": {"key": {"$ref": "#/components/schemas/BetaFeatureKey"}, "enabled": {"type": "boolean"}, "changeable": {"type": "boolean", "description": "Whether the consultation is still early enough to switch this feature. Who may do so is capabilities.edit."}}},
+      "AdminBetaFeatureRequest": {"type": "object", "required": ["enabled"], "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}}},
+      "AdminReasonResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "created"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "created": {"type": "boolean"}}}}},
       "AdminNewStatementsRequest": {"type": "object", "required": ["closed"], "additionalProperties": false, "properties": {"closed": {"type": "boolean"}}},
       "AdminNewStatementsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminReminderChannelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
@@ -2315,6 +2404,7 @@
       "EligibilityPolicyRule": {"type": "object", "required": ["metric", "operator", "value"], "additionalProperties": false, "properties": {"metric": {"type": "string"}, "operator": {"type": "string"}, "value": {}, "wiki": {"type": "string"}, "namespace": {"type": "string"}, "within": {"$ref": "#/components/schemas/EligibilityPolicySpan"}}},
       "EligibilityPolicySpan": {"type": "object", "required": ["amount", "unit"], "properties": {"amount": {"type": "number"}, "unit": {"type": "string"}}},
       "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "accessChange", "links"], "additionalProperties": false, "properties": {
+        "betaFeatures": {"type": "array", "description": "The features on trial, for Settings > Beta.", "items": {"$ref": "#/components/schemas/AdminBetaFeature"}},
         "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "introMarkdown", "outroMarkdown", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels", "newStatementsClosed"], "additionalProperties": false, "properties": {"homeWikiLocked": {"type": "boolean"}, "homeLanguage": {"type": "string", "maxLength": 10, "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"}, "homeWiki": {"type": "string", "minLength": 1}, "argumentTarget": {"type": ["integer", "null"], "minimum": 1, "maximum": 1000}, "wikiOptions": {"type": "array", "items": {"type": "object", "required": ["id", "approved"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "approved": {"type": "boolean"}}}}, "id": {"type": "integer", "minimum": 1}, "shortTitle": {"type": "string", "description": "The short title (#688), empty when none is given: reminders and the updates download then use the full title."}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "outroHtml": {"type": "string", "description": "Rendered from the Markdown and cleaned."}, "introMarkdown": {"type": "string"}, "outroMarkdown": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}, "newStatementsClosed": {"type": "boolean"}}},
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
@@ -3242,7 +3332,7 @@
         "type": "object",
         "required": ["slug", "title", "relationship", "participantState", "pseudonym", "status", "closedAt", "phases", "statementsRemaining", "scheduledTransition", "reveal", "outputs", "capabilities", "links"],
         "additionalProperties": false,
-        "properties": {"tasks": {"type": "object", "additionalProperties": false, "properties": {"explore": {"type": "integer", "minimum": 1}, "contribute": {"type": "integer", "minimum": 1}, "rate": {"type": "integer", "minimum": 1}, "informed": {"type": "integer", "minimum": 1}}},
+        "properties": {"tasks": {"type": "object", "additionalProperties": false, "properties": {"explore": {"type": "integer", "minimum": 1}, "contribute": {"type": "integer", "minimum": 1}, "rate": {"type": "integer", "minimum": 1}, "reasons": {"type": "integer", "minimum": 1, "description": "Statements not finished in the Arguments beta (#400)."}, "informed": {"type": "integer", "minimum": 1}}},
           "slug": {"type": "string", "minLength": 1},
           "title": {"type": "string", "minLength": 1},
           "relationship": {"type": "string", "enum": ["joined", "available", "moderating"]},
@@ -3385,6 +3475,7 @@
             ]
           },
           "cleanup": {"type": "boolean", "description": "True while an open consultation is in the Cleanup phase (the phase_cleanup stage after arguments, not the report-pending cleanup window), a quiet pause in which participants have nothing to do."},
+          "argumentsVersion": {"type": "string", "enum": ["beta"], "description": "Only present when the consultation uses the beta of Arguments (#400)."},
           "tabs": {"type": "array", "items": {"$ref": "#/components/schemas/ConversationWorkspaceTab"}},
           "defaultTab": {
             "type": ["string", "null"],
@@ -3970,7 +4061,7 @@
         "properties": {
           "id": {"type": "integer", "minimum": 1},
           "body": {"type": "string"},
-          "helpfulVotes": {"type": "integer", "minimum": 0}
+          "helpfulVotes": {"type": ["integer", "null"], "minimum": 0, "description": "Null while the Arguments beta still runs beside this round (#400)."}
         }
       },
       "InformedVotingLinks": {
@@ -4129,6 +4220,7 @@
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "publication": {"type": "string", "enum": ["preliminary", "final", "preview"]},
+          "argumentsVersion": {"type": "string", "enum": ["beta"], "description": "Final report only, and only when the consultation used the trial version of Arguments (#400)."},
           "frozen": {"type": "boolean", "description": "Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews."},
           "organizes": {"type": "boolean", "const": true, "description": "Only on a published report still computed live (frozen false, #759), and only when the reader is an organizer of the consultation or a site admin: the page then says the report still changes. Absent everywhere else."},
           "regeneratedAt": {"type": "string", "format": "date-time", "description": "Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated."},
@@ -4394,6 +4486,7 @@
           "side": {"type": "string", "enum": ["for", "against"], "description": "for: at least 70% of the responses agree; against: at least 70% disagree."}
         }
       },
+      "ReportReasonDetail": {"type": "object", "required": ["ticks", "byOrganizers"], "additionalProperties": false, "properties": {"ticks": {"type": ["integer", "null"], "minimum": 0}, "byOrganizers": {"type": "boolean"}}},
       "ResultsStatement": {
         "type": "object",
         "required": ["statementId", "featuredStatementId", "statement", "originalStatement", "number", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
@@ -4409,6 +4502,15 @@
           "clearMajority": {"oneOf": [{"$ref": "#/components/schemas/ClearMajority"}, {"type": "null"}], "description": "The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least 70% of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test."},
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
           "viewerSubmitted": {"type": "boolean", "description": "Only present for the reader's own statement in a private final report."},
+          "argumentDetails": {
+            "type": "object", "required": ["tickedBy", "for", "against"], "additionalProperties": false,
+            "description": "Full final report of an Arguments beta only (#400): what belongs to each text in arguments, in the same order. The numbers are null when fewer people than the reporting floor ticked any reason on this statement.",
+            "properties": {
+              "tickedBy": {"type": ["integer", "null"], "minimum": 0, "description": "People who ticked at least one visible reason on this statement."},
+              "for": {"type": "array", "items": {"$ref": "#/components/schemas/ReportReasonDetail"}},
+              "against": {"type": "array", "items": {"$ref": "#/components/schemas/ReportReasonDetail"}}
+            }
+          },
           "viewerArguments": {
             "type": "object", "additionalProperties": false,
             "description": "Zero-based positions of the reader's own arguments within the published lists. Private final report only. Omitted for uncertain matches.",
@@ -4563,6 +4665,56 @@
           "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."}
         }
       },
+      "ReasonListResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ReasonList"}}},
+      "ReasonList": {
+        "type": "object",
+        "required": ["conversationId", "slug", "title", "pseudonym", "progress", "featuredStatements", "links"],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {"type": "integer"},
+          "slug": {"type": "string"},
+          "title": {"type": "string"},
+          "pseudonym": {"type": "string"},
+          "progress": {"$ref": "#/components/schemas/ArgumentMappingProgress"},
+          "featuredStatements": {"type": "array", "items": {"$ref": "#/components/schemas/ReasonStatement"}},
+          "links": {"$ref": "#/components/schemas/ArgumentMappingLinks"}
+        }
+      },
+      "ReasonStatement": {
+        "type": "object",
+        "required": ["id", "statement", "complete", "sides"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer"},
+          "statement": {"$ref": "#/components/schemas/ArgumentStatement"},
+          "complete": {"type": "boolean", "description": "The participant ticked or added a reason here, or said they are done."},
+          "sides": {"type": "object", "required": ["pro", "con"], "additionalProperties": false, "properties": {"pro": {"$ref": "#/components/schemas/ReasonSide"}, "con": {"$ref": "#/components/schemas/ReasonSide"}}}
+        }
+      },
+      "ReasonSide": {
+        "type": "object",
+        "required": ["canAdd", "reasons"],
+        "additionalProperties": false,
+        "properties": {
+          "canAdd": {"type": "boolean", "description": "False once the participant added a reason on this side."},
+          "reasons": {"type": "array", "description": "Most ticked first, the newest first when tied.", "items": {"$ref": "#/components/schemas/ReasonItem"}}
+        }
+      },
+      "ReasonItem": {
+        "type": "object",
+        "required": ["id", "body", "own", "selected", "hidden", "capabilities"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer"},
+          "body": {"type": "string", "maxLength": 1000},
+          "own": {"type": "boolean"},
+          "selected": {"type": "boolean"},
+          "hidden": {"type": "boolean"},
+          "capabilities": {"type": "object", "required": ["tick", "flag", "moderate"], "additionalProperties": false, "properties": {"tick": {"type": "boolean"}, "flag": {"type": "boolean"}, "moderate": {"type": "boolean"}}}
+        }
+      },
+      "ReasonTickResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reasonId", "selected", "statementComplete"], "additionalProperties": false, "properties": {"reasonId": {"type": "integer"}, "selected": {"type": "boolean"}, "statementComplete": {"type": "boolean"}}}}},
+      "ReasonsDoneResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredStatementId", "statementComplete"], "additionalProperties": false, "properties": {"featuredStatementId": {"type": "integer"}, "statementComplete": {"type": "boolean"}}}}},
       "ArgumentMappingResponse": {
         "type": "object",
         "required": ["data"],

@@ -162,6 +162,8 @@ TAGS:
     - admin-dashboard-now-hidden
     - admin-dashboard-now-restored
     - admin-labels-deleted
+    - admin-log-action-argument-add
+    - admin-log-action-conversation-beta-feature-set
     - admin-log-failed
     - admin-new-replace-confirm
     - admin-proposal-blocked
