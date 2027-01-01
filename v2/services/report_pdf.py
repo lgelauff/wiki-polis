@@ -42,7 +42,10 @@ def render(report, *, built_at, online, locale, catalogue, python, node):
         [python, '-I', str(Path(__file__).resolve()), node],
         input=json.dumps(payload).encode(), stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, check=True, timeout=60,
-        env={'NODE_ENV': 'production', 'TZ': 'UTC', 'PATH': os.environ.get('PATH', os.defpath)},
+        # The job image (ops/report-pdf-image) keeps Pango and fonts outside the system folders.
+        env={'NODE_ENV': 'production', 'TZ': 'UTC', 'PATH': os.environ.get('PATH', os.defpath),
+             **{name: os.environ[name] for name in ('LD_LIBRARY_PATH', 'FONTCONFIG_FILE')
+                if name in os.environ}},
     )
     pdf = result.stdout
     if not pdf.startswith(b'%PDF-') or not pdf.rstrip().endswith(b'%%EOF') or len(pdf) > _MAX_BYTES:

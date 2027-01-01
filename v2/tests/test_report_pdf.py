@@ -1,7 +1,10 @@
 """A PDF belongs to exactly one stored public version (#766)."""
 
+from datetime import datetime
 from importlib import import_module
 import os
+from pathlib import Path
+import subprocess
 from unittest.mock import patch
 
 from alembic.migration import MigrationContext
@@ -19,6 +22,12 @@ from tests.test_published_report_stored import LATER, REGENERATE, RESULTS, _poli
 
 def _enable(app, mode='inline'):
     app.config.update(REPORT_PDF_MODE=mode, OAUTH_REDIRECT_URI='https://proto.example/oauth-callback')
+
+
+def _let_retry():
+    """As if the last attempts were long ago."""
+    PublishedReport.query.update({'pdf_last_attempt_at': datetime(2026, 1, 1)})
+    db.session.commit()
 
 
 def _url(version):
@@ -139,6 +148,9 @@ def test_failed_batch_yields_to_unattempted_versions(app, admin_client, conversa
         assert runner.invoke(args=args).exit_code != 0
         assert runner.invoke(args=args).exit_code == 0
         assert PublishedReportPDF.query.one().report_id == second.id
+        # Not again in every run: the failed one waits.
+        assert '0 PDF(s) stored' in runner.invoke(args=args).output
+        _let_retry()
         assert runner.invoke(args=args).exit_code == 0
         assert db.session.get(PublishedReportPDF, first.id).content == b'retry'
 
@@ -158,6 +170,7 @@ def test_job_and_download_respect_closure_and_both_cohort_checks(app, admin_clie
         assert public.get(url).status_code == 503
         conversation.report_filter_snapshot = {}
         db.session.commit()
+        _let_retry()
         assert runner.invoke(args=['render-report-pdfs']).exit_code == 0
         assert public.get(url).data == b'job'
         version.full_payload = {**version.full_payload, 'moderation': {'excludedParticipants': 2}}
@@ -166,6 +179,86 @@ def test_job_and_download_respect_closure_and_both_cohort_checks(app, admin_clie
         conversation.closed_at = None
         db.session.commit()
         assert public.get(url).status_code == admin_client.get(url).status_code == 404
+
+
+def test_overlapping_run_leaves_a_started_version_alone(app, admin_client, conversation):
+    _enable(app, 'job')
+    _publish(admin_client, conversation)
+    with _polis(LATER):
+        assert admin_client.post(REGENERATE).status_code == 200
+    first, second = [row.id for row in PublishedReport.query.order_by(PublishedReport.id)]
+    others, rendered = [], []
+
+    def render(report, *, online, **_):
+        rendered.append(online)
+        if len(rendered) == 1:      # a second run starts while the first one renders
+            others.append(app.test_cli_runner().invoke(args=['render-report-pdfs']))
+        return b'pdf'
+
+    with patch('services.report_pdf.render', side_effect=render):
+        result = app.test_cli_runner().invoke(args=['render-report-pdfs'])
+    assert result.exit_code == others[0].exit_code == 0
+    assert '1 PDF(s) stored' in result.output and '1 PDF(s) stored' in others[0].output
+    assert [f'version={first}&' in rendered[0], f'version={second}&' in rendered[1]] == [True, True]
+    assert len(rendered) == 2
+
+
+def test_withdrawn_versions_and_maintenance_make_no_pdf(app, admin_client, conversation, monkeypatch):
+    _enable(app, 'job')
+    _publish(admin_client, conversation)
+    with _polis(LATER):
+        assert admin_client.post(REGENERATE).status_code == 200
+    first, second = PublishedReport.query.order_by(PublishedReport.id).all()
+    assert admin_client.post(f'{RESULTS}/versions/{first.id}/withdrawal').status_code == 200
+    runner = app.test_cli_runner()
+    with patch('services.report_pdf.render', return_value=b'pdf') as render:
+        monkeypatch.setattr('maintenance.is_on', lambda: True)
+        assert runner.invoke(args=['render-report-pdfs']).exit_code == 0 and not render.called
+        monkeypatch.setattr('maintenance.is_on', lambda: False)
+        assert runner.invoke(args=['render-report-pdfs']).exit_code == 0
+        assert runner.invoke(args=['render-report-pdfs', '--version', str(first.id)]).exit_code == 0
+    assert [pdf.report_id for pdf in PublishedReportPDF.query] == [second.id]
+
+
+def test_renderer_gets_the_job_image_libraries_and_nothing_else(
+        app, admin_client, conversation, tmp_path, monkeypatch):
+    _publish(admin_client, conversation)
+    python = tmp_path / 'python'
+    python.write_text('#!/bin/sh\necho %PDF-\nenv\necho %%EOF\n')
+    python.chmod(0o755)
+    monkeypatch.setenv('LD_LIBRARY_PATH', '/layers/lib')
+    monkeypatch.setenv('FONTCONFIG_FILE', '/fonts.conf')
+    monkeypatch.setenv('SECRET_KEY', 'never-pass-this')
+    _enable(app, 'job')
+    app.config['REPORT_PDF_PYTHON'] = str(python)
+    assert app.test_cli_runner().invoke(args=['render-report-pdfs']).exit_code == 0
+    pdf = PublishedReportPDF.query.one().content
+    assert b'LD_LIBRARY_PATH=/layers/lib' in pdf and b'FONTCONFIG_FILE=/fonts.conf' in pdf
+    assert b'never-pass-this' not in pdf
+
+
+def test_job_image_and_script(tmp_path):
+    """The image has the renderer's pins, and the script the web service's packages."""
+    v2 = Path(__file__).resolve().parents[1]
+    image = v2 / 'ops/report-pdf-image'
+    assert (image / 'requirements.txt').read_text() == (v2 / 'requirements-report-pdf.txt').read_text()
+
+    checkout, packages = tmp_path / 'wiki-polis', tmp_path / 'www/python/venv/lib/python3.13/site-packages'
+    checkout.mkdir()
+    (checkout / 'v2').symlink_to(v2)
+    python = tmp_path / 'bin/python3'
+    python.parent.mkdir()
+    python.write_text('#!/bin/sh\n[ "$1" = -c ] && echo 3.13 || echo "$PYTHONPATH|$FONTCONFIG_FILE|$*"\n')
+    python.chmod(0o755)
+
+    def run():
+        return subprocess.run(['bash', str(v2 / 'bin/render-report-pdfs.sh')], text=True, capture_output=True,
+                              env={'TOOL_DATA_DIR': str(tmp_path), 'PATH': f'{python.parent}:{os.environ["PATH"]}'})
+    assert run().returncode == 1
+    packages.mkdir(parents=True)
+    used, fonts, command = run().stdout.strip().split('|')
+    assert (used, command) == (str(packages), '-m flask --app app render-report-pdfs')
+    assert Path(fonts).is_file()
 
 
 def test_renderer_refuses_personal_or_staff_snapshots_before_spawning(admin_client, conversation):

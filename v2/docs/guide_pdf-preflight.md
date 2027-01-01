@@ -111,6 +111,8 @@ the feature. Rendering has a 60-second timeout and a 12 MiB output limit.
 
 ### Operating modes and recovery
 
+To run `job` mode on Toolforge, follow [the job guide](guide_report-pdf-job.md).
+
 Apply migrations through `dfc92a465b81` before enabling. Use `REPORT_PDF_PYTHON` for the
 absolute path to the isolated Python executable and `REPORT_PDF_NODE` for the
 Node executable if it is outside PATH. No change to the app venv is needed.
@@ -133,8 +135,10 @@ flask --app app render-report-pdfs --version 42
 ```
 
 The command exits nonzero and lists failed IDs if a render fails. It never
-rebuilds the report, changes its date or overwrites a file. Batches try missing versions in publication order, then retry
-the least recently attempted batches first. The worker records the attempt
-before rendering so an interrupted batch also moves back in the queue. Each download checks publication, consultation, version
+rebuilds the report, changes its date or overwrites a file. Batches try missing versions in
+publication order, then retry failed ones, six hours after their last attempt at the
+earliest; `--version` retries at once. The worker records each attempt just before rendering,
+so an overlapping run leaves that version alone. Withdrawn versions get no file, and a run
+during maintenance mode does nothing. Each download checks publication, consultation, version
 and moderation compatibility. Changing the mode to `off` withdraws links and
 downloads without deleting files. Downgrading the migration drops the files.
