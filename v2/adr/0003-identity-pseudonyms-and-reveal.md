@@ -17,7 +17,8 @@ a participant trackable across conversations.
   their Wikimedia username to their pseudonym (opt-in reveal; irreversible by their own
   choice).
 - The **internal** account↔pseudonym link is removed within 180 days of close for
-  participants who did *not* reveal (data minimisation).
+  participants who did *not* reveal (data minimisation), and never before the reveal
+  window has ended (owner, 2027-01-01).
 
 ## Consequences
 
