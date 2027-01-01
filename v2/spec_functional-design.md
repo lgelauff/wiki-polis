@@ -576,7 +576,7 @@ A reveal is **permanent**: once a username is attached to a pseudonym it stays, 
 
 The app no longer nullifies `public_username` / `revealed_at` after the reveal window. A separate internal-link removal workflow is still needed to implement this data-minimisation commitment for participants who did not reveal.
 
-**What the privacy policy says:** only that the internal link is currently kept. It makes no promise and states no intention about removal (owner, 2027-01-01). Internally, the plan is day 67 with the window above. Once the window opens at publication ([#770](https://github.com/lgelauff/wiki-polis/issues/770), pending) it is day 37 after the report is first published; consultations already closed by then keep day 67. Voluntary reveals are permanent and sit outside this clock.
+**Planned timing, not a promise to participants:** day 67 with the window above. Once the window opens at publication ([#770](https://github.com/lgelauff/wiki-polis/issues/770), pending) it is day 37 after the report is first published; consultations already closed by then keep day 67. Voluntary reveals are permanent and sit outside this clock.
 
 **No individual early disconnection.** Participants cannot request early removal of the internal link. Reason: someone could attempt to influence the process and then erase the evidence, so the platform must retain the ability to investigate for the retention period. The platform-wide removal at the deadline is the only mechanism. (Revealing your name, by contrast, is voluntary and permanent.)
 
