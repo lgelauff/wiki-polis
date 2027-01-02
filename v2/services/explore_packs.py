@@ -128,12 +128,15 @@ def pause(participation: Participation, *, answered: int, remaining: int) -> dic
     }
 
 
+def _current(events, for_update: bool):
+    # A locking read sees past the snapshot this transaction took before it waited for the
+    # participation row; a plain one would miss what the other request has just recorded.
+    return events.with_for_update() if for_update else events
+
+
 def _locked_numbers(participation: Participation, *, for_update: bool = False) -> set[int]:
-    events = _events(participation, _RESULTS)
-    if for_update:
-        # Read past the snapshot this transaction took before it waited for the row lock.
-        events = events.with_for_update()
-    return {int(event.target_id) for event in events if event.detail.get('locked')}
+    return {int(event.target_id) for event in
+            _current(_events(participation, _RESULTS), for_update) if event.detail.get('locked')}
 
 
 def locked_statement_ids(
@@ -144,7 +147,7 @@ def locked_statement_ids(
     numbers = _locked_numbers(participation, for_update=for_update)
     if not numbers:
         return set()
-    ranges = [event.detail for event in _events(participation, _COMPLETED)
+    ranges = [event.detail for event in _current(_events(participation, _COMPLETED), for_update)
               if int(event.target_id) in numbers]
     order = read_order()
     if order is None or len(order) < max(pack['offset'] + pack['size'] for pack in ranges):

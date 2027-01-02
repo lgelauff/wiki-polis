@@ -1327,6 +1327,8 @@ test('the stop after a pack says what opening the results does, shows them, and 
   expect(screen.queryByRole('table')).toBeNull();
   // The second click of a double click does not answer the card that appears.
   fireEvent.click(screen.getByRole('button', {name: 'Agree'}), {detail: 2});
+  // Long enough for a vote that should not be sent to arrive.
+  await act(() => new Promise((resolve) => { setTimeout(resolve, 100); }));
   expect(voted).toEqual([]);
 });
 
