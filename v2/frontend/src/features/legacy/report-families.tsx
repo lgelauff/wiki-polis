@@ -91,7 +91,10 @@ export function ReportFamilies({report}: {report: Report}) {
           <td className="report-hl-num">{formatCount(locale, row.less)}</td>
         </tr>)}</tbody>
       </table>
-      <p className="muted report-rule">{msg('report-edits-marks', report.dataAvailability.responseFloor)}</p>
+      <p className="muted report-rule">{families.markPoints
+        ? msg('report-edits-marks-points', report.dataAvailability.responseFloor, families.markPoints)
+        // A report published before the marks had a smallest change keeps its own marks and note.
+        : msg('report-edits-marks', report.dataAvailability.responseFloor)}</p>
     </>}
   </section>;
 }

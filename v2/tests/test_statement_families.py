@@ -64,7 +64,7 @@ def test_agree_is_withheld_below_the_floor():
     assert [w['agree'] for w in data['list'][0]['wordings']] == [60, None]
 
 
-def test_an_edit_is_marked_only_when_the_paired_test_finds_a_clear_change():
+def test_an_edit_is_marked_when_agree_changed_by_ten_points_among_enough_people():
     published = {1: _row('One', seed=True), 2: _row('Two'), 3: _row('Three'), 4: _row('Four')}
     parents = {2: 1, 3: 1, 4: 1}
     pairs = {
@@ -72,7 +72,7 @@ def test_an_edit_is_marked_only_when_the_paired_test_finds_a_clear_change():
         (1, 2): {(1, -1): 11, (-1, -1): 1},
         # 12 people answered 1 and 3: 11 moved from agree to disagree.
         (1, 3): {(-1, 1): 11, (1, 1): 1},
-        # Only 9 people answered 1 and 4: never tested, however one-sided.
+        # Only 9 people answered 1 and 4: no mark, however one-sided.
         (1, 4): {(1, -1): 9},
     }
 

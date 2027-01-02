@@ -52,7 +52,6 @@ figures before close and are not banded (owner, 2026-12-12, for the Featured pag
 """
 
 import logging
-import math
 from fractions import Fraction
 
 from flask import current_app, has_app_context
@@ -297,31 +296,6 @@ def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
     return listed
 
 
-SIGNIFICANCE_LEVEL = Fraction(5, 100)
-
-
-def _paired_p_value(lost: int, gained: int) -> Fraction:
-    """Two-sided exact McNemar test: of the people whose agree changed, ``lost`` stopped
-    agreeing and ``gained`` started; under no change each way is equally likely."""
-    changed = lost + gained
-    if changed == 0:
-        return Fraction(1)
-    tail = sum(math.comb(changed, k) for k in range(min(lost, gained) + 1))
-    return min(Fraction(1), Fraction(2 * tail, 2 ** changed))
-
-
-def holm(p_values: dict) -> set:
-    """The keys whose test is significant at 5% after Holm's correction over all of them.
-    Ties in p go in key order, so the result never depends on dict order."""
-    ordered = sorted(p_values.items(), key=lambda item: (item[1], item[0]))
-    significant = set()
-    for rank, (key, p_value) in enumerate(ordered):
-        if p_value * (len(ordered) - rank) > SIGNIFICANCE_LEVEL:
-            break
-        significant.add(key)
-    return significant
-
-
 def _agree_changes(cells: dict) -> tuple[int, int, int]:
     """Of the people in ``cells``, {(vote before, vote after): people}: how many there are,
     how many stopped agreeing and how many started. No opinion counts as not agree."""
@@ -335,7 +309,8 @@ def measured_shifts(changes: dict, *, floor: int | None = None) -> dict:
     observed change among the people who responded in both rounds, in whole points of those
     people, rounded once. None below ``floor`` such people. No significance test.
 
-    ``changes`` is as for ``paired_shifts``.
+    ``changes`` maps a key (a statement) to {(first vote, second vote): people}, raw
+    Polis votes (-1 agree, 0 no opinion, 1 disagree).
     """
     floor = min_total() if floor is None else floor
     shifts = {}
@@ -346,32 +321,19 @@ def measured_shifts(changes: dict, *, floor: int | None = None) -> dict:
     return shifts
 
 
-def paired_shifts(changes: dict, *, floor: int | None = None) -> dict:
-    """The change in agree between a wording and its edit, among the people who responded to
-    both, only where it passes a significance test: one number per edit, or None. Used for
-    the marks on edited statements only (services.statement_families); the shift on the
-    statement cards is ``measured_shifts``. The owner still has to review this test.
+# The smallest change in agree that marks an edit in the report's statement families, in
+# whole points: the same 10 from which a statement card shows its shift as a number.
+EDIT_MARK_POINTS = 10
 
-    ``changes`` maps a key (a statement) to {(first vote, second vote): people}, raw
-    Polis votes (-1 agree, 0 no opinion, 1 disagree). A statement is tested only with at
-    least ``floor`` such people: agree against not agree (no opinion counts as
-    not agree), McNemar's exact test, Holm-corrected over every statement tested, 5%. The
-    shift is shown only where that test is significant, in whole points of those people,
-    rounded once; every other key gets None.
+
+def edit_marks(changes: dict, *, floor: int | None = None) -> dict:
+    """Per edit 'up', 'down' or None: whether agree is at least ``EDIT_MARK_POINTS`` higher
+    or lower than for the wording it came from, by ``measured_shifts`` among the people who
+    responded to both (services.statement_families). Observed change only, no significance
+    test (owner, 2027-01-02).
     """
-    floor = min_total() if floor is None else floor
-    tested = {}
-    for key, cells in changes.items():
-        people, lost, gained = _agree_changes(cells)
-        if people < floor:
-            continue
-        tested[key] = (people, lost, gained)
-    significant = holm({key: _paired_p_value(lost, gained) for key, (_, lost, gained) in tested.items()})
-    return {
-        key: _round_half_away(Fraction(100 * (tested[key][2] - tested[key][1]), tested[key][0]))
-        if key in significant else None
-        for key in changes
-    }
+    return {key: None if shift is None or abs(shift) < EDIT_MARK_POINTS else 'up' if shift > 0 else 'down'
+            for key, shift in measured_shifts(changes, floor=floor).items()}
 
 
 def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:

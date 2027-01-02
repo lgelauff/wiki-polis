@@ -1941,6 +1941,7 @@
     "report-edits-row-organizers": "Families started by the organizers",
     "report-edits-row-participants": "Families started by participants",
     "report-edits-marks": "▲ means clearly more agreement with the edit and ▼ clearly less. We compare only people who answered both wordings, with a minimum of $1 people.",
+    "report-edits-marks-points": "▲ means agreement with the edit is at least $2 percentage points higher, and ▼ at least $2 points lower. We compare only people who answered both wordings, with a minimum of $1 people.",
     "report-arguments-intro": "For each statement, the arguments participants rated most helpful appear first on each side.",
     "report-reasons-intro": "For each statement, the reasons ticked most often come first on each side. Participants ticked the points that should be taken into account; a tick does not mean that they agree. Reasons added early had more chance of being ticked.",
     "report-reasons-people": "$1 {{PLURAL:$1|person|people}} ticked at least one reason on this statement.",

@@ -1,6 +1,5 @@
 """The shared reporting rules (#233): floor on the base, half-up rounding once."""
 
-from fractions import Fraction
 
 import pytest
 
@@ -215,21 +214,28 @@ def test_a_participants_own_minimum_for_the_answer_tables_is_the_base_minimum():
 
 
 # The paired shift (#728): raw Polis votes, -1 agree, 0 no opinion, 1 disagree.
-SIX_START_AGREEING = {(-1, -1): 4, (0, -1): 6, (1, 1): 10}       # 20 people, p = 2/64
+SIX_START_AGREEING = {(-1, -1): 4, (0, -1): 6, (1, 1): 10}       # 20 people, 30 points
 
 
-def test_paired_shift_is_the_change_in_agree_among_people_in_both_rounds():
-    assert rules.paired_shifts({'s': SIX_START_AGREEING}, floor=10) == {'s': 30}
+def test_an_edit_is_marked_from_ten_points_up_or_down():
+    assert rules.edit_marks({
+        'up': {(0, -1): 2, (1, 1): 18}, 'down': {(-1, 1): 2, (1, 1): 18},        # 10 points
+        'small': {(0, -1): 1, (1, 1): 19}, 'same': {(-1, -1): 20},               # 5 and 0
+        'both ways': {(0, -1): 5, (-1, 0): 5},
+    }, floor=10) == {'up': 'up', 'down': 'down', 'small': None, 'same': None, 'both ways': None}
 
 
-def test_paired_shift_counts_no_opinion_as_not_agree():
-    assert rules.paired_shifts({'s': {(-1, 0): 6, (0, 0): 14}}, floor=10) == {'s': -30}
-    # Moving between no opinion and disagree changes nothing in agree.
-    assert rules.paired_shifts({'s': {(0, 1): 10, (1, 0): 0, (1, 1): 10}}, floor=10) == {'s': None}
+def test_an_edit_mark_needs_the_floor_and_does_not_depend_on_other_edits():
+    assert rules.edit_marks({'a': SIX_START_AGREEING, 'b': SIX_START_AGREEING, 'few': {(0, -1): 9}},
+                            floor=10) == {'a': 'up', 'b': 'up', 'few': None}
+
+
+def test_moving_between_no_opinion_and_disagree_changes_nothing_in_agree():
+    assert rules.measured_shifts({'s': {(-1, 0): 6, (0, 0): 14}}, floor=10) == {'s': -30}
+    assert rules.measured_shifts({'s': {(0, 1): 10, (1, 1): 10}}, floor=10) == {'s': 0}
 
 
 def test_the_card_shift_is_the_observed_change_without_a_test():
-    # Five of five moving the same way fails the paired test (p = 2/32) but is measured: 25 points.
     assert rules.measured_shifts({'s': {(0, -1): 5, (1, 1): 15}}, floor=10) == {'s': 25}
     assert rules.measured_shifts({'s': {(-1, 0): 1, (0, 0): 19}}, floor=10) == {'s': -5}
     assert rules.measured_shifts({'s': {(1, 0): 10}}, floor=10) == {'s': 0}
@@ -238,24 +244,3 @@ def test_the_card_shift_is_the_observed_change_without_a_test():
 def test_the_card_shift_needs_the_floor_and_does_not_depend_on_other_statements():
     changes = {'a': SIX_START_AGREEING, 'b': SIX_START_AGREEING, 'few': {(0, -1): 9}, 'none': {}}
     assert rules.measured_shifts(changes, floor=10) == {'a': 30, 'b': 30, 'few': None, 'none': None}
-
-
-def test_paired_shift_is_withheld_when_not_significant():
-    # Five of five moving the same way: p = 2/32, above 5%.
-    assert rules.paired_shifts({'s': {(0, -1): 5, (1, 1): 15}}, floor=10) == {'s': None}
-
-
-def test_paired_shift_is_corrected_over_every_statement_tested():
-    # Each alone is significant (p = 1/32); two together are not after Holm (2 x 1/32 > 5%).
-    assert rules.paired_shifts({'a': SIX_START_AGREEING, 'b': SIX_START_AGREEING}, floor=10) == {
-        'a': None, 'b': None}
-    # A statement with too few people is not tested, so it does not enter the correction.
-    assert rules.paired_shifts({'a': SIX_START_AGREEING, 'few': {(0, -1): 9}}, floor=10) == {
-        'a': 30, 'few': None}
-
-
-def test_holm_steps_down_and_stops_at_the_first_failure():
-    assert rules.holm({'a': Fraction(1, 100), 'b': Fraction(2, 100), 'c': Fraction(4, 100)}) == {'a', 'b', 'c'}
-    assert rules.holm({'a': Fraction(1, 100), 'b': Fraction(6, 100), 'c': Fraction(1, 1000)}) == {'a', 'c'}
-    # b alone would pass (4% x 1), but the step before it failed (3% x 2).
-    assert rules.holm({'a': Fraction(3, 100), 'b': Fraction(4, 100)}) == set()
