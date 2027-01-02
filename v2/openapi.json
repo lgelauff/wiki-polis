@@ -4270,6 +4270,7 @@
         "properties": {
           "statements": {"type": "integer", "minimum": 0, "description": "Published Explore statements, meta statements left out."},
           "families": {"type": "integer", "minimum": 0, "description": "Families, one-wording families included."},
+          "markPoints": {"type": "integer", "minimum": 1, "description": "The smallest change in agree that marks an edit, in whole points. Absent in a report saved before this field existed, whose marks followed another rule."},
           "list": {
             "type": "array",
             "description": "Families with more than one wording, largest first, ties by the lowest statement number.",
@@ -4293,7 +4294,7 @@
                       "depth": {"type": "integer", "minimum": 0, "description": "0 for the original, 1 for an edit of it, and so on."},
                       "seed": {"type": "boolean", "description": "Written by the organizers."},
                       "agree": {"type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Whole percent agree in Explore; null below the reporting floor or when the counts could not be read."},
-                      "change": {"enum": ["up", "down", null], "description": "Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant."}
+                      "change": {"enum": ["up", "down", null], "description": "Against the wording it was based on, among the people who responded to both: agree at least 10 points higher (up) or lower (down), the observed change with no significance test; null when the change is smaller or fewer people than the reporting floor responded to both."}
                     }
                   }
                 }

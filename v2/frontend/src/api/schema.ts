@@ -4584,6 +4584,8 @@ export interface components {
             statements: number;
             /** @description Families, one-wording families included. */
             families: number;
+            /** @description The smallest change in agree that marks an edit, in whole points. Absent in a report saved before this field existed, whose marks followed another rule. */
+            markPoints?: number;
             /** @description Families with more than one wording, largest first, ties by the lowest statement number. */
             list: {
                 /** @description The original first, then each edit under the wording it was based on (depth first, by statement number). */
@@ -4603,7 +4605,7 @@ export interface components {
                     /** @description Whole percent agree in Explore; null below the reporting floor or when the counts could not be read. */
                     agree: number | null;
                     /**
-                     * @description Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant.
+                     * @description Against the wording it was based on, among the people who responded to both: agree at least 10 points higher (up) or lower (down), the observed change with no significance test; null when the change is smaller or fewer people than the reporting floor responded to both.
                      * @enum {unknown}
                      */
                     change: "up" | "down" | null;

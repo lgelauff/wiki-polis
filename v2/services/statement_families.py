@@ -7,9 +7,9 @@ edit whose parent was not published hangs under the nearest published ancestor, 
 its own family when there is none.
 
 An edit is compared with the wording it came from among the people who responded to both:
-agree against not agree, a paired test (reporting_rules.paired_shifts,
-at least the floor of people, Holm-corrected over every edit tested). Most edits have too
-few such people to test; an untested edit says nothing either way.
+it is marked when agree is at least 10 points higher or lower (reporting_rules.edit_marks,
+at least the floor of people, no significance test). Most edits have too few such people;
+an edit without a mark says nothing either way.
 
 This module only shapes counts the Polis database already aggregated.
 """
@@ -72,13 +72,12 @@ def build_families(
         if above > tid:
             cells = {(vote_b, vote_a): people for (vote_a, vote_b), people in cells.items()}
         changes[tid] = cells
-    shifts = reporting_rules.paired_shifts(changes, floor=floor)
+    marks = reporting_rules.edit_marks(changes, floor=floor)
 
     def wordings(root):
         rows, stack = [], [(root, 0)]
         while stack:
             tid, depth = stack.pop()
-            shift = shifts.get(tid)
             rows.append({
                 'number': tid,
                 'statement': published[tid].get('txt') or '',
@@ -86,7 +85,7 @@ def build_families(
                 'depth': depth,
                 'seed': bool(published[tid].get('is_seed')),
                 'agree': _agree((counts or {}).get(tid), floor),
-                'change': None if not shift else 'up' if shift > 0 else 'down',
+                'change': marks.get(tid),
             })
             stack.extend((child, depth + 1) for child in reversed(children.get(tid, [])))
         return rows
@@ -104,6 +103,7 @@ def build_families(
     return {
         'statements': len(published),
         'families': len(families),
+        'markPoints': reporting_rules.EDIT_MARK_POINTS,
         'list': [{'wordings': rows} for _root, rows in larger],
         'edits': [{'start': start, 'edits': made, 'more': more, 'less': less}
                   for start, (made, more, less) in edits.items()],

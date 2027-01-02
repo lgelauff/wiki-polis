@@ -1899,6 +1899,7 @@
     "report-edits-row-organizers": "Families started by the organizers",
     "report-edits-row-participants": "Families started by participants",
     "report-edits-marks": "▲ means clearly more agreement with the edit and ▼ clearly less. We compare only people who answered both wordings, with a minimum of $1 people.",
+    "report-edits-marks-points": "▲ means agreement with the edit is at least $2 percentage points higher, and ▼ at least $2 points lower. We compare only people who answered both wordings, with a minimum of $1 people.",
     "report-arguments-intro": "For each statement, the arguments participants rated most helpful appear first on each side.",
     "report-landscape-heading": "Opinion landscape",
     "report-landscape-pair-heading": "Two statements together",

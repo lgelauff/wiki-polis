@@ -42,7 +42,7 @@ def _results(*, pg_available=True):
 
 
 # Among 100 people who responded in both rounds, 12 started agreeing and none stopped: a
-# paired shift of +12 points that the test finds significant (#728). The two rounds' own
+# paired shift of +12 points (#728). The two rounds' own
 # shares (60% and 70%) would give +10: the report must carry the paired figure.
 PAIRED_CHANGES = ([(8, 80)], {80: {(-1, -1): 50, (1, -1): 12, (0, 0): 38}})
 

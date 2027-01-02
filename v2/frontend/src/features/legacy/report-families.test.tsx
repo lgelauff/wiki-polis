@@ -23,7 +23,7 @@ function wording(number: number, depth: number, agree: number | null, change: Wo
 }
 
 const families: Families = {
-  statements: 14, families: 8,
+  statements: 14, families: 8, markPoints: 10,
   list: [
     {wordings: [wording(11, 0, 62, null, true), wording(14, 1, 52), wording(27, 1, 75, 'up'), wording(36, 2, null)]},
     {wordings: [wording(9, 0, 66), wording(34, 1, 59, 'down')]},
@@ -129,6 +129,14 @@ test('the edits table counts per kind of family', async () => {
   expect([...table.querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([
     '(report-edits-row-organizers)310', '(report-edits-row-participants)501',
   ]);
+  expect(within(part).getByText('(report-edits-marks-points: 10, 10)')).toBeInTheDocument();
+});
+
+test('a report saved before the marks had a smallest change keeps its own note', async () => {
+  const {markPoints: _omitted, ...saved} = families;
+  renderReport({...base, statementFamilies: saved});
+  const part = await section();
+
   expect(within(part).getByText('(report-edits-marks: 10)')).toBeInTheDocument();
 });
 
