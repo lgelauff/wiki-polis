@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from services.consultation_setup import wiki_options
 from services.access import conversation_gating_type, is_gated_conversation
+from services.explore_packs import without_pack_results
 from services.text_rules import clean_text
 
 
@@ -171,8 +172,8 @@ class DuplicateSeedStatementsUnavailable(RuntimeError):
 # What a duplicate always takes from its source (#408), besides the texts and the route the
 # form sends. The access answers are copied only when the copy keeps the source's kind of
 # access: a practice item made real, or an open one made invite-only, starts from that kind's
-# own defaults, as New consultation does. Not the Arguments version (#400): a copy starts on
-# the current one, with the beta off.
+# own defaults, as New consultation does. Not the Settings > Beta features (#400, #505): a copy
+# starts with them off.
 DUPLICATE_ALWAYS_FIELDS = (
     'language', 'recommended_quantities', 'argument_vote_data',
     'statement_moderation_policy',
@@ -191,6 +192,7 @@ def duplicate_fields(source, *, access_policy: str) -> dict:
     named here, so the copy gets a new consultation's defaults for them.
     """
     fields = {name: copy.deepcopy(getattr(source, name)) for name in DUPLICATE_ALWAYS_FIELDS}
+    fields['argument_vote_data'] = without_pack_results(fields['argument_vote_data'])
     # A legacy row has no stored policy yet; a new consultation starts moderated.
     fields['statement_moderation_policy'] = fields['statement_moderation_policy'] or 'moderate'
     if access_policy == source.access_policy:

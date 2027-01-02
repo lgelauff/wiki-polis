@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {exploreAnswersQuery, putExploreVote} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
@@ -11,7 +12,12 @@ import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 
 type Choice = components['schemas']['ExploreVoteRequest']['choice'];
 
+/** The participant opened the results of the pack this answer is in (#505). */
+export const isAnswerLocked = (error: unknown) =>
+  error instanceof ApiContractError && error.code === 'answer_locked';
+
 export function voteErrorCopy(msg: Message, error: unknown) {
+  if (isAnswerLocked(error)) return msg('conv-err-answer-locked');
   return accessLostRefusalCopy(msg, error) ?? consentRefusalCopy(msg, error)
     ?? maintenanceCopy(msg, error) ?? msg('conv-err-submit-vote');
 }
@@ -61,6 +67,9 @@ export function useAnswerChange(slug: string, csrfToken: string) {
         row.statement.id === receipt.statementId ? {...row, choice: receipt.choice} : row));
       setEditing(null);
     },
+    onError: error => {
+      if (isAnswerLocked(error)) void client.invalidateQueries({queryKey: exploreAnswersQuery(slug).queryKey});
+    },
   });
   useClearedByConsent(replace.error, replace.reset);
   function edit(id: number | null) {
@@ -76,13 +85,14 @@ type ReviewProps = {
   currentId: number | null;
   canChange: boolean;
   busy: boolean;
+  paused: boolean;
 };
 
 /** Keep the queue and its progress untouched when changing a previous response.
  *  The current card already has its own receipt and change button. */
 export function ExploreAnswerReview(props: ReviewProps) {
   const msg = useMessage();
-  const [open, setOpen] = useState(props.currentId === null);
+  const [open, setOpen] = useState(props.currentId === null && !props.paused);
   const {error} = props.change.replace;
   return <>
     <details className="explore-review" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
@@ -113,7 +123,7 @@ function AnswerList({slug, change: {replace, editing, edit}, currentId, canChang
   );
   return (
     <ul>
-      {answers.data.filter(row => row.statement.id !== currentId).map(({statement, voted, choice}) => {
+      {answers.data.filter(row => row.statement.id !== currentId).map(({statement, voted, choice, locked}) => {
         const expanded = editing === statement.id;
         const textId = `review-statement-${statement.id}`;
         return (
@@ -124,8 +134,9 @@ function AnswerList({slug, change: {replace, editing, edit}, currentId, canChang
                 {choice && <span className={`vote-dot vote-dot--${choice}`} />}{' '}
                 {choice ? msg('conv-vote-you-voted', choiceLabel(msg, choice))
                   : voted ? msg('conv-p6-already-voted-hint') : msg('conv-review-authored')}
+                {locked && <span className="muted"> {msg('conv-review-locked')}</span>}
               </span>
-              {canChange && voted && (
+              {canChange && voted && !locked && (
                 <button type="button" className="change-vote-btn" aria-expanded={expanded} aria-describedby={textId}
                   disabled={busy || replace.isPending}
                   onClick={event => {
@@ -136,7 +147,7 @@ function AnswerList({slug, change: {replace, editing, edit}, currentId, canChang
                 </button>
               )}
             </div>
-            {expanded && canChange && (
+            {expanded && canChange && !locked && (
               <div role="group" aria-labelledby={textId}>
                 <VoteChoices disabled={busy || replace.isPending} focus={false} selected={choice}
                   onVote={next => replace.mutate({id: statement.id, choice: next})} />

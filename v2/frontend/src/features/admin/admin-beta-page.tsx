@@ -20,6 +20,12 @@ const FEATURE_TEXTS = {
     until: msg('admin-beta-arguments-until'),
     locked: msg('admin-beta-arguments-locked'),
   }),
+  explore_packs: (msg) => ({
+    name: msg('admin-beta-packs-name'),
+    description: msg('admin-beta-packs-description'),
+    until: msg('admin-beta-packs-until'),
+    locked: msg('admin-beta-packs-locked'),
+  }),
 } satisfies Record<Feature['key'], (msg: Message) => {
   name: string; description: string; until: string; locked: string;
 }>;

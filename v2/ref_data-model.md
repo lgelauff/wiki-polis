@@ -98,6 +98,8 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
 - `argument_vote_method` str='kApproval' · `argument_vote_data` JSON, default `{'K': 2}`.
   The method is the version of the Arguments step: `kApproval` is the current one, `openApproval` the
   beta (#400), which has no limit `K`. Set under Settings › Beta (`services/beta_features.py`).
+  `argument_vote_data.explore_pack_results` = `true` shows the results of each Explore pack while
+  Explore runs (beta, #505), set in the same place; absent means off. A duplicate does not take it over.
 - **Constraint:** `closed_at IS NULL OR (active=0 AND paused=0)` — a permanently closed
   conversation can't be active or paused.
 - `paused` is reversible and does **not** start the reveal clock; `closed_at` is set on
@@ -442,6 +444,12 @@ enum · `argument_order` JSON=[] · `skipped` bool=F · `created_at`. Unique
 - Records who did what when, for admin/moderation write actions. **Never updated.**
 - Holds only ids, enums, and counts — **never** statement text, vote content, usernames,
   xid, or any other PII (the writer's contract; see `record_audit` in `app.py`).
+- Explore packs (#505): `explore.pack_completed` (`target_id` the pack number, `detail` its
+  `offset` and `size`), `explore.pack_review` and `explore.pack_results`, each with the
+  participant and the time. `explore.pack_results` with `detail` `{"locked": true}` means
+  opened during Explore (beta): this row is the lock on the answers in that pack, so
+  deleting it would unlock them. The statements themselves are not recorded: a pack is a
+  range in the order of first answers, which stays in Polis.
 - FKs use **SET NULL**, not CASCADE: the trail must outlive a deleted participant or
   conversation (governance durability).
 

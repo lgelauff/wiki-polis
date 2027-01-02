@@ -1655,7 +1655,7 @@ export interface paths {
         get?: never;
         /**
          * Switch a beta feature on or off
-         * @description Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.
+         * @description Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, `explore_packs` (#505) once Explore has, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.
          */
         put: operations["putAdminConversationBetaFeature"];
         post?: never;
@@ -3040,7 +3040,7 @@ export interface components {
             channels: components["schemas"]["ReminderChannels"];
         };
         /** @enum {string} */
-        BetaFeatureKey: "arguments";
+        BetaFeatureKey: "arguments" | "explore_packs";
         AdminBetaFeature: {
             key: components["schemas"]["BetaFeatureKey"];
             enabled: boolean;
@@ -4361,6 +4361,7 @@ export interface components {
             pseudonym: string;
             currentStatement: components["schemas"]["ExploreStatement"] | null;
             answers?: components["schemas"]["ExploreAnswer"][];
+            pack?: components["schemas"]["ExplorePause"];
             progress: components["schemas"]["ExploreProgress"];
             newStatement: components["schemas"]["NewStatementAvailability"];
             capabilities: components["schemas"]["ExploreCapabilities"];
@@ -4383,6 +4384,8 @@ export interface components {
              * @enum {string|null}
              */
             choice: "agree" | "pass" | "disagree" | null;
+            /** @description True once the participant opened the results of the pack this answer is in (#505). The answer can no longer change. */
+            locked?: boolean;
         };
         ExploreProgress: {
             completed: number;
@@ -4430,6 +4433,15 @@ export interface components {
             /** @description Whether this deployment supports private answer reads. */
             reviewable: boolean;
         };
+        /** @description The pack the participant has just finished, until their next answer. Only in a consultation that shows the results of each pack during Explore (beta, #505). */
+        ExplorePause: {
+            number: number;
+            size: number;
+            /** @description Number in the next pack given the current deck. Zero at the end. */
+            next: number;
+            /** @description Whether the participant opened the results, which fixed the answers in this pack. */
+            locked: boolean;
+        };
         ExplorePackReview: {
             /** @description Only present in comparisons. */
             floor?: number;
@@ -4437,7 +4449,7 @@ export interface components {
                 text: string;
                 /** @enum {string} */
                 choice: "agree" | "pass" | "disagree";
-                /** @description Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only. */
+                /** @description Only in a comparison, excluding meta statements. Banded shares and voter ranges only. */
                 tally?: components["schemas"]["VoteTally"];
             }[];
         };
@@ -7983,7 +7995,7 @@ export interface operations {
             content: {
                 "application/json": {
                     number: number;
-                    /** @description False during Explore for private review. True only when Intermediate results are available. */
+                    /** @description False during Explore for private review. True when Intermediate results are available, and during Explore in a consultation with the explore_packs beta (#505): that fixes the answers in the pack. */
                     compare: boolean;
                 };
             };
@@ -9355,7 +9367,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Participation or Explore phase is not active */
+            /** @description Participation or Explore phase is not active, or answer_locked: the participant opened the results of the pack this answer is in (#505) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9366,6 +9378,15 @@ export interface operations {
             };
             /** @description Voting service unavailable */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Whether this answer can still change cannot be checked right now */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

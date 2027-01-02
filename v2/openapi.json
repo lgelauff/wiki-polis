@@ -907,7 +907,7 @@
           "type": "object", "required": ["number", "compare"], "additionalProperties": false,
           "properties": {
             "number": {"type": "integer", "minimum": 1},
-            "compare": {"type": "boolean", "description": "False during Explore for private review. True only when Intermediate results are available."}
+            "compare": {"type": "boolean", "description": "False during Explore for private review. True when Intermediate results are available, and during Explore in a consultation with the explore_packs beta (#505): that fixes the answers in the pack."}
           }
         }}}},
         "responses": {
@@ -1373,11 +1373,15 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "409": {
-            "description": "Participation or Explore phase is not active",
+            "description": "Participation or Explore phase is not active, or answer_locked: the participant opened the results of the pack this answer is in (#505)",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "502": {
             "description": "Voting service unavailable",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+          },
+          "503": {
+            "description": "Whether this answer can still change cannot be checked right now",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           }
         }
@@ -1868,7 +1872,7 @@
       "put": {
         "operationId": "putAdminConversationBetaFeature",
         "summary": "Switch a beta feature on or off",
-        "description": "Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.",
+        "description": "Organizers and site admins, practice consultations included. Refused with beta_feature_locked once the feature can no longer change: `arguments` (#400) once Arguments has started in this round, `explore_packs` (#505) once Explore has, also later and after close. Switching `arguments` off is refused with organizer_reasons_present while the organizers have added reasons.",
         "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "feature", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/BetaFeatureKey"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminBetaFeatureRequest"}}}},
         "responses": {
@@ -2390,7 +2394,7 @@
       "AdminSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "changedFields", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "changedFields": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "ReminderChannels": {"type": "string", "enum": ["email", "talk", "both"], "description": "Which channels reminders may use: wiki-mail only, talk page only, or both."},
       "AdminReminderChannelsRequest": {"type": "object", "required": ["channels"], "additionalProperties": false, "properties": {"channels": {"$ref": "#/components/schemas/ReminderChannels"}}},
-      "BetaFeatureKey": {"type": "string", "enum": ["arguments"]},
+      "BetaFeatureKey": {"type": "string", "enum": ["arguments", "explore_packs"]},
       "AdminBetaFeature": {"type": "object", "required": ["key", "enabled", "changeable"], "additionalProperties": false, "properties": {"key": {"$ref": "#/components/schemas/BetaFeatureKey"}, "enabled": {"type": "boolean"}, "changeable": {"type": "boolean", "description": "Whether the consultation is still early enough to switch this feature. Who may do so is capabilities.edit."}}},
       "AdminBetaFeatureRequest": {"type": "object", "required": ["enabled"], "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}}},
       "AdminReasonResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "created"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "created": {"type": "boolean"}}}}},
@@ -3871,6 +3875,7 @@
             ]
           },
           "answers": {"type": "array", "items": {"$ref": "#/components/schemas/ExploreAnswer"}},
+          "pack": {"$ref": "#/components/schemas/ExplorePause"},
           "progress": {"$ref": "#/components/schemas/ExploreProgress"},
           "newStatement": {"$ref": "#/components/schemas/NewStatementAvailability"},
           "capabilities": {"$ref": "#/components/schemas/ExploreCapabilities"},
@@ -3896,7 +3901,8 @@
         "properties": {
           "statement": {"$ref": "#/components/schemas/ExploreStatement"},
           "voted": {"type": "boolean", "description": "False for a statement the participant authored but did not answer."},
-          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Null when there was no vote or it cannot be read."}
+          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Null when there was no vote or it cannot be read."},
+          "locked": {"type": "boolean", "description": "True once the participant opened the results of the pack this answer is in (#505). The answer can no longer change."}
         }
       },
       "ExploreProgress": {
@@ -3974,6 +3980,16 @@
           "reviewable": {"type": "boolean", "description": "Whether this deployment supports private answer reads."}
         }
       },
+      "ExplorePause": {
+        "type": "object", "required": ["number", "size", "next", "locked"], "additionalProperties": false,
+        "description": "The pack the participant has just finished, until their next answer. Only in a consultation that shows the results of each pack during Explore (beta, #505).",
+        "properties": {
+          "number": {"type": "integer", "minimum": 1},
+          "size": {"type": "integer", "minimum": 1},
+          "next": {"type": "integer", "minimum": 0, "description": "Number in the next pack given the current deck. Zero at the end."},
+          "locked": {"type": "boolean", "description": "Whether the participant opened the results, which fixed the answers in this pack."}
+        }
+      },
       "ExplorePackReview": {
         "type": "object", "required": ["answers"], "additionalProperties": false,
         "properties": {
@@ -3983,7 +3999,7 @@
             "properties": {
               "text": {"type": "string"},
               "choice": {"type": "string", "enum": ["agree", "pass", "disagree"]},
-              "tally": {"$ref": "#/components/schemas/VoteTally", "description": "Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only."}
+              "tally": {"$ref": "#/components/schemas/VoteTally", "description": "Only in a comparison, excluding meta statements. Banded shares and voter ranges only."}
             }
           }}
         }
