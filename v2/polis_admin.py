@@ -660,8 +660,7 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
 # selected at the time. Replacing an answer changes its value, never its position.
 # Exclude authors' automatic votes up front. Filter moderation AFTER slicing so
 # removing a statement does not move somebody else's card into this pack.
-_OWN_EXPLORE_PACK_SQL = """
-    WITH pack AS (
+_OWN_FIRST_ANSWERS_SQL = """
         SELECT p.zid, p.pid, v.tid, MIN(v.created) AS first_answer
         FROM zinvites z
         JOIN particiapi_users pu ON pu.subject = %s
@@ -672,14 +671,20 @@ _OWN_EXPLORE_PACK_SQL = """
         WHERE z.zinvite = %s
         GROUP BY p.zid, p.pid, v.tid
         ORDER BY first_answer, v.tid
-        LIMIT %s OFFSET %s
-    )
+"""
+_OWN_EXPLORE_PACK_SQL = f"""
+    WITH pack AS ({_OWN_FIRST_ANSWERS_SQL} LIMIT %s OFFSET %s)
     SELECT c.tid, c.txt, c.is_meta, v.vote
     FROM pack
     JOIN comments c ON c.zid = pack.zid AND c.tid = pack.tid
     JOIN votes_latest_unique v ON v.zid = pack.zid AND v.pid = pack.pid AND v.tid = pack.tid
     WHERE c.active = TRUE AND c.mod = 1
     ORDER BY pack.first_answer, pack.tid
+"""
+# The same order as a whole, hidden statements included: a pack is a range in it.
+_OWN_EXPLORE_ORDER_SQL = f"""
+    WITH answers AS ({_OWN_FIRST_ANSWERS_SQL})
+    SELECT tid FROM answers ORDER BY first_answer, tid
 """
 
 
@@ -2038,6 +2043,16 @@ class PolisServerClient:
             return None
         return [{'tid': int(tid), 'txt': text, 'is_meta': bool(meta), 'vote': int(vote)}
                 for tid, text, meta, vote in rows]
+
+    def get_own_explore_order(self, zinvite: str, subject: str | None) -> list[int] | None:
+        """The statements one participant answered, in the order of their first answers."""
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        rows = self._pg_query(
+            _OWN_EXPLORE_ORDER_SQL, (subject, PARTICIAPI_ISSUER, zinvite),
+            'get_own_explore_order', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        return None if rows is None else [int(tid) for tid, in rows]
 
     def get_own_response_count(
         self,

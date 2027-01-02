@@ -1262,6 +1262,105 @@ test('a short last pack can be corrected and finished without opening a review',
   expect(submitted).toEqual([]);
 });
 
+/** The stop after a pack in a consultation with results during Explore (Settings > Beta). */
+function servePause({next = 10, locked = false} = {}) {
+  const opened: unknown[] = [];
+  const voted: unknown[] = [];
+  let fixed = locked;
+  const answer = {statement: {id: 3, text: 'Response 0', isMeta: false, isSeed: false}, voted: true, choice: 'agree'};
+  serve(workspace);
+  server.use(
+    http.get(EXPLORE_URL, ({request}) => HttpResponse.json({data: {
+      ...explore, pack: {number: 1, size: 10, next, locked: fixed},
+      currentStatement: next ? {...explore.currentStatement, text: 'Next card'} : null,
+      progress: {completed: 10, total: 10 + next, remaining: next, allDone: !next},
+      ...(request.url.includes('includeAnswers') ? {answers: [{...answer, ...(fixed ? {locked: true} : {})}]} : {}),
+    }})),
+    http.put(VOTE_URL, async ({request}) => { voted.push(await request.json()); return HttpResponse.error(); }),
+    http.post(PACK_URL, async ({request}) => {
+      opened.push(await request.json());
+      if (opened.length === 1) return HttpResponse.json({error: {code: 'service_unavailable', message: 'x'}}, {status: 503});
+      fixed = true;
+      const counts = {agree: null, pass: null, disagree: null, voters: {lower: 10, upper: 14}};
+      const band = (lower: number) => ({lower, upper: lower + 10});
+      return HttpResponse.json({data: {floor: 10, answers: [
+        {text: 'Response 0', choice: 'agree', tally: {belowFloor: true, percentages: null, counts: null}},
+        {text: 'Response 1', choice: 'pass', tally: {belowFloor: false, counts,
+          percentages: {agree: band(60), pass: band(20), disagree: band(10)}}},
+      ]}});
+    }),
+  );
+  renderWorkspace();
+  return {opened, voted};
+}
+
+test('the stop after a pack says what opening the results does, shows them, and goes on', async () => {
+  const {opened, voted} = servePause();
+  const heading = await screen.findByRole('heading', {name: /Pack 1/}, {timeout: FIRST_RENDER_WAIT});
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(screen.queryByText('Next card')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Agree'})).toBeNull();
+  const look = screen.getByRole('button', {name: testMessages['conv-pack-results']!});
+  expect(look).toHaveAccessibleDescription(testMessages['conv-pack-locks']);
+  // An earlier answer can still change here.
+  fireEvent.click(screen.getByText(testMessages['conv-review-heading']!));
+  expect(await screen.findByRole('button', {name: 'change'})).toBeVisible();
+
+  fireEvent.click(look);
+  expect((await screen.findByText(testMessages['conv-pack-unavailable']!)).closest('[role=alert]')).not.toBeNull();
+  expect(screen.getByText(testMessages['conv-pack-locks']!)).toBeVisible();
+  fireEvent.click(look);
+  const table = await screen.findByRole('table', {name: 'Pack 1'});
+  await waitFor(() => expect(table.querySelector('caption')).toHaveFocus());
+  expect(opened).toEqual(Array(2).fill({number: 1, compare: true}));
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+  expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
+  expect(within(table).getByText(testMessages['conv-pack-few']!)).toBeVisible();
+  expect(within(table).queryByRole('button')).toBeNull();
+  expect(screen.getByText(testMessages['conv-pack-locked']!)).toBeVisible();
+  // The list of earlier answers follows.
+  expect(await screen.findByText(testMessages['conv-review-locked']!)).toBeVisible();
+  expect(screen.queryByRole('button', {name: 'change'})).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', {name: 'Next 10'}));
+  expect(await screen.findByText('Next card', {selector: ':not(.sr-only)'})).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
+  // The second click of a double click does not answer the card that appears.
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}), {detail: 2});
+  // Long enough for a vote that should not be sent to arrive.
+  await act(() => new Promise((resolve) => { setTimeout(resolve, 100); }));
+  expect(voted).toEqual([]);
+});
+
+test('going on without looking opens nothing, also after the last pack', async () => {
+  const {opened} = servePause({next: 0});
+  fireEvent.click(await screen.findByRole('button', {name: testMessages['conv-pack-finish']!}, {timeout: FIRST_RENDER_WAIT}));
+  expect(await screen.findByText(testMessages['conv-alldone-label']!)).toBeVisible();
+  expect(opened).toEqual([]);
+});
+
+test('results opened on another device: the stop says the answers are fixed', async () => {
+  servePause({locked: true});
+  expect(await screen.findByText(testMessages['conv-pack-locked']!, {}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-pack-locks']!)).toBeNull();
+});
+
+test('a fixed answer changed from an old card is refused, with a way on', async () => {
+  let reads = 0;
+  serve(workspace);
+  server.use(
+    http.get(EXPLORE_URL, () => HttpResponse.json({data: reads++ ? {...explore,
+      currentStatement: {...explore.currentStatement, id: 27, text: 'Next card'}} : explore})),
+    http.put(VOTE_URL, () => HttpResponse.json({error: {code: 'answer_locked', message: 'x'}}, {status: 409})),
+  );
+  renderWorkspace();
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
+  expect(await screen.findByText(testMessages['conv-err-answer-locked']!)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: testMessages['conv-triad-next-title']!}));
+  expect(await screen.findByText('Next card', {selector: ':not(.sr-only)'})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-err-answer-locked']!)).toBeNull();
+});
+
 test('editing a suggested wording leaves the draft unchanged until use', async () => {
   const draft = 'Check with @editor before changing the page.';
   const {field, posted} = await openCheckStep({

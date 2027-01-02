@@ -98,7 +98,8 @@ def _feature_url(conversation):
 
 def _feature(client, conversation):
     settings = _get(client, f'/api/v1/admin/conversations/{conversation.id}/settings')
-    return settings['betaFeatures'], settings['capabilities']['edit']
+    rows = [row for row in settings['betaFeatures'] if row['key'] == 'arguments']
+    return rows, settings['capabilities']['edit']
 
 
 @pytest.mark.parametrize('policy', ['public', 'demo'])

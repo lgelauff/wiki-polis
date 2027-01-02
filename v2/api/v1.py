@@ -22,6 +22,7 @@ from services.participations import (EligibilityDenied, InvalidPseudonym,
                                      JoinClosed, PracticeConsentRequired,
                                      PseudonymSuggestionsUnavailable, PseudonymUnavailable)
 from services.explore import ExploreUpstreamError, StatementAlreadyExists
+from services.explore_packs import AnswerLocked
 from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
                                   InvalidIdempotencyKey,
                                   validate_idempotency_key)
@@ -948,6 +949,11 @@ def create_api_v1_blueprint(
             )
         try:
             data = submit_explore_vote(slug, statement_id, choice, pass_reason)
+        except AnswerLocked:
+            return error_response(
+                'answer_locked',
+                'You opened the results of this pack, so this answer can no longer change.', 409,
+            )
         except ExploreUpstreamError:
             return error_response(
                 'upstream_unavailable',

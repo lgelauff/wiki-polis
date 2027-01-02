@@ -109,6 +109,10 @@ TAGS:
     - admin-beta-arguments-name
     - admin-beta-arguments-until
     - admin-beta-intro
+    - admin-beta-packs-description
+    - admin-beta-packs-locked
+    - admin-beta-packs-name
+    - admin-beta-packs-until
     - admin-beta-use
     - admin-btn-create-conv
     - admin-btn-duplicate

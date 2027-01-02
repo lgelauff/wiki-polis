@@ -9,6 +9,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from services.arguments_version import arguments_started, set_arguments_beta, uses_beta
+from services.explore_packs import (
+    explore_started, set_shows_pack_results, shows_pack_results,
+)
 
 
 class BetaFeatureLocked(RuntimeError):
@@ -25,6 +28,8 @@ class BetaFeature:
 BETA_FEATURES = {
     # Arguments with one open list of reasons (#400).
     'arguments': BetaFeature(uses_beta, arguments_started, set_arguments_beta),
+    # Explore with the results of each pack while it runs (#505).
+    'explore_packs': BetaFeature(shows_pack_results, explore_started, set_shows_pack_results),
 }
 
 

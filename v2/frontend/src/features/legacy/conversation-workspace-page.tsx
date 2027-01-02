@@ -12,8 +12,8 @@ import {
   sessionQuery,
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
-import {PackCheckpoint} from './explore-packs';
-import {ExploreAnswerReview, useAnswerChange, VoteChoices, voteErrorCopy} from './explore-answers';
+import {PackCheckpoint, PackPause} from './explore-packs';
+import {ExploreAnswerReview, isAnswerLocked, useAnswerChange, VoteChoices, voteErrorCopy} from './explore-answers';
 import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {ReasonsPanel} from './reasons-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
@@ -442,6 +442,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
   const [storedPack, setPack] = useState<{statementId: number; pack: components['schemas']['ExplorePack']}>();
   const [reviewingPack, setReviewingPack] = useState(false);
+  const [passedPack, setPassedPack] = useState<number>();
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -531,6 +532,14 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     setPack(undefined);
     setReviewingPack(false);
   }
+  // With results during Explore (Settings > Beta), the stop after a pack comes from the server,
+  // so a reload or another device stops at the same point. It lasts until the next answer.
+  const pause = data.pack && data.pack.number !== passedPack && !receipt ? data.pack : undefined;
+  function leavePause() {
+    setPassedPack(data.pack?.number);
+    // The card appears only now: the second click of a double click must not answer it.
+    voteGuard.current = {shownAt: statementId === null ? null : performance.now(), awaitingNext: false};
+  }
   const allDone = data.progress.allDone && receipt === null;
   const completed = Math.min(
     data.progress.total,
@@ -557,15 +566,15 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   // left, the focus goes to what is left in the row: Propose, or the text that says why it is
   // locked, rather than falling to the page when Next statement goes away.
   useEffect(() => {
-    if (composer || submitted || pack) return;
+    if (composer || submitted || pack || pause) return;
     if (receipt) {
       document.getElementById('triad-next')?.focus();
     } else if (allDone && movedOn.current) {
       movedOn.current = false;
       (document.getElementById('triad-newstmt') ?? document.getElementById('triad-newstmt-locked'))?.focus();
     }
-  }, [allDone, composer, pack, receipt, submitted]);
-  const rowShown = !composer && !submitted && (receipt !== null || allDone);
+  }, [allDone, composer, pack, pause, receipt, submitted]);
+  const rowShown = !pause && !composer && !submitted && (receipt !== null || allDone);
   const checkpoint = receipt && rowShown ? pack : undefined;
   const reading = Boolean(checkpoint && reviewingPack);
   const nextLabel = !checkpoint ? msg('conv-triad-next-title')
@@ -575,10 +584,11 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
       <div id="particiapi-client" aria-busy={loadingNext}>
         <Progress progress={progress} />
         <p className="sr-only" id="statement-live" role="status" aria-live="polite">
-          {original !== undefined && <>{msg('conv-vote-rewording')}. </>}
-          {data.currentStatement?.text}
+          {!pause && original !== undefined && <>{msg('conv-vote-rewording')}. </>}
+          {!pause && data.currentStatement?.text}
         </p>
-        {!reading && !allDone && data.currentStatement && (
+        {pause && <PackPause key={pause.number} slug={slug} csrfToken={csrfToken} pack={pause} onNext={leavePause} />}
+        {!pause && !reading && !allDone && data.currentStatement && (
           <StatementCard text={data.currentStatement.text} isMeta={data.currentStatement.isMeta}
             flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />}>
             {/* The response takes the vote buttons' place (#503), which keep their height
@@ -626,24 +636,28 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
             <button type="button" className="propose-next-btn" disabled={holdNext} onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
           </div>
         )}
-        {!allDone && (order.enabled !== undefined || order.readFailed) && (
+        {!pause && !allDone && (order.enabled !== undefined || order.readFailed) && (
           <div className="statement-family-order" aria-busy={order.saving}>
             <span>{msg('conv-group-rewordings')}</span>
             <FeatureToggle name={msg('conv-group-rewordings')} preference={order} disabled={loadingNext} />
             {order.saveFailed && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
           </div>
         )}
-        {allDone && (
+        {allDone && !pause && (
           <div id="all-done-msg" className="all-done-msg">
             <p className="all-done-label">{data.progress.total === 0 ? msg('conv-nostatements-label') : msg('conv-alldone-label')}</p>
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{voteErrorCopy(msg, vote.error)}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{voteErrorCopy(msg, vote.error)}</p>
+          {/* Trying again cannot work here: another tab or device opened the results. */}
+          {isAnswerLocked(vote.error) && <button type="button" className="propose-next-btn" disabled={loadingNext || holdNext}
+            onClick={() => { vote.reset(); void next(); }}>{msg('conv-triad-next-title')}</button>}
+        </div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
       {!reading && data.progress.completed > 0 && (
-        <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} change={answerChange}
+        <ExploreAnswerReview key={pause ? `pause-${pause.number}` : statementId ?? 'done'} paused={Boolean(pause)} slug={slug} change={answerChange}
           currentId={statementId} canChange={!accessLost && data.capabilities.vote}
           busy={loadingNext || vote.isPending} />
       )}

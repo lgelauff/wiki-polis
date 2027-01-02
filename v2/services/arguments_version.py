@@ -22,6 +22,19 @@ def uses_beta(conversation) -> bool:
     return conversation.argument_vote_method == _BETA_METHOD
 
 
+def phase_in_log(conversation, key: str) -> bool:
+    """Whether the audit log shows that this phase ran, also if the round moved back since."""
+    events = (
+        db.session.query(AuditEvent.ts, AuditEvent.operation, AuditEvent.target_id,
+                         AuditEvent.detail)
+        .filter(AuditEvent.conversation_id == conversation.id,
+                AuditEvent.operation.in_(PHASE_OPERATIONS), AuditEvent.outcome == 'ok')
+        .order_by(AuditEvent.ts, AuditEvent.id)
+        .all()
+    )
+    return key in phases_ever_started(events)
+
+
 def arguments_started(conversation) -> bool:
     """Whether Arguments is running or ever ran in this round.
 
@@ -33,15 +46,7 @@ def arguments_started(conversation) -> bool:
             or conversation.phase_cleanup or conversation.phase_informed_voting
             or conversation.phase_public_results):
         return True
-    events = (
-        db.session.query(AuditEvent.ts, AuditEvent.operation, AuditEvent.target_id,
-                         AuditEvent.detail)
-        .filter(AuditEvent.conversation_id == conversation.id,
-                AuditEvent.operation.in_(PHASE_OPERATIONS), AuditEvent.outcome == 'ok')
-        .order_by(AuditEvent.ts, AuditEvent.id)
-        .all()
-    )
-    if 'argument_mapping' in phases_ever_started(events):
+    if phase_in_log(conversation, 'argument_mapping'):
         return True
     return db.session.query(
         db.session.query(ArgumentSideState.id)

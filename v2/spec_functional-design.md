@@ -195,6 +195,16 @@ At each checkpoint you can continue, finish the deck or review those responses. 
 
 The audit trail records when a participant completes a pack (`explore.pack_completed`, with its starting offset and size), first reviews it (`explore.pack_review`) and first opens its comparison (`explore.pack_results`). Each event identifies the consultation, participant and pack number. The answers and their order remain in Polis.
 
+**Results of each pack during Explore (beta).** Organizers and site admins can switch this on per consultation under Settings › Beta; moderators see the answer. It is off by default, in a duplicate too, and fixed once Explore has started in that round, so that everyone in a round answers under the same conditions. Then:
+
+- The last card of a pack works like any other. **Next statement** leads to a stop in place of the next card, with two actions: see how others responded, or go on. After looking, the participant goes on from the same screen. A stop lasts until the next answer, so a reload or another device comes back to it.
+- The results list the statements of that pack only, in the order answered, each with the participant's own response and everyone's, under the [results access rules](spec_results-access.md). There are no vote buttons. Hidden statements are left out.
+- Opening the results fixes the answers in that pack. The screen says so first. From then on the server refuses a change to them (409 `answer_locked`), from the card, “Your responses”, another tab or another device. Going on without looking fixes nothing, and neither does the read-only review of one's own answers.
+- A statement that was hidden when the results were opened, and comes back later, belongs to the same pack and is fixed too.
+- If the voting service can't be read, no results open and nothing is fixed. A change to an earlier answer is then refused (503) for someone who opened results before, because the server can't tell whether it is fixed. New answers go on.
+
+The first opening during Explore is recorded as `explore.pack_results` with `locked`. Together with the times of the answers in Polis, this separates answers given before and after seeing results.
+
 #### Propose new statement — unlock and quota rules
 
 "Propose a new statement" is locked until the participant has seen enough of the existing statement pool. The unlock threshold is:

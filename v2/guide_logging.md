@@ -155,6 +155,8 @@ Canonical operation names (keep stable; add here when you add a route):
 `statement.moderate|seed|seed_import|meta|creation_moderation`,
 `statement.moderation_policy.set`, `statement.moderation.baseline`,
 `featured.select|correct|remove`, `argument.add|moderate|delete`,
+`explore.family_order`, `explore.pack_completed|pack_review|pack_results` (written by the participant's own
+action, in the audit table only, without a log line),
 `reminder.test|talk_check|staff_dry_run|staff_send|participant_queue|participant_run`, `updates.download` (a site admin
 downloaded who agreed to updates, #323: `target_id` is the file kind, `detail` holds counts).
 

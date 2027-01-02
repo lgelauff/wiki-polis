@@ -3629,6 +3629,21 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         ),
         new_statements_closed=bool(conv.new_statements_closed),
     )
+    pack = None
+    if explore_packs.shows_pack_results(conv) and _pack_review_available():
+        known_ids = {item['id'] for item in normalise_statements(statements)}
+        voted, authored = _explore_answers(upstream_participant, participation)
+        pack = explore_packs.pause(
+            participation, answered=len(voted - authored),
+            remaining=len(known_ids - voted - authored),
+        )
+        if include_answers:
+            # Left out when they cannot be read: the vote itself is refused anyway.
+            locked = explore_packs.locked_statement_ids(
+                participation, lambda: _own_explore_order(conv, participant)) or set()
+            for row in projection['answers']:
+                if row['statement']['id'] in locked:
+                    row['locked'] = True
     links = {
         'self': url_for('api_v1.get_explore_state', slug=conv.slug),
         'about': _path_conversation(conv.slug, page='about'),
@@ -3641,6 +3656,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         'title': conv.title,
         'pseudonym': participation.pseudonym,
         **projection,
+        **({'pack': pack} if pack else {}),
         # The checks the Check step runs for this consultation's language (#559 part a).
         'statementChecks': _statement_checks_available(conv),
         'capabilities': {
@@ -3675,6 +3691,19 @@ def _pack_review_available() -> bool:
                 and current_app.config.get('POLIS_DATABASE_URL'))
 
 
+def _explore_answers(upstream: dict, participation: Participation) -> tuple[set[int], set[int]]:
+    """Statements this person has a vote on, and the ones they wrote (voted on automatically)."""
+    voted = {int(tid) for tid in upstream.get('votes', [])}
+    authored = ({int(tid) for tid in upstream.get('statements', [])}
+                | explore_packs.own_statement_ids(participation))
+    return voted, authored
+
+
+def _own_explore_order(conv: Conversation, participant: Participant) -> list[int] | None:
+    return _polis_server_client().get_own_explore_order(
+        conv.polis_id, _progress_subject(participant, conv))
+
+
 def _explore_vote_api_payload(
     slug: str, statement_id: int, choice: str, pass_reason: str | None,
 ) -> dict:
@@ -3687,12 +3716,18 @@ def _explore_vote_api_payload(
         Participation.query.filter_by(id=participation.id).with_for_update().one()
         statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
-        voted = {int(tid) for tid in upstream.get('votes', [])}
-        authored = ({int(tid) for tid in upstream.get('statements', [])}
-                    | explore_packs.own_statement_ids(participation))
+        voted, authored = _explore_answers(upstream, participation)
         first_answer = statement_id not in voted | authored
         if statement_id not in known_ids:
             abort(404, description='Statement not found in this conversation.')
+        pack_results = explore_packs.shows_pack_results(conv)
+        if pack_results and not first_answer:
+            locked = explore_packs.locked_statement_ids(
+                participation, lambda: _own_explore_order(conv, participant), for_update=True)
+            if locked is None:
+                abort(503, description='Your earlier answers are temporarily unavailable.')
+            if statement_id in locked:
+                raise explore_packs.AnswerLocked()
         gateway.vote(conv.polis_id, statement_id, POLIS_VALUES[choice])
         stored_pass_reason = update_pass_signal(
             participant_id=participant.id,
@@ -3712,7 +3747,9 @@ def _explore_vote_api_payload(
         if first_answer:
             _remember_explore_answer(conv, statement_id)
         return {
-            **({'pack': {**pack, 'reviewable': _pack_review_available()}} if pack else {}),
+            # With results during Explore, the pause comes with the next read instead.
+            **({'pack': {**pack, 'reviewable': _pack_review_available()}}
+               if pack and not pack_results else {}),
             'statementId': statement_id,
             'choice': choice,
             'passReason': stored_pass_reason,
@@ -4987,10 +5024,18 @@ def _require_intermediate_results_context(slug: str):
     return conv, participant, participation
 
 
+def _pack_results_during_explore(slug: str) -> bool:
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    return bool(conv.active and not conv.paused and conv.phase_submission
+                and explore_packs.shows_pack_results(conv))
+
+
 def _explore_pack_api_payload(slug: str, number: int, compare: bool) -> dict:
-    # #568 supersedes #505's original live results. The only path to a tally
-    # requires the same ended round and joined reader as Intermediate results.
-    if compare:
+    # A tally needs the same ended round and joined reader as Intermediate results (#568),
+    # except in the beta (#505): there it also opens during Explore, for the reader's own
+    # completed pack, and fixes their answers in it.
+    live = compare and _pack_results_during_explore(slug)
+    if compare and not live:
         conv, participant, participation = _require_intermediate_results_context(slug)
     else:
         conv, participant, participation = _require_explore_api_context(
@@ -4999,6 +5044,9 @@ def _explore_pack_api_payload(slug: str, number: int, compare: bool) -> dict:
     pack = explore_packs.completed_pack(participation, number)
     if pack is None:
         abort(404, description='Pack not found.')
+    if live:
+        # A vote takes this lock too, so no answer changes between this read and the record.
+        Participation.query.filter_by(id=participation.id).with_for_update().one()
     client = _polis_server_client()
     rows = client.get_own_explore_pack(
         conv.polis_id, _progress_subject(participant, conv), **pack,
@@ -5012,7 +5060,11 @@ def _explore_pack_api_payload(slug: str, number: int, compare: bool) -> dict:
         if counts is None:
             abort(503, description='Results are temporarily unavailable.')
     review = explore_packs.review(rows, corrections(db.session, conv.id), counts=counts)
-    explore_packs.opened(participation, number, compare=compare)
+    if live:
+        if rows:
+            explore_packs.lock(participation, number)
+    else:
+        explore_packs.opened(participation, number, compare=compare)
     return review
 
 
